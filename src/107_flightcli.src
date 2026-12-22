@@ -33,6 +33,7 @@ func bot_pick(a, s, t) (b) {
         if t == 70 { b = 4398046511104 } }
     if nm == "lslook" { b = 0
         if t < 30 { b = 100 * 268435456 } }
+    if nm == "lscrouch" { b = 1 | 128 }
     if nm == "lsrun" { b = 1 | 256 }
     if nm == "lswalk" { b = 1 }
     if nm == "lskill" { b = 0

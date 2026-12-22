@@ -66,6 +66,7 @@ o=$($L --bot lsrun --ticks 101 --every 100 | tail -1); echo "$o" | grep -q ' en=
 o=$($L --bot lskill --ticks 61 --every 60 | tail -1); echo "$o" | grep -q ' en=0 ' && echo "$o" | grep -q ' ph=100 ' && ok "enemy: a headshot kills it unseen" || bad "kill: $o"
 o=$($L --bot lsmount --foot 3394,1485,0,0 --ticks 101 --every 100 | tail -1); echo "$o" | grep -q 'ej=5' && ok "tank: mount with U next to it" || bad "mount: $o"
 o=$($L --bot lslook --ticks 101 --every 100 | tail -1); echo "$o" | grep -q ' hp=6000 ' && ok "on foot: the view pitch stays where you left it (no auto-centre)" || bad "pitch: $o"
+o=$($L --bot lscrouch --ticks 121 --every 120 | tail -1); echo "$o" | grep -q ' p=3389,1125,147[34] ' && echo "$o" | grep -q ' en=1100 ' && ok "crouch: slow and quiet (enemy stays unaware)" || bad "crouch: $o"
 # eject: seat, parachute, soft landing on foot; the wreck is left alone (no respawn)
 o=$($E fly-trace --bot eject --ticks 4201 --every 4200 | tail -1)
 echo "$o" | grep -q 'ej=3' && echo "$o" | grep -q 'crashes=0' && ok "eject: seat, canopy, safe landing on foot" || bad "eject: $o"

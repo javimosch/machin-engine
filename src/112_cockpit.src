@@ -447,10 +447,24 @@ func fl_hud_pilot(f, s, tick) {
         draw_text(f, 290, 35, "VS " + str(int(vs)), vcol, 1, 230)
         draw_text(f, 290, 44, "AGL " + str(int(agl)), teal, 1, 230)
     } else {
-        if s.ej == 5 {
-            draw_text(f, 8, 35, "WASD DRIVE  MOUSE TURRET  CLICK FIRE  F BOOST  U EXIT  P VIEW", amber, 1, 330)
-        } else if s.ej == 3 {
-            draw_text(f, 8, 35, "WASD WALK  F RUN  CLICK FIRE  Q RELOAD  E TAG ENEMY  U ENTER TANK/SHIP", amber, 1, 330)
-        } else { draw_text(f, 8, 35, "R  NEW SHIP", amber, 1, 230) }
+        if s.ej == 4 { draw_text(f, 8, 35, "R  RESTART", amber, 1, 230) }
+        if s.hid == 0 && (s.ej == 3 || s.ej == 5) {
+            // controls, bottom centre, until the first Space
+            l1 := "WASD MOVE  SHIFT RUN"
+            l2 := "CTRL CROUCH  SPACE JUMP"
+            l3 := "CLICK FIRE  Q RELOAD"
+            l4 := "E TAG  U TANK OR SHIP"
+            if s.ej == 5 {
+                l1 = "WASD DRIVE  SHIFT BOOST"
+                l2 = "MOUSE TURRET  P VIEW"
+                l3 = "CLICK CANNON"
+                l4 = "U GET OUT"
+            }
+            draw_text(f, (352 - len(l1) * 6) / 2, 146, l1, amber, 1, 235)
+            draw_text(f, (352 - len(l2) * 6) / 2, 155, l2, amber, 1, 235)
+            draw_text(f, (352 - len(l3) * 6) / 2, 164, l3, amber, 1, 235)
+            draw_text(f, (352 - len(l4) * 6) / 2, 173, l4, amber, 1, 235)
+            draw_text(f, (352 - 16 * 6) / 2, 183, "SPACE HIDES THIS", dim, 1, 200)
+        }
     }
 }

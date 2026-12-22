@@ -128,7 +128,7 @@ func fps_weapon(o, s, bin, tick) (r) {
     dy := sin(pt)
     dz := cos(hd) * cos(pt)
     ex := float(o.ex) / 1000.0
-    ey := float(o.ey) / 1000.0 + 1.65
+    ey := float(o.ey) / 1000.0 + 1.65 - 0.65 * float(o.cr) / 100.0
     ez := float(o.ez) / 1000.0
     res := fps_ray(ex, ey, ez, dx, dy, dz, s.thit, s.en)
     best := res[0]
@@ -239,12 +239,9 @@ func fps_hud(f, cam, s, tick) {
             ex := float(s.en[b + 1]) / 1000.0
             ez := float(s.en[b + 2]) / 1000.0
             dd := int(sqrt((ex - float(s.ex) / 1000.0) * (ex - float(s.ex) / 1000.0) + (ez - float(s.ez) / 1000.0) * (ez - float(s.ez) / 1000.0)))
-            col := amber
+            col := red
             lab := "EN " + str(dd) + "M"
-            if s.en[b] == 2 {
-                col = red
-                lab = "ALERT " + str(dd) + "M"
-            }
+            if s.en[b] == 2 { lab = "ALERT " + str(dd) + "M" }
             if s.ej != 4 { fl_marker(f, cam, ex, tr_ground(ex, ez) + 2.4, ez, lab, 0, col) }
         }
         k = k + 1

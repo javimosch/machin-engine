@@ -26,7 +26,7 @@ func land_spike_start() (s) {
     s.hp = 0
     s.en = []int{1, int(ox * 1000.0), int((pz + 20.0) * 1000.0), 0, 100, 0, 0, 0, 0, 0}
     tx := ox + 6.0
-    tz := pz + 20.0
+    tz := pz + 19.08
     s.tk = []int{int(tx * 1000.0), int(tz * 1000.0), int(tr_ground(tx, tz) * 1000.0) + 1000, 0, 0, 0, 0, 0, 300, 0, 0, 0}
 }
 
@@ -269,6 +269,7 @@ func tank_step(o, s, bin, tick, dyw, dpt) (r) {
             if r.rst == 0 { r.thit = 0 }
         }
     }
+    if (bin & 64) != 0 { r.hid = 1 }
     r.ey = tk[2]
     r.ex = tk[0]
     r.ez = tk[1]
@@ -357,6 +358,16 @@ func pm_alloc(n) (p) {
     }
 }
 
+// units are backlit most of the time and the ambient light is dim: lift the lit colours (x1.5 + a floor) so they never go black
+func pm_lift(p, n) {
+    i := 0
+    while i < n * 3 {
+        c := p.sh[i]
+        p.sh[i] = rgb(clampi(cr(c) * 3 / 2 + 46, 0, 255), clampi(cg(c) * 3 / 2 + 50, 0, 255), clampi(cb(c) * 3 / 2 + 44, 0, 255))
+        i = i + 1
+    }
+}
+
 func enemies_draw(f, p, s, cam, tick, mir) {
     n := len(s.en) / 10
     if n == 0 { return }
@@ -375,13 +386,13 @@ func enemies_draw(f, p, s, cam, tick, mir) {
         k[3] = cos(hd)
         k[4] = sin(hd)
         t := i * 60
-        uni := rgb(128, 150, 104)
-        if s.en[b] == 2 { uni = rgb(176, 120, 88) }
+        uni := rgb(196, 208, 150)
+        if s.en[b] == 2 { uni = rgb(236, 130, 96) }
         if s.en[b] > 0 {
-            pm_box(p, t, k, 0.0 - 0.12, 0.42, 0.0, 0.09, 0.42, 0.1, rgb(84, 92, 70))
-            pm_box(p, t + 12, k, 0.12, 0.42, 0.0, 0.09, 0.42, 0.1, rgb(52, 58, 46))
+            pm_box(p, t, k, 0.0 - 0.12, 0.42, 0.0, 0.09, 0.42, 0.1, rgb(130, 140, 108))
+            pm_box(p, t + 12, k, 0.12, 0.42, 0.0, 0.09, 0.42, 0.1, rgb(130, 140, 108))
             pm_box(p, t + 24, k, 0.0, 1.15, 0.0, 0.22, 0.32, 0.13, uni)
-            pm_box(p, t + 36, k, 0.0, 1.66, 0.0, 0.11, 0.12, 0.11, rgb(206, 170, 140))
+            pm_box(p, t + 36, k, 0.0, 1.66, 0.0, 0.11, 0.12, 0.11, rgb(240, 200, 170))
             pm_box(p, t + 48, k, 0.26, 1.12, 0.3, 0.04, 0.05, 0.36, rgb(30, 32, 36))
         } else {
             a := float(clampi(s.en[b + 7], 0, 20)) / 20.0
@@ -394,6 +405,7 @@ func enemies_draw(f, p, s, cam, tick, mir) {
         }
         i = i + 1
     }
+    pm_lift(p, 240)
     draw_mesh(f, cam, p.m, p.sh, 0, mir, tick, 240)
 }
 
@@ -426,5 +438,6 @@ func tank_draw(f, p, s, cam, tick, mir) {
         // hover glow under the skirts
         pm_box(p, 84, kh, 0.0, 0.08, 0.0, 1.3, 0.03, 2.3, rgb(120, 220, 255))
     } else { pm_box(p, 84, kh, 0.0, 0.08, 0.0, 0.01, 0.01, 0.01, dark) }
+    pm_lift(p, 96)
     draw_mesh(f, cam, p.m, p.sh, 0, mir, tick, 96)
 }

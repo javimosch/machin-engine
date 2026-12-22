@@ -74,8 +74,11 @@ func pilot_step(s, bin, tick) (o) {
         y := float(s.ey) / 1000.0
         vy := float(s.evy) / 1000.0
         hd := float(o.eyw) * 0.01 * 0.0174533
+        crouch := (bin & 128) != 0
+        if crouch { o.cr = clampi(s.cr + 12, 0, 100) } else { o.cr = clampi(s.cr - 12, 0, 100) }
         sp := 3.0
-        if (bin & 256) != 0 { sp = 6.5 }
+        if crouch { sp = 1.6 } else if (bin & 256) != 0 { sp = 6.5 }
+        if (bin & 64) != 0 { o.hid = 1 }
         fwd := 0.0
         sid := 0.0
         if (bin & 1) != 0 { fwd = fwd + 1.0 }
@@ -106,7 +109,7 @@ func pilot_step(s, bin, tick) (o) {
             vy = 0.0
             on = true
         }
-        if on && (bin & 64) != 0 { vy = 4.4 }
+        if on && (bin & 64) != 0 && !crouch && s.cr < 30 { vy = 4.4 }
         o.ex = int(x * 1000.0)
         o.ez = int(z * 1000.0)
         o.ey = int(y * 1000.0)
@@ -129,7 +132,7 @@ func pilot_step(s, bin, tick) (o) {
                 if s.en[q * 10] > 0 {
                     ex2 := float(s.en[q * 10 + 1]) / 1000.0 - x
                     ez2 := float(s.en[q * 10 + 2]) / 1000.0 - z
-                    ey2 := tr_ground(ex2 + x, ez2 + z) + 1.2 - (y + 1.65)
+                    ey2 := tr_ground(ex2 + x, ez2 + z) + 1.2 - (y + 1.65 - 0.65 * float(s.cr) / 100.0)
                     dd2 := sqrt(ex2 * ex2 + ez2 * ez2 + ey2 * ey2)
                     if dd2 < 200.0 && dd2 > 0.5 {
                         dot := (ex2 * sin(vd) * cos(vp) + ey2 * sin(vp) + ez2 * cos(vd) * cos(vp)) / dd2
@@ -149,7 +152,8 @@ func pilot_step(s, bin, tick) (o) {
             }
         }
         o.nz = 0
-        if moved > 0.0 { o.nz = 5000 }
+        if moved > 0.0 { o.nz = 1500 }
+        if moved > 0.035 { o.nz = 5000 }
         if moved > 0.06 { o.nz = 10000 }
         o = fps_weapon(o, s, bin, tick)
         o.dm = s.dm

@@ -1,7 +1,69 @@
-// scenarios as data: a `.dec` source with `place prop KIND key=value ...` lines (decor's explicit-instance statement), read directly by the
-// engine like the alley. Frame: pad-local metres (x east, z north from the landing pad centre) unless a line says frame=world.
-// Kinds: ship, player, soldier, hovertank, mast. Unknown kinds and keys are not errors: they are collected in g_skip and reported.
+// scenarios as data. The contract is decor's: a `.dec` source (`place prop KIND at=X,Y [yaw=] [key=value ...]`) is composed by decor (0.5.0+)
+// into plan.json `instances[]`, and the engine reads the plan (scenarios/plans/*/plan.json, made by scenarios/compose.sh). A `.dec` path is
+// still accepted for quick experiments (it is parsed as the same lines). Frame: pad-local metres (x east, z north from the landing pad
+// centre; the second `at` number is z) unless frame=world. Kinds: ship, player, soldier, hovertank, mast. Unknown kinds, unknown keys and
+// keys the engine does not use yet are not errors: they are collected in g_skip and reported ("the reader says what it skipped").
 var g_skip = []string{}
+
+type PInst struct {
+    kind string
+    at []float
+    yaw float
+    keys map[string]string
+}
+
+type PPlan struct {
+    format string
+    instances []PInst
+}
+
+// the keys each kind understands (used) and the ones carried in the files but not wired yet
+func scn_known(kind) (k) {
+    k = []string{}
+    if kind == "ship" { k = []string{"agl", "mode", "speed", "pitch", "frame"} }
+    if kind == "player" { k = []string{"frame"} }
+    if kind == "soldier" { k = []string{"state", "hp", "tagged", "frame"} }
+    if kind == "hovertank" { k = []string{"hull", "frame"} }
+    if kind == "mast" { k = []string{"segments", "array", "frame"} }
+}
+
+func scn_has(a, v) (r) {
+    r = false
+    i := 0
+    while i < len(a) {
+        if a[i] == v { r = true }
+        i = i + 1
+    }
+}
+
+// instances[] of a decor plan as the same `place prop ...` lines the source loader reads
+func scn_plan_lines(path) (lines) {
+    lines = []string{}
+    txt := read_file(path)
+    if len(txt) == 0 || !json_valid(txt) {
+        g_skip = append(g_skip, "unreadable-plan:" + path)
+        return
+    }
+    pl := parse(txt, PPlan{})
+    if pl.format != "decor-0" { g_skip = append(g_skip, "plan-format:" + pl.format) }
+    i := 0
+    while i < len(pl.instances) {
+        it := pl.instances[i]
+        ln := "place prop " + it.kind
+        if len(it.at) >= 2 { ln = ln + " at=" + str(it.at[0]) + "," + str(it.at[1]) }
+        ln = ln + " yaw=" + str(it.yaw)
+        ks := sort(keys(it.keys))
+        known := scn_known(it.kind)
+        j := 0
+        while j < len(ks) {
+            ln = ln + " " + ks[j] + "=" + it.keys[ks[j]]
+            if len(known) > 0 && !scn_has(known, ks[j]) { g_skip = append(g_skip, "key:" + it.kind + "." + ks[j]) }
+            j = j + 1
+        }
+        lines = append(lines, ln)
+        i = i + 1
+    }
+}
 
 func scn_xz(parts, defx, defz) (p) {
     wx := kv3(parts, "at", 0, defx)
@@ -15,13 +77,18 @@ func scn_xz(parts, defx, defz) (p) {
 
 func scn_load(path) (s) {
     g_skip = []string{}
-    src := read_file(path)
-    if len(src) == 0 {
-        g_skip = append(g_skip, "unreadable:" + path)
-        s = ship_start()
-        return
+    lines := []string{}
+    if len(path) > 5 && path[len(path) - 5:len(path)] == ".json" {
+        lines = scn_plan_lines(path)
+    } else {
+        src := read_file(path)
+        if len(src) == 0 { g_skip = append(g_skip, "unreadable:" + path) }
+        lines = split(src, "\n")
     }
-    lines := split(src, "\n")
+    s = scn_build(lines)
+}
+
+func scn_build(lines) (s) {
     // pass 1: the ship decides how the world starts
     s = ship_start()
     started := false
@@ -97,10 +164,10 @@ func scn_load(path) (s) {
 
 // the scenario a start-menu token / --scn value names
 func scn_by_name(nm) (s) {
-    if nm == "L" || nm == "land" { s = scn_load("scenarios/land_spike.dec") } else if nm == "land-tank" {
-        s = scn_load("scenarios/land_spike.dec")
+    if nm == "L" || nm == "land" { s = scn_load("scenarios/plans/land_spike/plan.json") } else if nm == "land-tank" {
+        s = scn_load("scenarios/plans/land_spike/plan.json")
         s.ej = 5
         s.et = 100
         s.tk[10] = 1
-    } else if nm == "A" || nm == "R" || nm == "air" { s = scn_load("scenarios/air_spike.dec") } else { s = scn_load(nm) }
+    } else if nm == "A" || nm == "R" || nm == "air" { s = scn_load("scenarios/plans/air_spike/plan.json") } else { s = scn_load(nm) }
 }

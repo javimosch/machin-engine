@@ -87,12 +87,23 @@ CHK=$($E fly-trace --scn scenarios/air_spike.dec --bot terrain-follow --ticks 30
 sed 's/^place prop mast.*/place prop dragon at=1,1\nplace prop soldier at=5,-12 yaw=0 hp=50/' scenarios/land_spike.dec > $T/two.dec
 o=$($E fly-trace --scn $T/two.dec --bot none --ticks 2 --every 1 --json 1)
 echo "$o" | head -1 | grep -q 'skipped: kind:dragon' && echo "$o" | tail -1 | grep -q '"hp":50' && echo "$o" | tail -1 | grep -q '"mast":-1' && ok "scenario file: unknown kind reported, second soldier loaded, no mast when not placed" || bad "scenario file edit: $o"
-# decor >= 0.5.0 composes the scenario sources: its plan carries one instances[] entry per place line (skipped when decor is not installed)
+# the engine reads decor's plan.json instances[] (not the source): an edited plan changes the scenario, unknown keys are reported
+python3 - $T <<'PY'
+import json, sys
+p = json.load(open("scenarios/plans/land_spike/plan.json"))
+for i in p["instances"]:
+    if i["kind"] == "soldier": i["keys"]["hp"] = "50"; i["keys"]["wobble"] = "1"
+p["instances"].append({"kind": "soldier", "at": [5, -12], "yaw": 0, "keys": {"hp": "70"}})
+json.dump(p, open(sys.argv[1] + "/edited-plan.json", "w"))
+PY
+o=$($E fly-trace --scn $T/edited-plan.json --bot none --ticks 2 --every 1 --json 1)
+echo "$o" | head -1 | grep -q 'key:soldier.wobble' && echo "$o" | tail -1 | grep -q '"hp":50' && echo "$o" | tail -1 | grep -q '"hp":70' && ok "plan.json instances[] drive the scenario (edited hp, 2nd soldier, unknown key reported)" || bad "plan read: $o"
+# decor >= 0.5.0 (when installed): composing the sources again gives the committed plans' instances
 DECOR=${DECOR:-$HOME/ai/decor/decor}
 if [ -x "$DECOR" ]; then
-  for f in scenarios/land_spike.dec scenarios/air_spike.dec; do
-    n=$(grep -c '^place prop ' $f); r=$($DECOR compose $f -o $T/dp 2>&1)
-    echo "$r" | grep -q "\"instances\":$n," && ok "decor composes $f: $n instances" || bad "decor compose $f: $r"
+  for n in land_spike air_spike; do
+    $DECOR compose scenarios/$n.dec -o $T/dp-$n >/dev/null 2>&1
+    python3 -c "import json,sys;a=json.load(open('$T/dp-$n/plan.json'))['instances'];b=json.load(open('scenarios/plans/$n/plan.json'))['instances'];sys.exit(0 if a==b else 1)" && ok "decor recomposes scenarios/$n.dec to the committed plan" || bad "committed plan for $n is stale: run scenarios/compose.sh"
   done
 fi
 # eject: seat, parachute, soft landing on foot; the wreck is left alone (no respawn)

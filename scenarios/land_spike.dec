@@ -1,6 +1,6 @@
 # land spike: on foot at the landing pad, one soldier watching the other way, an empty hover tank beside him, a mast to shoot down.
 # Frame: pad-local metres (x east, z north from the landing pad centre). Kinds are read by machin-engine; decor passes `place` through.
-world ../data/world
+world .
 seed 7
 place prop ship      at=0,-30      yaw=0 agl=2.7 mode=parked
 place prop player    at=-10.5,-30  yaw=0

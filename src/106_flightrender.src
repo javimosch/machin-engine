@@ -176,6 +176,7 @@ func render_fly(rig, s, tick) {
     draw_mesh(f, cam, rig.tm, rig.tsh, 0, rig.mir, tick, ntri)
     haze_pass(f, v, cam.focal)
     fl_particles(f, cam, s, tick)
+    bright_bloom(f)
     grade_pass(f, tick)
     fl_glass(f, tick)
     fl_cockpit(f, cam, s, tick)

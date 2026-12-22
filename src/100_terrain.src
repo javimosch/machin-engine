@@ -40,6 +40,22 @@ func tr_height(x, z) (h) {
     h = 250.0 + 1900.0 * big * big + 2300.0 * rid * big + 70.0 * det + 20.0 * d2 + 36.0 * rg * (0.3 + big) + 5.0 * d3
 }
 
+// cloud coverage 0..1 on the cloud deck at world position (px, pz); shared by the sky and the cast shadows on the ground
+func cloud_cov(px, pz) (cov) {
+    n := noise2(px / 3300.0, pz / 3300.0) * 0.62 + noise2(px / 1100.0 + 7.0, pz / 1100.0) * 0.28 + noise2(px / 380.0, pz / 380.0 - 3.0) * 0.1
+    cov = (n - 0.08) * 2.6
+    if cov < 0.0 { cov = 0.0 }
+    if cov > 1.0 { cov = 1.0 }
+}
+
+// high thin streaks (cirrus), stretched along x
+func cirrus_cov(px, pz) (cov) {
+    n := noise2(px / 14000.0, pz / 2600.0) * 0.7 + noise2(px / 5200.0 + 3.0, pz / 900.0) * 0.3
+    cov = (n - 0.05) * 2.2
+    if cov < 0.0 { cov = 0.0 }
+    if cov > 1.0 { cov = 1.0 }
+}
+
 // low-frequency height (massifs and ridges only): cheap enough to march along the sun direction for cast shadows
 func tr_height_lo(x, z) (h) {
     big := tr_fbm(x / 9000.0, z / 9000.0, 3) * 0.5 + 0.5
@@ -100,7 +116,12 @@ func tr_albedo(x, z, h, ny, sx, sy, sz) (c) {
     rr = rr + 9.0 * fine * (1.0 - snow)
     gg = gg + 7.0 * fine * (1.0 - snow)
     bb = bb + 6.0 * fine * (1.0 - snow)
-    c = rgb(int(rr), int(gg), int(bb)) + tr_shadow(x, z, h, sx, sy, sz) * 16777216
+    sh := tr_shadow(x, z, h, sx, sy, sz)
+    // the cloud deck casts shade too: look up the cloud along the sun ray
+    tc := (3600.0 - h) / sy
+    cs := int(cloud_cov(x + sx * tc, z + sz * tc) * 190.0)
+    if cs > sh { sh = cs }
+    c = rgb(int(rr), int(gg), int(bb)) + sh * 16777216
 }
 
 // flat lighting for one facet from its normal: low sun (warm) plus a cold sky term

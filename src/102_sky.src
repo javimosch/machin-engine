@@ -103,42 +103,33 @@ func sky_fill(f, v, focal, camy, camx, camz) {
             e := (cx * v.ry + cy * v.uy + v.fy) * il
             g := (cx * sr + cy * su + sf) * il
             sc := sky_color(e, g)
-            if e > 0.025 && (x + y) % 2 == 0 {
-                // cloud deck: ray to a plane 3600 m above the datum, two octaves of noise
-                t := (3600.0 - camy) / (e / il * il + 0.0001) / il
-                if t > 0.0 && t < 160000.0 {
-                    dxw := (cx * v.rx + cy * v.ux + v.fx) * il
-                    dzw := (cx * v.rz + cy * v.uz + v.fz) * il
-                    px := camx + dxw * (3600.0 - camy) / e
-                    pz := camz + dzw * (3600.0 - camy) / e
-                    n := noise2(px / 3300.0, pz / 3300.0) * 0.62 + noise2(px / 1100.0 + 7.0, pz / 1100.0) * 0.28 + noise2(px / 380.0, pz / 380.0 - 3.0) * 0.1
-                    cov := (n - 0.22) * 2.4
-                    if cov < 0.0 { cov = 0.0 }
-                    if cov > 1.0 { cov = 1.0 }
-                    fade := 1.0 - e * 0.0
-                    far := (0.28 - e) / 0.25
-                    if far < 0.0 { far = 0.0 }
-                    if far > 1.0 { far = 1.0 }
-                    cov = cov * (1.0 - far * 0.8)
-                    gg := g
-                    if gg < 0.0 { gg = 0.0 }
-                    g8 := gg * gg
-                    g8 = g8 * g8
-                    g8 = g8 * g8
-                    cov = cov * (1.0 - 0.8 * g8 * g8)
-                    lit := 0.62 + 0.38 * (1.0 - cov * 0.5) + 0.9 * g8
-                    cr0 := 188.0 * lit + 70.0 * g8
-                    cg0 := 192.0 * lit + 50.0 * g8
-                    cb0 := 204.0 * lit
-                    a := int(cov * 0.85 * 255.0)
-                    sc = mix(sc, rgb(int(cr0), int(cg0), int(cb0)), a)
+            if e > 0.02 {
+                // clouds are evaluated once per 2 x 2 block and composited over the per-pixel sky
+                if x % 2 == 0 && y % 2 == 0 {
+                    cx2 := (float(x) + 1.0 - float(W) / 2.0) / focal
+                    cy2 := (float(H) / 2.0 - float(y) - 1.0) / focal
+                    il2 := 1.0 / sqrt(cx2 * cx2 + cy2 * cy2 + 1.0)
+                    e2 := (cx2 * v.ry + cy2 * v.uy + v.fy) * il2
+                    g2 := (cx2 * sr + cy2 * su + sf) * il2
+                    dxw := (cx2 * v.rx + cy2 * v.ux + v.fx) * il2
+                    dzw := (cx2 * v.rz + cy2 * v.uz + v.fz) * il2
+                    cl := 0
+                    if e2 > 0.02 { cl = clouds(camx, camy, camz, dxw, e2, dzw, g2, sd) }
+                    f.e[y * W + x] = cl
                 }
+                cl := f.e[(y - y % 2) * W + (x - x % 2)]
+                if cl > 16777215 { sc = mix(sc, cl % 16777216, cl / 16777216) }
             }
             f.px[y * W + x] = sc
-            if e > 0.025 && (x + y) % 2 == 1 && x > 0 { f.px[y * W + x] = mix(sc, f.px[y * W + x - 1], 128) }
             x = x + 1
         }
         y = y + 1
+    }
+    // the e buffer held cloud blocks only for the sky pass
+    i := 0
+    while i < W * H {
+        f.e[i] = 0
+        i = i + 1
     }
 }
 
@@ -206,4 +197,82 @@ func grade_pass(f, tick) {
         }
         y = y + 1
     }
+}
+
+// two cloud layers: a lit deck with dark undersides and silver edges, and thin high cirrus. Returns rgb + alpha<<24.
+func clouds(camx, camy, camz, dx, dy, dz, g, sd) (o) {
+    o = 0
+    gg := g
+    if gg < 0.0 { gg = 0.0 }
+    g2 := gg * gg
+    g4 := g2 * g2
+    g8 := g4 * g4
+    glow := g8 * g4
+    ca := 0.0
+    cr0 := 0.0
+    cg0 := 0.0
+    cb0 := 0.0
+    th := (7600.0 - camy) / dy
+    if th > 0.0 && th < 400000.0 {
+        cv := cirrus_cov(camx + dx * th, camz + dz * th)
+        if cv > 0.0 {
+            far := (0.3 - dy) / 0.28
+            if far < 0.0 { far = 0.0 }
+            if far > 1.0 { far = 1.0 }
+            cv = cv * (1.0 - far * 0.85) * 0.6
+            ca = cv
+            cr0 = 222.0 + 33.0 * glow
+            cg0 = 222.0 + 20.0 * glow
+            cb0 = 232.0 - 10.0 * glow
+        }
+    }
+    t := (3600.0 - camy) / dy
+    if t > 0.0 && t < 160000.0 {
+        px := camx + dx * t
+        pz := camz + dz * t
+        cv := cloud_cov(px, pz)
+        if cv > 0.0 {
+            ahead := cloud_cov(px + sd[0] * 260.0, pz + sd[2] * 260.0)
+            rim := cv - ahead
+            if rim < 0.0 { rim = 0.0 }
+            if rim > 0.5 { rim = 0.5 }
+            far := (0.3 - dy) / 0.27
+            if far < 0.0 { far = 0.0 }
+            if far > 1.0 { far = 1.0 }
+            under := 1.0 - 0.5 * cv
+            lit := 0.58 * under + 0.5 * (1.0 - cv * 0.6) + 1.1 * glow * (1.0 - cv * 0.5) + rim * 1.4 * (0.4 + 2.2 * g8)
+            r := 176.0 * lit + 60.0 * glow + 55.0 * rim
+            gc := 180.0 * lit + 42.0 * glow + 48.0 * rim
+            b := 196.0 * lit + 10.0 * rim
+            a := cv * (1.0 - far * 0.7) * 0.92
+            // over-composite on top of the cirrus
+            na := a + ca * (1.0 - a)
+            if na > 0.0 {
+                cr0 = (r * a + cr0 * ca * (1.0 - a)) / na
+                cg0 = (gc * a + cg0 * ca * (1.0 - a)) / na
+                cb0 = (b * a + cb0 * ca * (1.0 - a)) / na
+            }
+            ca = na
+        }
+    }
+    if ca > 0.003 { o = rgb(int(cr0), int(cg0), int(cb0)) + int(ca * 255.0) * 16777216 }
+}
+
+// bright pass: sunlit snow glints and the sun itself bloom softly
+func bright_bloom(f) {
+    W := f.w
+    H := f.h
+    i := 0
+    while i < W * H {
+        c := f.px[i]
+        l := (cr(c) * 3 + cg(c) * 5 + cb(c) * 2) / 10
+        if l > 226 {
+            e := (l - 226) * 8
+            f.e[i] = rgb(cr(c) * e / 255, cg(c) * e / 255, cb(c) * e / 255)
+        } else {
+            f.e[i] = 0
+        }
+        i = i + 1
+    }
+    blur_add(f, 55)
 }

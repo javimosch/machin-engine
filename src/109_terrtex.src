@@ -112,7 +112,7 @@ func tex_make(kind, contrast, blur) (im) {
     lx := sd[0] / hl
     lz := sd[2] / hl
     gain := 11.0
-    if kind == 1 { gain = 10.0 }
+    if kind == 1 { gain = 12.0 }
     px := []int{}
     y = 0
     while y < N {
@@ -130,6 +130,8 @@ func tex_make(kind, contrast, blur) (im) {
             gg := g * 0.98
             b := g * 0.9
             if kind == 1 {
+                // glints: rare bright crystals catch the sun
+                if hh(x, y + 1000) % 97 == 0 { g = 250.0 }
                 r = g * 0.97
                 gg = g * 1.0
                 b = g * 1.05

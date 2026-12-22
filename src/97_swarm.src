@@ -33,6 +33,12 @@ func violation(al, cs) (v) {
     if fz > 78.0 { v = "walked through the far tower (no collider)" }
     if fz < 0.0 - 8.0 { v = "left the lane through the open near end" }
     if fx > 3.0 || fx < 0.0 - 3.0 { v = "left the lane sideways" }
+    k := 0
+    while k < len(al.walkers) {
+        w := al.walkers[k]
+        if w.speed == 0.0 && (w.x - fx) * (w.x - fx) + (w.z - fz) * (w.z - fz) < 0.12 { v = "camera inside static figure #" + str(k) }
+        k = k + 1
+    }
 }
 
 func near_walker(al, cs, tick) (y) {

@@ -2,5 +2,8 @@ eng-read
 *.mfl
 *.png
 !tests/golden/*.png
+!tests/fly-golden/*.png
 !tests/*.png
 data
+jolt/*.a
+jolt/*.o

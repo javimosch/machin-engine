@@ -26,3 +26,5 @@ Determinism: same results on rbm4 and p22 (goldens recorded on rbm4 pass on p22)
 Needs `./data` -> a dir containing world/ (terroir world), fx/smoke_a.png(+json), glb/{ped_coat,shop_a,shop_b}.glb (not committed; MT-tool outputs, noncommercial licences).
 
 Benchmark: bench/RESULTS.md. Architecture: ENGINE.md.
+
+Flight: `eng-read fly-shot --tick N -o f.png`, `fly-trace --bot follow|land|stall`, `fly-record/fly-verify/fly-golden`, `fly-serve` (live, parallel renderers; see bench/fly-restart-p22.sh). Needs Jolt (ENGINE.md).

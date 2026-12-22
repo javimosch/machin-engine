@@ -22,6 +22,28 @@ func fly_sim_to(bits, n) (s) {
     }
 }
 
+func bot_pick(a, s, t) (b) {
+    nm := opt(a, "--bot", "follow")
+    b = fly_bot(s, t)
+    if nm == "land" { b = fly_bot_land(s, t) }
+    if nm == "stall" { b = fly_bot_stall(s, t) }
+}
+
+func fly_trace_cmd(a) {
+    ticks := parse_int(opt(a, "--ticks", "900"))
+    every := parse_int(opt(a, "--every", "60"))
+    s := ship_start()
+    t := 0
+    while t < ticks {
+        s = ship_step(s, bot_pick(a, s, t), t)
+        if t % every == 0 {
+            sp := sqrt(float(s.vx) * float(s.vx) + float(s.vy) * float(s.vy) + float(s.vz) * float(s.vz)) / 1000.0
+            println("t=" + str(t) + " spd=" + str(int(sp)) + " alt=" + str(s.y / 1000) + " agl=" + str(s.agl / 1000) + " vs=" + str(s.vy / 1000) + " pit=" + str(s.pit / 100) + " rol=" + str(s.rol / 100) + " aoa=" + str(s.aoa / 100) + " g=" + str(s.gl / 100) + " thr=" + str(s.thr / 10) + " crashes=" + str(s.crashes))
+        }
+        t = t + 1
+    }
+}
+
 func fly_shot_cmd(a) {
     // fly-shot [--tick N] [--bot 1] [-o out.png] : fly the scripted pilot to tick N and render
     n := parse_int(opt(a, "--tick", "300"))
@@ -30,9 +52,7 @@ func fly_shot_cmd(a) {
     s := ship_start()
     t := 0
     while t <= n {
-        bb := fly_bot(s, t)
-        if opt(a, "--bot", "follow") == "land" { bb = fly_bot_land(s, t) }
-        s = ship_step(s, bb, t)
+        s = ship_step(s, bot_pick(a, s, t), t)
         t = t + 1
     }
     t0 := now_ms()
@@ -58,8 +78,7 @@ func fly_record_cmd(a) {
     t := 0
     last := ""
     while t < ticks {
-        b := fly_bot(s, t)
-        if opt(a, "--bot", "follow") == "land" { b = fly_bot_land(s, t) }
+        b := bot_pick(a, s, t)
         bits = append(bits, b)
         s = ship_step(s, b, t)
         if t % every == 0 || t == ticks - 1 {

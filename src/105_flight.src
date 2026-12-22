@@ -1,6 +1,27 @@
-// flight: a spaceship in atmosphere. State is integers (mm, mm/s, 1/100 degree, permille) so runs replay exactly.
-// Inputs (bits): 1 throttle up, 2 throttle down, 4 roll left, 8 roll right, 16 yaw left, 32 yaw right,
-//                64 pitch up, 128 pitch down, 256 afterburner; bits 16.. analog yaw/pitch deltas as in the alley sim.
+// flight: a believable spaceship in atmosphere, simulated by JoltPhysics (rigid body + heightfield terrain) with forces from
+// an aerodynamic + thruster model written in MFL. Ship state seen by the rest of the engine is integers (mm, mm/s, ...).
+// Inputs (bits): 1 throttle up, 2 throttle down/reverse, 4 strafe left, 8 strafe right, 16 roll left, 32 roll right,
+//   64 vertical thrusters up, 128 vertical thrusters down, 256 afterburner, 512 VTOL hover assist, 1024 terrain assist;
+//   bits 16.. (value / 65536): analog yaw rate command, bits 28..: analog pitch rate command, in 0.05 degree units per tick.
+extern "jx" {
+    link "jxshim"
+    link "Jolt"
+    link "stdc++"
+    link "pthread"
+    link "m"
+    fn jx_init() i32
+    fn jx_world_reset(float)
+    fn jx_set_terrain(float, float, float, i32, ptr) i32
+    fn jx_set_origin(float, float)
+    fn jx_ship_create(float, float, float, float, float, float, float, float, float, float, float, float, float, float) i32
+    fn jx_ship_force(float, float, float, float, float, float)
+    fn jx_step(float)
+    fn jx_ship_state(ptr)
+    fn jx_ship_set_velocity(float, float, float, float, float, float)
+    fn jx_ship_teleport(float, float, float, float, float, float, float)
+    fn jx_impact() float
+}
+
 type Ship struct {
     x int
     y int
@@ -14,143 +35,324 @@ type Ship struct {
     thr int
     crashes int
     agl int
+    qx int
+    qy int
+    qz int
+    qw int
+    wx int
+    wy int
+    wz int
+    aoa int
+    gl int
+    tx int
+    tz int
+    hit int
+}
+
+func SH_MASS() (m) { m = 18000.0 }
+func SH_HX() (v) { v = 7.5 }
+func SH_HY() (v) { v = 1.5 }
+func SH_HZ() (v) { v = 9.0 }
+
+func qrot(qx, qy, qz, qw, vx, vy, vz) (o) {
+    cx := qy * vz - qz * vy
+    cy := qz * vx - qx * vz
+    cz := qx * vy - qy * vx
+    dx := cx + qw * vx
+    dy := cy + qw * vy
+    dz := cz + qw * vz
+    ex := qy * dz - qz * dy
+    ey := qz * dx - qx * dz
+    ez := qx * dy - qy * dx
+    o = []float{vx + 2.0 * ex, vy + 2.0 * ey, vz + 2.0 * ez}
+}
+
+func qmul(ax, ay, az, aw, bx, by, bz, bw) (o) {
+    o = []float{aw * bx + ax * bw + ay * bz - az * by, aw * by - ax * bz + ay * bw + az * bx, aw * bz + ax * by - ay * bx + az * bw, aw * bw - ax * bx - ay * by - az * bz}
+}
+
+func clampf(v, lo, hi) (r) {
+    r = v
+    if r < lo { r = lo }
+    if r > hi { r = hi }
+}
+
+// camera Euler angles (degrees * 100) from the ship's orientation: yaw about up, pitch, roll about the nose
+func ship_euler(qx, qy, qz, qw) (e) {
+    f := qrot(qx, qy, qz, qw, 0.0, 0.0, 1.0)
+    u := qrot(qx, qy, qz, qw, 0.0, 1.0, 0.0)
+    yaw := atan2(f[0], f[2])
+    pit := asin(clampf(f[1], 0.0 - 1.0, 1.0))
+    rl := sqrt(f[0] * f[0] + f[2] * f[2])
+    rx := 1.0
+    rz := 0.0
+    if rl > 0.0001 {
+        rx = f[2] / rl
+        rz = 0.0 - f[0] / rl
+    }
+    // up with zero roll = f x right_ref
+    ux := f[1] * rz - f[2] * 0.0
+    uy := f[2] * rx - f[0] * rz
+    uz := f[0] * 0.0 - f[1] * rx
+    roll := atan2(u[0] * rx + u[2] * rz, u[0] * ux + u[1] * uy + u[2] * uz)
+    k := 100.0 / 0.0174533
+    e = []int{int(yaw * k), int(pit * k), int(roll * k)}
+}
+
+func fl_wind(x, z, t) (w) {
+    tt := float(t) / 60.0
+    w = []float{8.0 + 5.0 * noise2(x / 2500.0 + tt * 0.02, z / 2500.0), 0.0 - 0.5 * tt * 0.0 + 1.5 * noise2(x / 1800.0 + 9.0, z / 1800.0 - tt * 0.03), 3.0 * noise2(x / 2100.0 - 4.0, z / 2100.0 + tt * 0.025)}
+}
+
+// (re)build the Jolt terrain tile around (cx, cz): 64 x 64 samples, 8 m apart
+func fl_tile(cx, cz) {
+    n := 64
+    cell := 8.0
+    ox := float(cx) - 256.0
+    oz := float(cz) - 256.0
+    h := alloc(n * n * 4)
+    j := 0
+    while j < n {
+        i := 0
+        while i < n {
+            poke_f32(h, (j * n + i) * 4, tr_height(ox + float(i) * cell, oz + float(j) * cell))
+            i = i + 1
+        }
+        j = j + 1
+    }
+    jx_set_origin(float(cx), float(cz))
+    jx_set_terrain(ox, oz, cell, n, h)
+    free(h)
 }
 
 func ship_start() (s) {
-    h := tr_height(2000.0, 0.0 - 1000.0)
-    s = Ship{2000000, int((h + 380.0) * 1000.0), 0 - 1000000, 0, 0, 160000, 1700, 0 - 200, 0, 650, 0, 380000}
+    jx_world_reset(0.0 - 9.81)
+    hx := 2000.0
+    hz := 0.0 - 1000.0
+    h := tr_height(hx, hz)
+    yaw := 17.0 * 0.0174533
+    pit := 0.0 - 2.0 * 0.0174533
+    qa := []float{0.0, sin(yaw / 2.0), 0.0, cos(yaw / 2.0)}
+    qb := []float{sin(0.0 - pit / 2.0), 0.0, 0.0, cos(0.0 - pit / 2.0)}
+    q := qmul(qa[0], qa[1], qa[2], qa[3], qb[0], qb[1], qb[2], qb[3])
+    fl_tile(2000, 0 - 1000)
+    f := qrot(q[0], q[1], q[2], q[3], 0.0, 0.0, 1.0)
+    jx_ship_create(SH_HX(), SH_HY(), SH_HZ(), SH_MASS(), hx, h + 380.0, hz, q[0], q[1], q[2], q[3], f[0] * 160.0, f[1] * 160.0, f[2] * 160.0)
+    s = Ship{0, 0, 0, 0, 0, 0, 0, 0, 0, 650, 0, 380000, 0, 0, 0, 1000000, 0, 0, 0, 0, 100, 2000, 0 - 1000, 0}
+    s = ship_read(s, 0)
 }
 
-func sh_fwd(s) (v) {
-    yw := float(s.yaw) * 0.01 * 0.0174533
-    pt := float(s.pit) * 0.01 * 0.0174533
-    v = []float{sin(yw) * cos(pt), sin(pt), cos(yw) * cos(pt)}
+// copy the Jolt body into the integer state
+func ship_read(s, tick) (o) {
+    o = s
+    b := alloc(13 * 8)
+    jx_ship_state(b)
+    px := peek_f64(b, 0)
+    py := peek_f64(b, 8)
+    pz := peek_f64(b, 16)
+    qx := peek_f64(b, 24)
+    qy := peek_f64(b, 32)
+    qz := peek_f64(b, 40)
+    qw := peek_f64(b, 48)
+    vx := peek_f64(b, 56)
+    vy := peek_f64(b, 64)
+    vz := peek_f64(b, 72)
+    wx := peek_f64(b, 80)
+    wy := peek_f64(b, 88)
+    wz := peek_f64(b, 96)
+    free(b)
+    o.x = int(px * 1000.0)
+    o.y = int(py * 1000.0)
+    o.z = int(pz * 1000.0)
+    o.vx = int(vx * 1000.0)
+    o.vy = int(vy * 1000.0)
+    o.vz = int(vz * 1000.0)
+    o.qx = int(qx * 1000000.0)
+    o.qy = int(qy * 1000000.0)
+    o.qz = int(qz * 1000000.0)
+    o.qw = int(qw * 1000000.0)
+    o.wx = int(wx * 1000.0)
+    o.wy = int(wy * 1000.0)
+    o.wz = int(wz * 1000.0)
+    e := ship_euler(qx, qy, qz, qw)
+    o.yaw = e[0]
+    o.pit = e[1]
+    o.rol = e[2]
+    o.agl = int((py - tr_height(px, pz)) * 1000.0)
 }
 
 func ship_step(s, bits, tick) (o) {
     o = s
-    // controls
-    if (bits & 1) != 0 { o.thr = clampi(o.thr + 6, 0, 1000) }
-    if (bits & 2) != 0 { o.thr = clampi(o.thr - 6, 0, 1000) }
+    dt := 1.0 / 60.0
+    m := SH_MASS()
+    // state from the body
+    px := float(s.x) / 1000.0
+    py := float(s.y) / 1000.0
+    pz := float(s.z) / 1000.0
+    qx := float(s.qx) / 1000000.0
+    qy := float(s.qy) / 1000000.0
+    qz := float(s.qz) / 1000000.0
+    qw := float(s.qw) / 1000000.0
+    vx := float(s.vx) / 1000.0
+    vy := float(s.vy) / 1000.0
+    vz := float(s.vz) / 1000.0
+    wx := float(s.wx) / 1000.0
+    wy := float(s.wy) / 1000.0
+    wz := float(s.wz) / 1000.0
+    // keep the terrain tile under the ship (a little ahead of it)
+    ahx := px + vx * 0.5
+    ahz := pz + vz * 0.5
+    if iabs(int(ahx) - s.tx) > 100 || iabs(int(ahz) - s.tz) > 100 {
+        o.tx = int(floor(ahx / 64.0)) * 64
+        o.tz = int(floor(ahz / 64.0)) * 64
+        fl_tile(o.tx, o.tz)
+    }
+    // throttle: -30 % (reverse) .. 100 %
+    if (bits & 1) != 0 { o.thr = clampi(o.thr + 8, 0 - 300, 1000) }
+    if (bits & 2) != 0 { o.thr = clampi(o.thr - 8, 0 - 300, 1000) }
+    // airflow in the body frame
+    wnd := fl_wind(px, pz, tick)
+    rvx := vx - wnd[0]
+    rvy := vy - wnd[1]
+    rvz := vz - wnd[2]
+    vb := qrot(0.0 - qx, 0.0 - qy, 0.0 - qz, qw, rvx, rvy, rvz)
+    V := sqrt(vb[0] * vb[0] + vb[1] * vb[1] + vb[2] * vb[2])
+    rho := 1.225 * exp(0.0 - py / 8500.0)
+    qd := 0.5 * rho * V * V
+    aoa := 0.0
+    beta := 0.0
+    if V > 1.0 {
+        aoa = atan2(0.0 - vb[1], vb[2])
+        beta = asin(clampf(vb[0] / V, 0.0 - 1.0, 1.0))
+    }
+    S := 55.0
+    // lift coefficient: linear to the stall angle, then it falls away
+    aa := aoa
+    if aa < 0.0 { aa = 0.0 - aa }
+    cl := 4.5 * aoa
+    if aa > 0.3 {
+        cl = 4.5 * 0.3 * (1.0 - 0.55 * clampf((aa - 0.3) / 0.25, 0.0, 1.0))
+        if aoa < 0.0 { cl = 0.0 - cl }
+    }
+    cd := 0.05 + 0.075 * cl * cl + 1.1 * clampf((aa - 0.3) * 2.0, 0.0, 1.0)
+    // forces in the body frame: drag along -v, lift along the body-up perpendicular to the airflow, side force from sideslip
+    fbx := 0.0
+    fby := 0.0
+    fbz := 0.0
+    if V > 1.0 {
+        ix := vb[0] / V
+        iy := vb[1] / V
+        iz := vb[2] / V
+        fbx = fbx - qd * S * cd * ix
+        fby = fby - qd * S * cd * iy
+        fbz = fbz - qd * S * cd * iz
+        // lift direction: body up minus its component along the flow
+        dotu := iy
+        lx := 0.0 - dotu * ix
+        ly := 1.0 - dotu * iy
+        lz := 0.0 - dotu * iz
+        ll := sqrt(lx * lx + ly * ly + lz * lz) + 0.0001
+        fbx = fbx + qd * S * cl * lx / ll
+        fby = fby + qd * S * cl * ly / ll
+        fbz = fbz + qd * S * cl * lz / ll
+        fbx = fbx - qd * S * 1.2 * beta
+    }
+    // thrusters (body frame): main engine along the nose, afterburner, strafe, vertical
+    thrust := float(o.thr) / 1000.0 * 20.0 * m
+    if (bits & 256) != 0 && o.thr > 0 { thrust = thrust * 1.7 + 6.0 * m }
+    fbz = fbz + thrust
+    if (bits & 4) != 0 { fbx = fbx - 9.0 * m }
+    if (bits & 8) != 0 { fbx = fbx + 9.0 * m }
+    if (bits & 64) != 0 { fby = fby + 18.0 * m }
+    if (bits & 128) != 0 { fby = fby - 12.0 * m }
+    fw := qrot(qx, qy, qz, qw, fbx, fby, fbz)
+    // VTOL hover assist: gimballed lifters cancel gravity and damp the vertical speed
+    if (bits & 512) != 0 {
+        vcmd := 0.0
+        if (bits & 64) != 0 { vcmd = 8.0 }
+        if (bits & 128) != 0 { vcmd = 0.0 - 8.0 }
+        fw[1] = fw[1] + m * 9.81 + m * 1.6 * (vcmd - vy)
+    }
+    // angular control: rate commands from the stick (analog) and keys, followed by a limited-torque PD controller
     dyw := (bits / 65536) % 4096
     if dyw >= 2048 { dyw = dyw - 4096 }
     dpt := (bits / 268435456) % 4096
     if dpt >= 2048 { dpt = dpt - 4096 }
-    yawrate := dyw * 5
-    if (bits & 16) != 0 { yawrate = yawrate - 90 }
-    if (bits & 32) != 0 { yawrate = yawrate + 90 }
-    pitrate := dpt * 5
-    if (bits & 64) != 0 { pitrate = pitrate + 70 }
-    if (bits & 128) != 0 { pitrate = pitrate - 70 }
-    o.yaw = o.yaw + yawrate
-    o.pit = clampi(o.pit + pitrate, 0 - 8000, 8000)
-    // bank into turns; explicit roll adds on top
-    target := clampi(yawrate * 22, 0 - 6500, 6500)
-    if (bits & 4) != 0 { target = target - 4500 }
-    if (bits & 8) != 0 { target = target + 4500 }
-    o.rol = o.rol + (target - o.rol) / 6
-    // flight model
-    dt := 1.0 / 60.0
-    vtol := (bits & 512) != 0
-    f := sh_fwd(o)
-    vx := float(s.vx) / 1000.0
-    vy := float(s.vy) / 1000.0
-    vz := float(s.vz) / 1000.0
-    sp := sqrt(vx * vx + vy * vy + vz * vz)
-    h0 := tr_height(float(s.x) / 1000.0, float(s.z) / 1000.0)
-    agl0 := float(s.y) / 1000.0 - h0
-    // terrain assist: pull up when the time to impact is short
-    if (bits & 1024) != 0 && vy < 0.0 - 6.0 && agl0 / (0.0 - vy) < 2.6 && !vtol { o.pit = clampi(o.pit + 150, 0 - 8000, 8000) }
-    thrust := float(o.thr) / 1000.0 * 28.0
-    if (bits & 256) != 0 { thrust = thrust * 2.0 + 20.0 }
-    ax := 0.0
-    ay := 0.0
-    az := 0.0
-    if vtol {
-        // hover: gravity cancelled, thrust only along the horizontal nose, up/down on the pitch keys, heavy damping
-        hx := sin(float(o.yaw) * 0.01 * 0.0174533)
-        hz := cos(float(o.yaw) * 0.01 * 0.0174533)
-        ax = hx * thrust * 0.55 - 0.9 * vx
-        az = hz * thrust * 0.55 - 0.9 * vz
-        ay = 0.0 - 0.9 * vy
-        if (bits & 64) != 0 { ay = ay + 9.0 }
-        if (bits & 128) != 0 { ay = ay - 9.0 }
-        o.pit = o.pit - o.pit / 20
-    } else {
-        k := 0.00024
-        ax = f[0] * thrust - k * sp * vx
-        ay = f[1] * thrust - k * sp * vy
-        az = f[2] * thrust - k * sp * vz
-        lift := 9.8
-        if sp < 110.0 { lift = 9.8 * sp / 110.0 }
-        ay = ay + lift - 9.8
+    cmdyaw := float(dyw) * 0.05 * 60.0 * 0.0174533
+    cmdpit := float(dpt) * 0.05 * 60.0 * 0.0174533
+    cmdroll := 0.0
+    if (bits & 16) != 0 { cmdroll = 0.0 - 2.4 }
+    if (bits & 32) != 0 { cmdroll = 2.4 }
+    cmdyaw = clampf(cmdyaw, 0.0 - 0.9, 0.9)
+    cmdpit = clampf(cmdpit, 0.0 - 1.25, 1.25)
+    // terrain assist: pull the nose up when the time to impact is short
+    h0 := tr_height(px, pz)
+    agl0 := py - h0
+    if (bits & 1024) != 0 && vy < 0.0 - 6.0 && agl0 / (0.0 - vy) < 3.2 { cmdpit = 1.25 }
+    wb := qrot(0.0 - qx, 0.0 - qy, 0.0 - qz, qw, wx, wy, wz)
+    ixx := m / 3.0 * (SH_HY() * SH_HY() + SH_HZ() * SH_HZ())
+    iyy := m / 3.0 * (SH_HX() * SH_HX() + SH_HZ() * SH_HZ())
+    izz := m / 3.0 * (SH_HX() * SH_HX() + SH_HY() * SH_HY())
+    // body axes: x right (pitch: positive torque pitches the nose down), y up (positive yaws the nose right), z nose (positive rolls right wing down)
+    tbx := ixx * clampf(5.0 * (0.0 - cmdpit - wb[0]), 0.0 - 2.2, 2.2)
+    tby := iyy * clampf(5.0 * (cmdyaw - wb[1]), 0.0 - 1.4, 1.4)
+    tbz := izz * clampf(5.0 * (cmdroll - wb[2]), 0.0 - 3.2, 3.2)
+    // aerodynamic stability: weathervane in pitch and yaw, extra damping at speed
+    cmean := 6.0
+    bspan := 15.0
+    tbx = tbx + qd * S * cmean * 0.45 * aoa - qd * S * cmean * 0.9 * cmean / (2.0 * V + 20.0) * wb[0] * 0.5
+    tby = tby + qd * S * bspan * 0.35 * beta - qd * S * bspan * 0.8 * bspan / (2.0 * V + 20.0) * wb[1] * 0.4
+    tbz = tbz - qd * S * bspan * 0.4 * bspan / (2.0 * V + 20.0) * wb[2] * 0.4
+    tw := qrot(qx, qy, qz, qw, tbx, tby, tbz)
+    jx_ship_force(fw[0], fw[1], fw[2], tw[0], tw[1], tw[2])
+    jx_step(dt)
+    imp := jx_impact()
+    o = ship_read(o, tick)
+    o.hit = int(imp * 100.0)
+    o.aoa = int(aoa * 100.0 / 0.0174533)
+    // load factor from the velocity change this tick
+    ax := (float(o.vx - s.vx) / 1000.0) / dt
+    ay := (float(o.vy - s.vy) / 1000.0) / dt + 9.81
+    az := (float(o.vz - s.vz) / 1000.0) / dt
+    o.gl = int(sqrt(ax * ax + ay * ay + az * az) / 9.81 * 100.0)
+    if imp > 17.0 {
+        // crash: the hull is lost; respawn high above the same spot, heading kept
+        o.crashes = s.crashes + 1
+        f := qrot(float(o.qx) / 1000000.0, float(o.qy) / 1000000.0, float(o.qz) / 1000000.0, float(o.qw) / 1000000.0, 0.0, 0.0, 1.0)
+        hh0 := tr_height(float(o.x) / 1000.0, float(o.z) / 1000.0)
+        yw := atan2(f[0], f[2])
+        jx_ship_teleport(float(o.x) / 1000.0, hh0 + 260.0, float(o.z) / 1000.0, 0.0, sin(yw / 2.0), 0.0, cos(yw / 2.0))
+        jx_ship_set_velocity(sin(yw) * 150.0, 0.0, cos(yw) * 150.0, 0.0, 0.0, 0.0)
+        o.thr = 600
+        o = ship_read(o, tick)
     }
-    vx = vx + ax * dt
-    vy = vy + ay * dt
-    vz = vz + az * dt
-    if !vtol {
-        // the velocity vector follows the nose
-        sp2 := sqrt(vx * vx + vy * vy + vz * vz)
-        al := 1.4 * dt
-        vx = vx + (f[0] * sp2 - vx) * al
-        vy = vy + (f[1] * sp2 - vy) * al
-        vz = vz + (f[2] * sp2 - vz) * al
-    }
-    nx := float(s.x) / 1000.0 + vx * dt
-    ny := float(s.y) / 1000.0 + vy * dt
-    nz := float(s.z) / 1000.0 + vz * dt
-    h := tr_height(nx, nz)
-    hs := sqrt(vx * vx + vz * vz)
-    if ny - h < 2.5 {
-        if 0.0 - vy > 14.0 || hs > 55.0 || iabs(o.pit) > 2500 || iabs(o.rol) > 4500 {
-            // crash: respawn high above the same spot, heading kept
-            o.crashes = s.crashes + 1
-            ny = h + 260.0
-            vx = f[0] * 150.0
-            vy = 0.0
-            vz = f[2] * 150.0
-            o.pit = 0
-            o.rol = 0
-            o.thr = 600
-        } else {
-            // touch down: rest on the ground, friction, nose settles
-            ny = h + 2.0
-            if vy < 0.0 { vy = 0.0 }
-            vx = vx * 0.96
-            vz = vz * 0.96
-            o.pit = o.pit - o.pit / 8
-            o.rol = o.rol - o.rol / 8
-        }
-    }
-    o.vx = int(vx * 1000.0)
-    o.vy = int(vy * 1000.0)
-    o.vz = int(vz * 1000.0)
-    o.x = int(nx * 1000.0)
-    o.y = int(ny * 1000.0)
-    o.z = int(nz * 1000.0)
-    o.agl = int((ny - h) * 1000.0)
 }
 
 func ship_hash(s) (h) {
-    h = hh(hh(s.x, s.y), hh(s.z, hh(s.yaw, hh(s.pit + 100000, s.rol + 100000))))
-    h = hh(h, hh(s.vx + 1000000, hh(s.vy + 1000000, hh(s.vz + 1000000, s.thr))))
+    h = hh(hh(s.x, s.y), hh(s.z, hh(s.qx + 2000000, hh(s.qy + 2000000, hh(s.qz + 2000000, s.qw + 2000000)))))
+    h = hh(h, hh(s.vx + 1000000, hh(s.vy + 1000000, hh(s.vz + 1000000, hh(s.thr + 1000, s.wx + 100000)))))
 }
 
 func fl_cam_of(s, tick) (c) {
-    // light turbulence that grows with speed (a function of the tick, so frames stay reproducible)
     spd := sqrt(float(s.vx) * float(s.vx) + float(s.vy) * float(s.vy) + float(s.vz) * float(s.vz)) / 1000.0
-    amp := spd / 300.0 * 0.12
+    amp := spd / 300.0 * 0.1
     jx := float(hh(tick / 2, 31) % 200 - 100) / 100.0 * amp
     jy := float(hh(tick / 2, 37) % 200 - 100) / 100.0 * amp
     yw := float(s.yaw) * 0.01 * 0.0174533 + jx * 0.0174533
     pt := float(s.pit) * 0.01 * 0.0174533 + jy * 0.0174533
     rl := float(s.rol) * 0.01 * 0.0174533
-    c = Cam{float(s.x) / 1000.0, float(s.y) / 1000.0 + 1.4, float(s.z) / 1000.0, yw, pt, 352.0 / 2.0 / tan(32.0 * 0.0174533), 352, 192, cos(yw), sin(yw), cos(pt), sin(pt), cos(rl), sin(rl)}
+    // cockpit sits in the nose, a little above the hull centre
+    off := qrot(float(s.qx) / 1000000.0, float(s.qy) / 1000000.0, float(s.qz) / 1000000.0, float(s.qw) / 1000000.0, 0.0, 1.0, 6.0)
+    c = Cam{float(s.x) / 1000.0 + off[0], float(s.y) / 1000.0 + off[1], float(s.z) / 1000.0 + off[2], yw, pt, 352.0 / 2.0 / tan(32.0 * 0.0174533), 352, 192, cos(yw), sin(yw), cos(pt), sin(pt), cos(rl), sin(rl)}
 }
 
-// a scripted pilot that follows the terrain: not part of the simulation state
+func look_bits(yu, pu) (b) {
+    b = ((clampi(yu, 0 - 2047, 2047) + 4096) % 4096) * 65536 + ((clampi(pu, 0 - 2047, 2047) + 4096) % 4096) * 268435456
+}
+
+// a scripted pilot that follows the terrain (rate commands through the analog fields)
 func fly_bot(s, t) (b) {
-    f := sh_fwd(s)
+    f := qrot(float(s.qx) / 1000000.0, float(s.qy) / 1000000.0, float(s.qz) / 1000000.0, float(s.qw) / 1000000.0, 0.0, 0.0, 1.0)
     sx := float(s.x) / 1000.0
     sz := float(s.z) / 1000.0
     ahead := tr_height(sx + f[0] * 700.0, sz + f[2] * 700.0)
@@ -160,18 +362,20 @@ func fly_bot(s, t) (b) {
     if ahead2 > want { want = ahead2 }
     want = want + 260.0
     b = 0
-    if t < 120 { b = 1 }
-    if alt < want - 40.0 && s.pit < 1800 { b = b | 64 }
-    if alt > want + 60.0 && s.pit > 0 - 1500 { b = b | 128 }
+    if t < 140 { b = 1 }
+    if s.thr < 700 && t >= 140 { b = b | 1 }
+    // pitch toward a flight-path angle that closes the altitude error
+    pitch_now := float(s.pit) / 100.0
+    desired := clampf((want - alt) / 40.0, 0.0 - 6.0, 8.0)
+    pu := int(clampf((desired - pitch_now) * 1.2, 0.0 - 12.0, 12.0))
+    yu := 0
     ph := (t / 240) % 4
-    if ph == 1 { b = b | 32 }
-    if ph == 3 { b = b | 16 }
-    if s.thr < 700 && t >= 120 { b = b | 1 }
+    if ph == 1 { yu = 5 }
+    if ph == 3 { yu = 0 - 5 }
+    b = b + look_bits(yu, pu)
 }
 
-func fl_hash_frame(f) (s) { s = frame_hash(Canvas{f.w, f.h, f.px}) }
-
-// second scripted pilot: cruise, then VTOL descent and touchdown
+// second pilot: cruise, then a VTOL descent and touchdown
 func fly_bot_land(s, t) (b) {
     b = 0
     if t < 90 { return 1 }
@@ -184,4 +388,14 @@ func fly_bot_land(s, t) (b) {
     if agl < 15.0 { want = 0.0 - 1.2 }
     if vy > want + 0.5 { b = b | 128 }
     if vy < want - 0.5 { b = b | 64 }
+}
+
+func fl_hash_frame(f) (s) { s = frame_hash(Canvas{f.w, f.h, f.px}) }
+
+// third pilot: provoke a stall (power off, stick back)
+func fly_bot_stall(s, t) (b) {
+    b = 0
+    if t < 60 { return 1 }
+    if s.thr > 0 { b = 2 }
+    b = b + look_bits(0, 12)
 }

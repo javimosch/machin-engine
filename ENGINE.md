@@ -31,3 +31,13 @@ street, record, verify, golden, explain, diff, snapshot, resume, shot-at, profil
 - new input: a bit in 95_replay.src (`IN_*`, `cam_step`, `in_names`) and a bot/policy that uses it.
 - new invariant: `violation()` in 97_swarm.src. New collision rule: `step_ev` / colliders in `load_alley`.
 - after any visible change: `tests/run.sh ./eng-read`; re-record `tests/walk.rr` and `golden update` only when the change is intended.
+
+## Flight scene (src/100-109) and Jolt
+Procedural snow/mountain planet (flat patch, infinite noise terrain): `100_terrain` (height, albedo, shadows, clouds), `101_clipmap`
+(7-level geometry clipmap, cached), `102_sky` (sky, clouds, haze, bloom, grade), `109_terrtex` (256x256 detail textures, sun relief baked),
+`104_font`, `105_flight` (ship + Jolt), `106_flightrender` (particles, cockpit, HUD), `107_flightcli` (fly-* verbs), `108_flyserve`.
+Physics: JoltPhysics v5.2.0 (rigid body + heightfield terrain tile), built deterministic (cross-platform, SSE2 only, no FMA):
+`sh jolt/build-jolt.sh` (clones ../jolt-src, builds ../jolt-build/libJolt.a), `sh jolt/build-shim.sh` (the C shim `jx_shim.cpp`), then `./build.sh`.
+Forces come from MFL: thrusters, aerodynamics (lift/drag/stall/sideslip, density by altitude, wind), RCS-limited rate controller.
+Replays hash the body state; a recording made on one machine verifies on another (tested rbm4 -> p22, builds done independently).
+Gotcha: the Jolt world is a process singleton: simulate sequentially from `ship_start()`; render never touches it.

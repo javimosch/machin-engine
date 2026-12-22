@@ -5,9 +5,51 @@
 //   db: {x,y,z mm, vx,vy,vz mm/s, yaw 1/100 deg, tilt 1/100 deg, yaw spin, tilt spin, kind (0 slab, 1 array, 2 shard), asleep}
 func MAST_SEG() (n) { n = 8 }
 
+// machine-readable state for tools and agents: one JSON object per sampled tick
+func trace_json(s, t) (j) {
+    en := "["
+    k := 0
+    while k < len(s.en) / 10 {
+        if k > 0 { en = en + "," }
+        en = en + "{\"state\":" + str(s.en[k * 10]) + ",\"x\":" + str(s.en[k * 10 + 1]) + ",\"z\":" + str(s.en[k * 10 + 2]) + ",\"hp\":" + str(s.en[k * 10 + 4]) + ",\"tagged\":" + str(s.en[k * 10 + 9]) + "}"
+        k = k + 1
+    }
+    en = en + "]"
+    tk := "null"
+    if len(s.tk) >= 12 { tk = "{\"x\":" + str(s.tk[0]) + ",\"z\":" + str(s.tk[1]) + ",\"y\":" + str(s.tk[2]) + ",\"yaw\":" + str(s.tk[3]) + ",\"hull\":" + str(s.tk[8]) + ",\"occupied\":" + str(s.tk[10]) + "}" }
+    j = "{\"t\":" + str(t) + ",\"mode\":" + str(s.ej) + ",\"ship\":{\"x\":" + str(s.x) + ",\"y\":" + str(s.y) + ",\"z\":" + str(s.z) + ",\"hp\":" + str(ship0(s)) + "},\"pilot\":{\"x\":" + str(s.ex) + ",\"y\":" + str(s.ey) + ",\"z\":" + str(s.ez) + ",\"yaw\":" + str(s.eyw) + ",\"pitch\":" + str(s.hp) + ",\"crouch\":" + str(s.cr) + ",\"hp\":" + str(s.ph) + ",\"noise_mm\":" + str(s.nz) + ",\"ammo\":" + str(s.am) + ",\"shots\":" + str(s.shots) + ",\"steps\":" + str(s.steps) + "},\"enemies\":" + en + ",\"tank\":" + tk + ",\"mast\":" + str(mast0(s)) + ",\"debris\":" + str(len(s.db) / 12) + ",\"plates\":" + str(s.thit) + ",\"hash\":\"" + hex8(world_hash(s)) + "\"}"
+}
+
 func mast0(s) (v) {
     v = 0 - 1
     if len(s.st) >= 4 { v = s.st[2] }
+}
+
+// one number for the whole simulated state, slices included (a dangling or stale slice changes it)
+func world_hash(s) (h) {
+    h = ship_hash(s)
+    h = hh(h, hh(s.ej + 7, hh(s.ph + 7, hh(s.am + 7, hh(s.thit + 7, s.shots + 7)))))
+    h = hh(h, hh(s.ex + 1000000, hh(s.ey + 1000000, hh(s.ez + 1000000, hh(s.eyw + 100000, s.hp + 100000)))))
+    k := 0
+    while k < len(s.en) {
+        h = hh(h, s.en[k] + 1000000)
+        k = k + 1
+    }
+    k = 0
+    while k < len(s.tk) {
+        h = hh(h, s.tk[k] + 1000000)
+        k = k + 1
+    }
+    k = 0
+    while k < len(s.st) {
+        h = hh(h, s.st[k] + 1000000)
+        k = k + 1
+    }
+    k = 0
+    while k < len(s.db) {
+        h = hh(h, s.db[k] + 1000000)
+        k = k + 1
+    }
 }
 
 func ship0(s) (v) {

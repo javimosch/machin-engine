@@ -99,7 +99,7 @@ func fly_serve_cmd(a) {
                 }
                 rawb := ptr_bytes(rawp, 352 * 192 * 4)
                 free(rawp)
-                write(conn, "HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nContent-Length: " + str(len(rawb)) + "\r\nCache-Control: no-store\r\nAccess-Control-Allow-Origin: *\r\nAccess-Control-Expose-Headers: X-Info, X-Seq, X-Aud\r\nX-Seq: " + str(applied) + "\r\nX-Aud: " + audio_state(cs, lastbits) + "\r\nX-Info: " + info + "\r\nConnection: close\r\n\r\n")
+                write(conn, "HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nContent-Length: " + str(len(rawb)) + "\r\nCache-Control: no-store\r\nAccess-Control-Allow-Origin: *\r\nAccess-Control-Expose-Headers: X-Info, X-Seq, X-Aud, X-Hash\r\nX-Hash: " + hex8(world_hash(cs)) + "\r\nX-Seq: " + str(applied) + "\r\nX-Aud: " + audio_state(cs, lastbits) + "\r\nX-Info: " + info + "\r\nConnection: close\r\n\r\n")
                 write_bytes(conn, rawb)
             } else if len(line) > 11 && line[0:11] == "GET /audio/" {
                 an := split(split(line, " ")[1], "/")[2]

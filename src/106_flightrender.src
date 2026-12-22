@@ -23,7 +23,7 @@ func flrig_new() (r) {
         tsh = append(tsh, 0)
         i = i + 1
     }
-    r = FlRig{fb_new(352, 192), cm_alloc(70000), tsh, cmc_new(), fb_new(1, 1), trees_new(), cockpit_new(), ship_model_new(), pilot_model_new(), grass_new(), pilot_model_new(), pilot_model_new(), pm_alloc(240), pm_alloc(96)}
+    r = FlRig{fb_new(352, 192), cm_alloc(70000), tsh, cmc_new(), fb_new(1, 1), trees_new(), cockpit_new(), ship_model_new(), pilot_model_new(), grass_new(), pilot_model_new(), pilot_model_new(), pm_alloc(288), pm_alloc(96)}
 }
 
 func line_px(f, x0, y0, x1, y1, col, a) {

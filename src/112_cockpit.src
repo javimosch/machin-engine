@@ -270,10 +270,12 @@ func fl_compass(f, cam, s) {
 // a world marker: diamond + label when on screen, an edge arrow when not
 var g_msz = []int{60}
 
-// the HUD font at half size (3 x 4 px per glyph): each pixel is the OR of a 2 x 2 block of the 5 x 7 glyph
+// a tiny 3 x 5 HUD font (advance 4 px) for markers
+func font_tiny() (t) { t = []int{0,0,0,0,0,7,5,5,5,7,2,6,2,2,7,7,1,7,4,7,7,1,7,1,7,5,5,7,1,1,7,4,7,1,7,7,4,7,5,7,7,1,1,2,2,7,5,7,5,7,7,5,7,1,7,2,5,7,5,5,6,5,6,5,6,3,4,4,4,3,6,5,5,5,6,7,4,6,4,7,7,4,6,4,4,3,4,5,5,3,5,5,7,5,5,7,2,2,2,7,1,1,1,5,2,5,5,6,5,5,4,4,4,4,7,5,7,7,5,5,6,5,5,5,5,2,5,5,5,2,6,5,6,4,4,2,5,5,6,3,6,5,6,5,5,3,4,2,1,6,7,2,2,2,2,5,5,5,5,7,5,5,5,5,2,5,5,7,7,5,5,5,2,5,5,5,5,2,2,2,7,1,2,4,7,0,0,0,0,2,0,2,0,2,0,1,1,2,4,4,5,1,2,4,5,0,0,7,0,0,0,2,7,2,0,1,2,2,2,1,4,2,2,2,4,0,7,0,7,0,1,2,4,2,1,4,2,1,2,4} }
+
 func draw_text_s(f, x, y, s, col, a) {
     cs := font_chars()
-    tb := font_tbl()
+    tb := font_tiny()
     i := 0
     px := x
     while i < len(s) {
@@ -284,25 +286,15 @@ func draw_text_s(f, x, y, s, col, a) {
             if cs[k:k + 1] == ch { gi = k }
             k = k + 1
         }
-        ry := 0
-        while ry < 4 {
-            cx := 0
-            while cx < 3 {
-                on := false
-                r0 := ry * 2
-                while r0 < ry * 2 + 2 && r0 < 7 {
-                    bits := tb[gi * 7 + r0]
-                    c0 := cx * 2
-                    while c0 < cx * 2 + 2 && c0 < 5 {
-                        if (bits / (1 << (4 - c0))) % 2 == 1 { on = true }
-                        c0 = c0 + 1
-                    }
-                    r0 = r0 + 1
-                }
-                if on { putmix(f, px + cx, y + ry, col, a) }
-                cx = cx + 1
+        r := 0
+        while r < 5 {
+            bits := tb[gi * 5 + r]
+            c := 0
+            while c < 3 {
+                if (bits / (1 << (2 - c))) % 2 == 1 { putmix(f, px + c, y + r, col, a) }
+                c = c + 1
             }
-            ry = ry + 1
+            r = r + 1
         }
         px = px + 4
         i = i + 1
@@ -334,21 +326,20 @@ func fl_marker(f, cam, wx, wy, wz, label, big, col) {
         if msz > 80 { draw_text(f, px + r + 3, py - 4, label, col, 1, 245) } else if msz > 25 { draw_text_s(f, px + r + 3, py - 2, label, col, 245) }
         return
     }
-    // behind us: an arrow on the screen border toward it
-    dx := p[0]
-    dy := p[1]
-    if p[2] < 0.0 { dx = 0.0 - dx
-        dy = 0.0 - dy }
-    l := sqrt(dx * dx + dy * dy) + 0.0001
-    dx = dx / l
-    dy = dy / l
-    ex := 176.0 + dx * 150.0
-    ey := 80.0 - dy * 48.0
-    exi := int(ex)
-    eyi := int(ey)
-    line_px(f, exi, eyi, exi - int(dx * 7.0) + int(dy * 3.0), eyi + int(dy * 7.0) + int(dx * 3.0), col, 255)
-    line_px(f, exi, eyi, exi - int(dx * 7.0) - int(dy * 3.0), eyi + int(dy * 7.0) - int(dx * 3.0), col, 255)
-    if msz > 80 { draw_text(f, exi - 3, eyi - 3, label, col, 1, 255) } else if msz > 25 { draw_text_s(f, exi - 2, eyi - 2, label, col, 255) }
+    // behind (or almost in the plane of) the camera: a border arrow whose position moves smoothly with the bearing (no direction flips)
+    ax := absf(p[0])
+    tx := p[0] / (ax + absf(p[2]) * 0.25 + 0.5)
+    ty := p[1] / (absf(p[1]) + absf(p[2]) * 0.5 + 1.0)
+    exi := int(176.0 + tx * 150.0)
+    eyi := int(80.0 - ty * 44.0)
+    sg := 1
+    if tx < 0.0 { sg = 0 - 1 }
+    line_px(f, exi, eyi, exi - 6 * sg, eyi - 3, col, 255)
+    line_px(f, exi, eyi, exi - 6 * sg, eyi + 3, col, 255)
+    line_px(f, exi, eyi, exi - 8 * sg, eyi, col, 255)
+    lx := exi + 6
+    if sg > 0 { lx = exi - 8 - len(label) * 4 }
+    if msz > 80 { draw_text(f, exi - 3, eyi + 5, label, col, 1, 255) } else if msz > 25 { draw_text_s(f, lx, eyi - 2, label, col, 255) }
 }
 
 func fl_hud(f, cam, s, tick) {

@@ -250,7 +250,20 @@ func fps_hud(f, cam, s, tick) {
         tx := float(s.tk[0]) / 1000.0
         tz := float(s.tk[1]) / 1000.0
         td := int(sqrt((tx - float(s.ex) / 1000.0) * (tx - float(s.ex) / 1000.0) + (tz - float(s.ez) / 1000.0) * (tz - float(s.ez) / 1000.0)))
-        fl_marker(f, cam, tx, float(s.tk[2]) / 1000.0 + 3.6, tz, "TANK " + str(td) + "M", 0, rgb(120, 255, 130))
+        fl_marker(f, cam, tx, float(s.tk[2]) / 1000.0 + 3.6, tz, "TANK " + str(td) + "M", 0, red)
+    }
+    if s.ej != 4 && len(s.en) > 0 {
+        alive := 0
+        tagged := 0
+        q := 0
+        while q < len(s.en) / 10 {
+            if s.en[q * 10] > 0 {
+                alive = alive + 1
+                if s.en[q * 10 + 9] == 1 { tagged = tagged + 1 }
+            }
+            q = q + 1
+        }
+        draw_text(f, 8, 44, "ENEMIES " + str(alive) + "  TAGGED " + str(tagged), amber, 1, 230)
     }
     if s.ej == 4 { return }
     // crosshair

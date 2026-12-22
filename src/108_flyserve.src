@@ -119,7 +119,16 @@ func fly_serve_cmd(a) {
 // audio parameters for the page: throttle permille, speed m/s, rain 0..100, afterburner, terrain warning, crashes
 func foot_tag(s) (t) {
     t = ""
-    if s.ej == 3 || s.ej == 5 { t = " FOOT" }
+    if s.ej == 3 || s.ej == 5 {
+        t = " FOOT"
+        if len(s.en) > 0 && len(s.tk) >= 12 {
+            ddx := float(s.en[1] - s.ex) / 1000.0
+            ddz := float(s.en[2] - s.ez) / 1000.0
+            tdx := float(s.tk[0] - s.ex) / 1000.0
+            tdz := float(s.tk[1] - s.ez) / 1000.0
+            t = t + " pos=" + str(s.ex / 1000) + "," + str(s.ez / 1000) + " en=" + str(s.en[0]) + "@" + str(int(sqrt(ddx * ddx + ddz * ddz))) + "m tank@" + str(int(sqrt(tdx * tdx + tdz * tdz))) + "m"
+        }
+    }
 }
 
 // settings.txt: master,env,ship,player volumes and the marker size, all in percent

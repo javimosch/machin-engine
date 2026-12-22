@@ -4,8 +4,9 @@ eng-read
 !tests/golden/*.png
 !tests/fly-golden/*.png
 !tests/*.png
-data
+/data
 jolt/*.a
 jolt/*.o
 assets/audio/*.wav
 /bench/
+tests/golden/diff_*.png

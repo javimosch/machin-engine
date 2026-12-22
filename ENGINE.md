@@ -27,7 +27,7 @@ no nested slice literals; struct params are copies (return the struct).
 street, record, verify, golden, explain, diff, snapshot, resume, shot-at, profile, swarm. Exit codes: 0 ok, 90 diverged / violation, 1 usage or IO.
 
 ## Extending
-- new prop kind: a branch in `load_alley` (70_alley.src) + `place prop KIND at=x,y ...` lines in alley/alley.dec (generator: alley/gen_alley.py).
+- new prop kind: a branch in `load_alley` (70_alley.src) + `place prop KIND at=x,y ...` lines in games/alley/alley.dec (generator: games/alley/gen_alley.py).
 - new input: a bit in 95_replay.src (`IN_*`, `cam_step`, `in_names`) and a bot/policy that uses it.
 - new invariant: `violation()` in 97_swarm.src. New collision rule: `step_ev` / colliders in `load_alley`.
 - after any visible change: `tests/run.sh ./eng-read`; re-record `tests/walk.rr` and `golden update` only when the change is intended.

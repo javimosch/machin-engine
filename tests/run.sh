@@ -1,9 +1,9 @@
 #!/bin/sh
 # eng-read replay/verify/golden test. usage: tests/run.sh [path-to-eng-read]
-# needs: ./data -> a dir with world/ fx/ glb/ (see README); alley/out = `decor compose alley/alley.dec -o alley/out`
+# needs: ./data -> a dir with world/ fx/ glb/ (see README); games/alley/out = `decor compose games/alley/alley.dec -o games/alley/out`
 cd "$(dirname "$0")/.."
 E="${1:-./eng-read}"
-DEC=alley/alley.dec; PLAN=alley/out
+DEC=games/alley/alley.dec; PLAN=games/alley/out
 T=$(mktemp -d); pass=0; fail=0
 ok(){ pass=$((pass+1)); echo "ok   $1"; }
 bad(){ fail=$((fail+1)); echo "FAIL $1"; }
@@ -81,16 +81,16 @@ CH=$($E fly-trace --scn land --bot lswalk --ticks 300 --every 299 | tail -1 | gr
 [ -n "$SH" ] && [ "$SH" = "$CH" ] && ok "serve path: 6 HTTP requests end in the CLI state hash ($CH)" || bad "serve path: server=$SH cli=$CH"
 # scenarios as data: the .dec files reproduce the old hard-coded starts bit for bit; unknown kinds are reported; several soldiers work
 CHK=$($E fly-trace --scn land --bot lswalk --ticks 300 --every 299 | tail -1 | grep -o ' h=[0-9a-f]*' | cut -c4-)
-[ "$CHK" = "8fd0ab90" ] && ok "scenarios/land_spike.dec reproduces the hard-coded land spike (hash 8fd0ab90)" || bad "land scenario hash $CHK"
-CHK=$($E fly-trace --scn scenarios/air_spike.dec --bot terrain-follow --ticks 300 --every 299 | tail -1 | grep -o ' h=[0-9a-f]*' | cut -c4-)
-[ "$CHK" = "98d2b814" ] && ok "scenarios/air_spike.dec reproduces the flight start (hash 98d2b814)" || bad "air scenario hash $CHK"
-sed 's/^place prop mast.*/place prop dragon at=1,1\nplace prop soldier at=5,-12 yaw=0 hp=50/' scenarios/land_spike.dec > $T/two.dec
+[ "$CHK" = "8fd0ab90" ] && ok "games/flight/scenarios/land_spike.dec reproduces the hard-coded land spike (hash 8fd0ab90)" || bad "land scenario hash $CHK"
+CHK=$($E fly-trace --scn games/flight/scenarios/air_spike.dec --bot terrain-follow --ticks 300 --every 299 | tail -1 | grep -o ' h=[0-9a-f]*' | cut -c4-)
+[ "$CHK" = "98d2b814" ] && ok "games/flight/scenarios/air_spike.dec reproduces the flight start (hash 98d2b814)" || bad "air scenario hash $CHK"
+sed 's/^place prop mast.*/place prop dragon at=1,1\nplace prop soldier at=5,-12 yaw=0 hp=50/' games/flight/scenarios/land_spike.dec > $T/two.dec
 o=$($E fly-trace --scn $T/two.dec --bot none --ticks 2 --every 1 --json 1)
 echo "$o" | head -1 | grep -q 'skipped: kind:dragon' && echo "$o" | tail -1 | grep -q '"hp":50' && echo "$o" | tail -1 | grep -q '"mast":-1' && ok "scenario file: unknown kind reported, second soldier loaded, no mast when not placed" || bad "scenario file edit: $o"
 # the engine reads decor's plan.json instances[] (not the source): an edited plan changes the scenario, unknown keys are reported
 python3 - $T <<'PY'
 import json, sys
-p = json.load(open("scenarios/plans/land_spike/plan.json"))
+p = json.load(open("games/flight/scenarios/plans/land_spike/plan.json"))
 for i in p["instances"]:
     if i["kind"] == "soldier": i["keys"]["hp"] = "50"; i["keys"]["wobble"] = "1"
 p["instances"].append({"kind": "soldier", "at": [5, -12], "yaw": 0, "keys": {"hp": "70"}})
@@ -102,8 +102,8 @@ echo "$o" | head -1 | grep -q 'key:soldier.wobble' && echo "$o" | tail -1 | grep
 DECOR=${DECOR:-$HOME/ai/decor/decor}
 if [ -x "$DECOR" ]; then
   for n in land_spike air_spike; do
-    $DECOR compose scenarios/$n.dec -o $T/dp-$n >/dev/null 2>&1
-    python3 -c "import json,sys;a=json.load(open('$T/dp-$n/plan.json'))['instances'];b=json.load(open('scenarios/plans/$n/plan.json'))['instances'];sys.exit(0 if a==b else 1)" && ok "decor recomposes scenarios/$n.dec to the committed plan" || bad "committed plan for $n is stale: run scenarios/compose.sh"
+    $DECOR compose games/flight/scenarios/$n.dec -o $T/dp-$n >/dev/null 2>&1
+    python3 -c "import json,sys;a=json.load(open('$T/dp-$n/plan.json'))['instances'];b=json.load(open('games/flight/scenarios/plans/$n/plan.json'))['instances'];sys.exit(0 if a==b else 1)" && ok "decor recomposes games/flight/scenarios/$n.dec to the committed plan" || bad "committed plan for $n is stale: run games/flight/scenarios/compose.sh"
   done
 fi
 # C4: place a satchel at the mast base, walk 13 m back, detonate: the mast breaks, flipbook effects start, we survive (little damage)

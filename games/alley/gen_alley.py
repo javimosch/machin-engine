@@ -75,5 +75,5 @@ def lane(x,dirn,n,z0,umb_p,tag,spd=1.3):
 lane(-0.55,180,8,9.8+SPAN/16,0.8,'L',1.25)    # toward the camera, with the bike in between
 lane(0.55,0,8,6.0,0.8,'R',1.45)               # away
 lane(0.0,180,4,12.0,0.0,'C',1.0)
-open('alley/alley.dec','w').write("\n".join(L)+"\n")
+open('games/alley/alley.dec','w').write("\n".join(L)+"\n")
 print(len(L),"lines")

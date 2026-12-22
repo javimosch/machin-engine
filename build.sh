@@ -5,5 +5,5 @@ set -e
 cd "$(dirname "$0")"
 JB="${JOLT_BUILD:-$PWD/../jolt-build}"
 [ -f jolt/libjxshim.a ] || sh jolt/build-shim.sh
-machin encode src/*.src > eng-read.mfl
+machin encode $(find engine games app -name "*.src" | sort) > eng-read.mfl
 machin build eng-read.mfl -o "${1:-eng-read}" --ldflags "-L$PWD/jolt -L$JB"

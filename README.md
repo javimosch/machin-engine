@@ -22,9 +22,12 @@ camera and that no collider was near -> fix the scene (end caps) -> `swarm` is c
 
 A run is a pure function of (scene text, plan text, input bitmasks): camera state is integers, frames render only at checkpoints.
 Replay file: text, run-length input bitmasks, scene/plan text hashes, a camera-state hash and a 64-bit frame hash per checkpoint.
-Determinism: same results on rbm4 and p22 (goldens recorded on rbm4 pass on p22).
+Determinism: same results on different x86-64 machines (goldens recorded on one pass on another).
 Needs `./data` -> a dir containing world/ (terroir world), fx/smoke_a.png(+json), glb/{ped_coat,shop_a,shop_b}.glb (not committed; MT-tool outputs, noncommercial licences).
 
 Benchmark: bench/RESULTS.md. Architecture: ENGINE.md.
 
 Flight: `eng-read fly-shot --tick N -o f.png`, `fly-trace --bot follow|land|stall`, `fly-record/fly-verify/fly-golden`, `fly-serve` (live, parallel renderers; see bench/fly-restart-p22.sh). Needs Jolt (ENGINE.md).
+
+## Licence and third-party
+Code: MIT (see LICENSE). `assets/skin/humanoid.skin`: from machin-carto-bauges (MIT). `assets/fx/*` are flipbooks baked with etincelle (PolyForm Noncommercial; sources in `assets/fx/land.fx`). Physics: JoltPhysics v5.2.0 (MIT), fetched by `jolt/build-jolt.sh`, not vendored. The two sample scenarios under `scenarios/` are demos of the `.dec` scenario format (decor).

@@ -1,4 +1,4 @@
-# flight ambience for the machin engine flight spike, rendered by refrain (tools: assets/audio/render.sh on p22).
+# flight ambience for the machin engine flight spike, rendered by refrain (tools: assets/audio/render.sh).
 # Loops are 12 s with short fades; the viewer loops them with WebAudio and drives gain/pitch from the ship state.
 
 sfx engine_loop

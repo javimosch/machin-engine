@@ -39,5 +39,5 @@ Procedural snow/mountain planet (flat patch, infinite noise terrain): `100_terra
 Physics: JoltPhysics v5.2.0 (rigid body + heightfield terrain tile), built deterministic (cross-platform, SSE2 only, no FMA):
 `sh jolt/build-jolt.sh` (clones ../jolt-src, builds ../jolt-build/libJolt.a), `sh jolt/build-shim.sh` (the C shim `jx_shim.cpp`), then `./build.sh`.
 Forces come from MFL: thrusters, aerodynamics (lift/drag/stall/sideslip, density by altitude, wind), RCS-limited rate controller.
-Replays hash the body state; a recording made on one machine verifies on another (tested rbm4 -> p22, builds done independently).
+Replays hash the body state; a recording made on one machine verifies on another (tested across two x86-64 machines, builds done independently).
 Gotcha: the Jolt world is a process singleton: simulate sequentially from `ship_start()`; render never touches it.

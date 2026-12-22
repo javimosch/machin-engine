@@ -21,6 +21,11 @@ sfx wind_loop
   brown dur 12 attack 0.05 release 0.05 low 140 gain 0.4
   noise dur 12 attack 0.05 release 0.05 low 4800 high 2600 am 0.27 0.6 gain 0.1 res 0.7
 
+sfx ground_rush_loop
+  noise dur 12 attack 0.05 release 0.05 low 5200 high 280 am 6 0.35 gain 0.9 drive 1.3
+  pink dur 12 attack 0.05 release 0.05 low 1400 gain 0.6 am 0.4 0.3
+  brown dur 12 attack 0.05 release 0.05 low 260 high 30 gain 0.7
+
 sfx rain_loop
   noise dur 12 attack 0.05 release 0.05 low 6200 high 1400 gain 0.5
   pink dur 12 attack 0.05 release 0.05 low 2400 gain 0.55
@@ -38,3 +43,8 @@ sfx impact
   tone sine 70>28 dur 1.2 attack 0.002 decay 0.8 gain 0.8
   crackle rate 40 dur 1.2 attack 0.002 decay 0.8 high 600 gain 0.3
   reverb 0.2
+
+sfx whoosh
+  noise from 6800 low 380 dur 1.5 attack 0.14 decay 1.0 release 0.3 gain 1.0 res 0.35
+  noise from 2600 low 160 dur 1.5 attack 0.18 decay 1.0 release 0.3 gain 0.6
+  tone sine 150>60 dur 1.3 attack 0.12 decay 0.9 gain 0.25

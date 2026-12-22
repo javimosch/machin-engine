@@ -1,1 +1,1 @@
-cam:"80d437a5","frame":"4b8546ab94254af2","violation":"","violation_tick":-1,"recording":""}
+cam:"80d437a5","frame":"c897f66255155966","violation":"","violation_tick":-1,"recording":""}

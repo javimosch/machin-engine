@@ -50,7 +50,7 @@ H.append("place prop lantern %s y=2.3 col=1"%at(0.85,7.4))
 H.append("place prop lantern %s y=2.5 col=3"%at(0.9,5.6))
 for zz in (6.1,7.0,8.1):
     H.append("place prop stool %s"%at(0.95,zz))
-H.append("place prop bike %s yaw=180 speed=1.30"%at(-0.55,9.8))
+H.append("place prop bike %s yaw=180 speed=1.25"%at(-0.55,9.8))
 for z0,s0 in ((3.5,-1),(6.0,1),(9.5,-1),(11,1),(15,1)):
     H.append("place prop ac %s y=%.1f side=%s"%(at(s0*2.3,z0),R.uniform(4.2,7.5),'L' if s0<0 else 'R'))
 for z0 in (2.2,5.3,8.9,12.4):
@@ -67,13 +67,13 @@ for k in range(9):
     L.append("place prop wire %s y=%.1f sag=%.2f"%(at(0,z),R.uniform(6.0,9.0),R.uniform(0.3,0.7)))
 # pedestrians in three lanes (x metres): same speed per lane, spacing = span/n, so nobody overlaps at any tick
 SPAN=80.0
-def lane(x,dirn,n,z0,umb_p,tag):
+def lane(x,dirn,n,z0,umb_p,tag,spd=1.3):
     for i in range(n):
         zz=-3.0+((z0+3.0+i*SPAN/n)%SPAN)
         umb=R.randrange(6) if R.random()<umb_p else -1
-        L.append("place prop walker %s yaw=%d coat=%d umbrella=%d speed=1.30 phase=%.2f"%(at(x,zz),dirn,R.randrange(6),umb,R.random()))
-lane(-0.55,180,8,9.8+SPAN/16,0.8,'L')    # toward the camera, with the bike in between
-lane(0.55,0,8,6.0,0.8,'R')               # away
-lane(0.0,180,4,12.0,0.0,'C')
+        L.append("place prop walker %s yaw=%d coat=%d umbrella=%d speed=%.2f phase=%.2f"%(at(x,zz),dirn,R.randrange(6),umb,spd,R.random()))
+lane(-0.55,180,8,9.8+SPAN/16,0.8,'L',1.25)    # toward the camera, with the bike in between
+lane(0.55,0,8,6.0,0.8,'R',1.45)               # away
+lane(0.0,180,4,12.0,0.0,'C',1.0)
 open('alley/alley.dec','w').write("\n".join(L)+"\n")
 print(len(L),"lines")

@@ -59,6 +59,8 @@ for z0,s0 in ((3.5,-1),(6.0,1),(9.5,-1),(11,1),(15,1)):
 for z0 in (2.2,5.3,8.9,12.4):
     H.append("place prop pipe %s side=%s h=9"%(at(-2.33,z0),'L'))
     H.append("place prop pipe %s side=%s h=9"%(at(2.33,z0+1.4),'R'))
+for bz,bs in ((2.6,1),(11.8,-1),(16.5,1)):
+    H.append("place prop barrel %s"%at(bs*1.9,bz))
 L.extend(H)
 L.append("place prop glb %s yaw=-90 model=shop_a height=24"%at(8.2,40))
 L.append("place prop glb %s yaw=90 model=shop_b height=24"%at(-8.2,46))

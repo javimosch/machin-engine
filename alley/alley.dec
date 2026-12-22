@@ -189,6 +189,9 @@ place prop pipe at=1997.67,1991.10 side=L h=9
 place prop pipe at=2002.33,1989.70 side=R h=9
 place prop pipe at=1997.67,1987.60 side=L h=9
 place prop pipe at=2002.33,1986.20 side=R h=9
+place prop barrel at=2001.90,1997.40
+place prop barrel at=1998.10,1988.20
+place prop barrel at=2001.90,1983.50
 place prop glb at=2008.20,1960.00 yaw=-90 model=shop_a height=24
 place prop glb at=1991.80,1954.00 yaw=90 model=shop_b height=24
 place prop wire at=2000.00,1999.40 y=7.1 sag=0.57

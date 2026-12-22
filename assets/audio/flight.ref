@@ -1,0 +1,40 @@
+# flight ambience for the machin engine flight spike, rendered by refrain (tools: assets/audio/render.sh on p22).
+# Loops are 12 s with short fades; the viewer loops them with WebAudio and drives gain/pitch from the ship state.
+
+sfx engine_loop
+  brown dur 12 attack 0.05 release 0.05 low 200 high 24 gain 1.0
+  tone saw 55 dur 12 attack 0.05 release 0.05 gain 0.11 low 500 am 0.25 0.12
+  tone saw 110 dur 12 attack 0.05 release 0.05 gain 0.07 low 900 am 0.4 0.1
+  noise dur 12 attack 0.05 release 0.05 low 2800 high 600 am 13 0.22 gain 0.2
+  tone sine 330 dur 12 attack 0.05 release 0.05 gain 0.03 am 0.2 0.08
+  reverb 0.05
+
+sfx afterburner_loop
+  noise dur 12 attack 0.05 release 0.05 low 4200 high 120 gain 0.8 drive 1.6
+  brown dur 12 attack 0.05 release 0.05 low 260 high 30 gain 0.9
+  crackle rate 70 dur 12 attack 0.05 release 0.05 high 900 gain 0.2
+  reverb 0.06
+
+sfx wind_loop
+  pink dur 12 attack 0.05 release 0.05 low 520 high 70 am 0.11 0.5 gain 0.9
+  noise dur 12 attack 0.05 release 0.05 low 1500 high 300 am 0.19 0.5 gain 0.4
+  brown dur 12 attack 0.05 release 0.05 low 140 gain 0.4
+  noise dur 12 attack 0.05 release 0.05 low 4800 high 2600 am 0.27 0.6 gain 0.1 res 0.7
+
+sfx rain_loop
+  noise dur 12 attack 0.05 release 0.05 low 6200 high 1400 gain 0.5
+  pink dur 12 attack 0.05 release 0.05 low 2400 gain 0.55
+  crackle rate 150 dur 12 attack 0.05 release 0.05 high 1800 gain 0.26
+  noise dur 12 attack 0.05 release 0.05 low 900 high 200 gain 0.2 am 0.3 0.3
+  reverb 0.05
+
+sfx warn_pullup
+  tone square 1180 at 0 dur 0.11 attack 0.005 release 0.02 gain 0.5 low 3000
+  tone square 1180 at 0.22 dur 0.11 attack 0.005 release 0.02 gain 0.5 low 3000
+  tone square 1180 at 0.44 dur 0.11 attack 0.005 release 0.02 gain 0.5 low 3000
+
+sfx impact
+  noise dur 1.4 attack 0.002 decay 0.9 release 0.4 low 2400 high 40 gain 1.0 drive 1.5
+  tone sine 70>28 dur 1.2 attack 0.002 decay 0.8 gain 0.8
+  crackle rate 40 dur 1.2 attack 0.002 decay 0.8 high 600 gain 0.3
+  reverb 0.2

@@ -174,10 +174,11 @@ func render_fly(rig, s, tick) {
     v := view_of(cam)
     sky_fill(f, v, cam.focal, cam.y, cam.x, cam.z)
     draw_mesh(f, cam, rig.tm, rig.tsh, 0, rig.mir, tick, ntri)
-    haze_pass(f, v, cam.focal)
+    haze_pass(f, v, cam.focal, cam.zs)
     fl_particles(f, cam, s, tick)
     bright_bloom(f)
     grade_pass(f, tick)
+    fl_rain_fx(f, s, tick)
     fl_glass(f, tick)
     fl_cockpit(f, cam, s, tick)
 }
@@ -202,5 +203,40 @@ func fl_glass(f, tick) {
         y0 := hh(k, 203) % 100
         line_px(f, x0, y0, x0 + 8 + hh(k, 205) % 20, y0 + 3 - hh(k, 207) % 7, rgb(235, 240, 250), 34)
         k = k + 1
+    }
+}
+
+// rain on the canopy: streaks sweeping back with the airspeed, a grey veil, beads of water
+func fl_rain_fx(f, s, tick) {
+    if s.rain <= 0 { return }
+    n := s.rain * 150 / 100
+    sp := sqrt(float(s.vx) * float(s.vx) + float(s.vy) * float(s.vy) + float(s.vz) * float(s.vz)) / 1000.0
+    run := 3 + int(sp / 60.0)
+    i := 0
+    while i < n {
+        x := hh(i, 301) % 352
+        y0 := hh(i, 307) % 130
+        y := (y0 + tick * run) % 130
+        xx := x - (tick * run / 2) % 40
+        len := 3 + hh(i, 311) % 4
+        line_px(f, xx, y, xx - 1, y - len, rgb(205, 218, 232), 70 + s.rain / 2)
+        i = i + 1
+    }
+    // veil
+    k := 0
+    veil := 12 + s.rain / 5
+    while k < 352 * 192 {
+        c := f.px[k]
+        f.px[k] = mix(c, rgb(96, 106, 120), veil)
+        k = k + 1
+    }
+    // beads on the glass
+    b := 0
+    while b < s.rain / 2 {
+        bx := hh(b, 331) % 352
+        by := hh(b, 337) % 120
+        putmix(f, bx, by, rgb(225, 235, 245), 110)
+        putmix(f, bx + 1, by, rgb(180, 195, 215), 80)
+        b = b + 1
     }
 }

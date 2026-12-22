@@ -161,7 +161,7 @@ func street_cli(a) {
     }
     W := 352
     H := 192
-    cam := Cam{cx, cy, cz, yaw * 0.0174533, pit * 0.0174533, float(W) / 2.0 / tan(31.0 * 0.0174533), W, H, cos(yaw * 0.0174533), sin(yaw * 0.0174533), cos(pit * 0.0174533), sin(pit * 0.0174533), 1.0, 0.0}
+    cam := Cam{cx, cy, cz, yaw * 0.0174533, pit * 0.0174533, float(W) / 2.0 / tan(31.0 * 0.0174533), W, H, cos(yaw * 0.0174533), sin(yaw * 0.0174533), cos(pit * 0.0174533), sin(pit * 0.0174533), 1.0, 0.0, 1048576.0}
     f := fb_new(W, H)
     mir := fb_new(W, H)
     if verb2 == "run" {

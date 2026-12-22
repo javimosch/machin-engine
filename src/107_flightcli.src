@@ -27,6 +27,7 @@ func bot_pick(a, s, t) (b) {
     b = fly_bot(s, t)
     if nm == "land" { b = fly_bot_land(s, t) }
     if nm == "stall" { b = fly_bot_stall(s, t) }
+    if nm == "rollq" { b = fly_bot_rollq(s, t) }
 }
 
 func fly_trace_cmd(a) {

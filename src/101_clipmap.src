@@ -1,6 +1,6 @@
 // clipmap: concentric terrain grids around the ship, cell size doubling per level; triangles are written in place
 // into a preallocated mesh with one lit colour per vertex (Gouraud). Skirts hide the cracks between levels.
-func CM_LEVELS() (n) { n = 7 }
+func CM_LEVELS() (n) { n = 10 }
 func CM_N() (n) { n = 40 }
 func CM_S0() (s) { s = 6.0 }
 

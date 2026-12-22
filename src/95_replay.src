@@ -175,7 +175,7 @@ func cam_of(s) (c) {
     H := 192
     yw := float(s.yaw) * 0.01 * 0.0174533
     pt := float(s.pit) * 0.01 * 0.0174533
-    c = Cam{float(s.x) / 1600.0, float(s.y) / 1600.0, float(s.z) / 1600.0, yw, pt, float(W) / 2.0 / tan(31.0 * 0.0174533), W, H, cos(yw), sin(yw), cos(pt), sin(pt), 1.0, 0.0}
+    c = Cam{float(s.x) / 1600.0, float(s.y) / 1600.0, float(s.z) / 1600.0, yw, pt, float(W) / 2.0 / tan(31.0 * 0.0174533), W, H, cos(yw), sin(yw), cos(pt), sin(pt), 1.0, 0.0, 1048576.0}
 }
 
 // the scripted bot: walks down the lane, turns, strafes. Not part of the simulation state.

@@ -254,7 +254,7 @@ func draw_mesh(f, cam, m, shade, mirror, mir, tick, n) {
                 txx = Tx{1, int(m.uv[t * 6] * 1024.0), int(m.uv[t * 6 + 1] * 1024.0), int(m.uv[t * 6 + 2] * 1024.0), int(m.uv[t * 6 + 3] * 1024.0), int(m.uv[t * 6 + 4] * 1024.0), int(m.uv[t * 6 + 5] * 1024.0), m.texs[m.tex[t]], 0}
                 if kind == 4 { txx.pc = 1 }
             }
-            fill(f, proj_x(cam, ax, az), proj_y(cam, ay, az), int(1048576.0 / az), proj_x(cam, bx, bz), proj_y(cam, by, bz), int(1048576.0 / bz), proj_x(cam, cx2, cz2), proj_y(cam, cy2, cz2), int(1048576.0 / cz2), col, mode, 150, m.em[t], mir, tick, txx, Vc{1, col, sc1, sc2}, cullm)
+            fill(f, proj_x(cam, ax, az), proj_y(cam, ay, az), int(cam.zs / az), proj_x(cam, bx, bz), proj_y(cam, by, bz), int(cam.zs / bz), proj_x(cam, cx2, cz2), proj_y(cam, cy2, cz2), int(cam.zs / cz2), col, mode, 150, m.em[t], mir, tick, txx, Vc{1, col, sc1, sc2}, cullm)
         } else {
             draw_tri(f, cam, []float{ax, ay, az}, []float{bx, by, bz}, []float{cx2, cy2, cz2}, col, mode, 150, m.em[t], mir, tick)
         }
@@ -328,7 +328,7 @@ func render_street(sc, al, cam, f, mir, tick) {
             fr := age * 64 / LIFE
             cc := to_cam(cam, st.x, st.y + float(age) * 0.012, st.z)
             if cc[2] > 0.5 {
-                zi := int(1048576.0 / cc[2])
+                zi := int(cam.zs / cc[2])
                 sz := int(st.size * 1.6 * (1.0 + float(age) / 100.0) * cam.focal / cc[2])
                 if sz > 48 { sz = 48 }
                 if sz > 2 {

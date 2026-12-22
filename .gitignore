@@ -7,3 +7,4 @@ eng-read
 data
 jolt/*.a
 jolt/*.o
+assets/audio/*.wav

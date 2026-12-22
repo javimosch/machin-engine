@@ -2,13 +2,19 @@ func fly_html(peers) (h) {
     h = "<!doctype html><meta charset=utf-8><title>machin engine - flight</title><style>html,body{margin:0;background:#05060a;height:100%;overflow:hidden}canvas{width:100vw;height:100vh;object-fit:contain;image-rendering:pixelated;display:block}#hud{position:fixed;left:8px;top:6px;color:#9fe;font:12px monospace;text-shadow:0 0 3px #000;white-space:pre}</style><canvas id=c width=352 height=192></canvas><div id=hud></div><script>"
     h = h + "const P=[" + peers + "];const c=document.getElementById('c'),x=c.getContext('2d'),hud=document.getElementById('hud');"
     h = h + "let keys={},help=true,py=0,pp=0,locked=false,S=[],sent=P.map(()=>0),busy=P.map(()=>false),shown=-1,info='',t0=performance.now(),issued=0,fcount=0,fps=0,lastf=performance.now();"
-    h = h + "const map={w:1,s:2,a:4,d:8,q:16,e:32,' ':64,c:128,Shift:256,b:512};let inv=1,ast=0;"
-    h = h + "addEventListener('keydown',e=>{keys[e.key.length==1?e.key.toLowerCase():e.key]=1;if(e.key=='r')S.push('R');if(e.key=='h')help=!help;if(e.key=='i')inv=-inv;if(e.key=='t')ast=1-ast;e.preventDefault()});addEventListener('keyup',e=>{delete keys[e.key.length==1?e.key.toLowerCase():e.key]});"
-    h = h + "c.addEventListener('click',()=>c.requestPointerLock());document.addEventListener('pointerlockchange',()=>{locked=document.pointerLockElement===c});addEventListener('mousemove',e=>{if(locked){py+=e.movementX*0.10;pp-=inv*e.movementY*0.10}});"
-    h = h + "function mkstep(){const due=Math.floor((performance.now()-t0)*0.06)-issued;if(due<1)return;const n=Math.min(due,8);issued+=n;let b=0;for(const k in keys)b|=(map[k]||0);if(ast)b|=1024;"
+    h = h + "const map={w:1,s:2,a:4,d:8,q:16,e:32,' ':64,c:128,Shift:256,b:512};let inv=1,ast=0,fr=0,snd=1,AC=null,nodes={},aud=[0,0,0,0,0,0],lastCr=0,lastWarn=0;"
+    h = h + "addEventListener('keydown',e=>{keys[e.key.length==1?e.key.toLowerCase():e.key]=1;if(e.key=='r')S.push('R');if(e.key=='h')help=!help;if(e.key=='i')inv=-inv;if(e.key=='t')ast=1-ast;if(e.key=='x')fr=1-fr;if(e.key=='m'){snd=1-snd;if(nodes.master)nodes.master.gain.value=snd?0.8:0}initAudio();e.preventDefault()});addEventListener('keyup',e=>{delete keys[e.key.length==1?e.key.toLowerCase():e.key]});"
+    h = h + "c.addEventListener('click',()=>{c.requestPointerLock();initAudio()});document.addEventListener('pointerlockchange',()=>{locked=document.pointerLockElement===c});addEventListener('mousemove',e=>{if(locked){py+=e.movementX*0.10;pp-=inv*e.movementY*0.10}});"
+    h = h + "function mkstep(){const due=Math.floor((performance.now()-t0)*0.06)-issued;if(due<1)return;const n=Math.min(due,8);issued+=n;let b=0;for(const k in keys)b|=(map[k]||0);if(ast)b|=1024;if(fr)b|=2048;"
     h = h + "if(keys.ArrowLeft)py-=0.7*n;if(keys.ArrowRight)py+=0.7*n;if(keys.ArrowUp)pp-=inv*0.6*n;if(keys.ArrowDown)pp+=inv*0.6*n;let yu=Math.max(-2047,Math.min(2047,Math.round(py/n/0.05))),pu=Math.max(-2047,Math.min(2047,Math.round(pp/n/0.05)));py-=yu*n*0.05;pp-=pu*n*0.05;b=b+((yu+4096)%4096)*65536+((pu+4096)%4096)*268435456;S.push(b+':'+n)}"
-    h = h + "async function pump(i){if(busy[i]||sent[i]>=S.length)return;busy[i]=true;const upto=S.length;const q=S.slice(sent[i],upto).join(',');try{const r=await fetch('http://'+location.hostname+':'+P[i]+'/adv?from='+sent[i]+'&steps='+q);const inf=r.headers.get('X-Info')||'';const sq=parseInt(r.headers.get('X-Seq')||'0');const buf=new Uint8ClampedArray(await r.arrayBuffer());sent[i]=upto;if(sq>shown){shown=sq;info=inf;x.putImageData(new ImageData(buf,352,192),0,0);fcount++}}catch(e){info='server '+P[i]+' gone'}busy[i]=false}"
-    h = h + "setInterval(()=>{mkstep();for(let i=0;i<P.length;i++)pump(i)},4);setInterval(()=>{const n=performance.now();fps=fcount*1000/(n-lastf);fcount=0;lastf=n;hud.textContent=(help?'W/S throttle  A/D strafe  Q/E roll  Space/C lift  mouse or arrows: pitch+yaw (click)  Shift afterburner  B hold VTOL  T terrain assist  I invert  R reset\\n':'')+info+'  '+fps.toFixed(0)+' fps  ('+P.length+' renderers)'},500);</script>"
+    h = h + "async function pump(i){if(busy[i]||sent[i]>=S.length)return;busy[i]=true;const upto=S.length;const q=S.slice(sent[i],upto).join(',');try{const r=await fetch('http://'+location.hostname+':'+P[i]+'/adv?from='+sent[i]+'&steps='+q);const inf=r.headers.get('X-Info')||'';const sq=parseInt(r.headers.get('X-Seq')||'0');const ax=(r.headers.get('X-Aud')||'0,0,0,0,0,0').split(',').map(Number);const buf=new Uint8ClampedArray(await r.arrayBuffer());sent[i]=upto;if(sq>shown){shown=sq;info=inf;audio(ax);x.putImageData(new ImageData(buf,352,192),0,0);fcount++}}catch(e){info='server '+P[i]+' gone'}busy[i]=false}"
+    h = h + "async function loadLoop(name){const r=await fetch('/audio/'+name+'.wav');const ab=await AC.decodeAudioData(await r.arrayBuffer());const sr=ab.sampleRate,n=ab.length,xf=Math.floor(sr*1.5);const out=AC.createBuffer(1,n-xf,sr);const src=ab.getChannelData(0),dst=out.getChannelData(0);for(let i=0;i<n-xf;i++)dst[i]=src[i];for(let i=0;i<xf;i++){const t=Math.PI/2*i/xf;dst[i]=src[i]*Math.sin(t)+src[n-xf+i]*Math.cos(t)}return out}"
+    h = h + "async function loadShot(name){const r=await fetch('/audio/'+name+'.wav');return await AC.decodeAudioData(await r.arrayBuffer())}"
+    h = h + "async function initAudio(){if(AC)return;try{AC=new (window.AudioContext||window.webkitAudioContext)()}catch(e){return}const m=AC.createGain();m.gain.value=snd?0.8:0;m.connect(AC.destination);nodes.master=m;for(const k of ['engine_loop','afterburner_loop','wind_loop','rain_loop']){try{const b=await loadLoop(k);const s=AC.createBufferSource();s.buffer=b;s.loop=true;const g=AC.createGain();g.gain.value=0;const lp=AC.createBiquadFilter();lp.type='lowpass';lp.frequency.value=4000;s.connect(lp);lp.connect(g);g.connect(m);s.start();nodes[k]={s:s,g:g,lp:lp}}catch(e){}}try{nodes.warn=await loadShot('warn_pullup');nodes.impact=await loadShot('impact')}catch(e){}}"
+    h = h + "function setP(k,gain,rate,cut){const n=nodes[k];if(!n)return;const t=AC.currentTime;n.g.gain.setTargetAtTime(gain,t,0.08);n.s.playbackRate.setTargetAtTime(rate,t,0.1);if(cut)n.lp.frequency.setTargetAtTime(cut,t,0.1)}"
+    h = h + "function shot(buf,g){if(!AC||!buf)return;const s=AC.createBufferSource();s.buffer=buf;const gg=AC.createGain();gg.gain.value=g;s.connect(gg);gg.connect(nodes.master);s.start()}"
+    h = h + "function audio(a){aud=a;if(!AC)return;if(AC.state=='suspended')AC.resume();const thr=Math.max(-0.3,Math.min(1,a[0]/1000)),sp=a[1],rain=a[2]/100,ab=a[3];setP('engine_loop',0.1+0.5*Math.abs(thr)+0.12*ab,0.55+0.8*Math.max(0,thr)+0.25*ab+0.2*Math.min(1,sp/400),2600+2400*Math.abs(thr));setP('afterburner_loop',ab?0.55:0,0.9+sp/900,5000);const w=Math.pow(Math.min(1,sp/380),1.3);setP('wind_loop',0.85*w+0.04,0.7+sp/650,1500+sp*9);setP('rain_loop',0.75*rain,1,5200);const now=performance.now();if(a[4]&&now-lastWarn>900){lastWarn=now;shot(nodes.warn,0.5)}if(a[5]>lastCr){shot(nodes.impact,0.9)}lastCr=a[5]}"
+    h = h + "setInterval(()=>{mkstep();for(let i=0;i<P.length;i++)pump(i)},4);setInterval(()=>{const n=performance.now();fps=fcount*1000/(n-lastf);fcount=0;lastf=n;hud.textContent=(help?'W/S throttle  A/D strafe  Q/E roll  Space/C lift  mouse or arrows: pitch+yaw (click)  Shift afterburner  B hold VTOL  T terrain assist  X rain  M sound  I invert  R reset\\n':'')+info+'  '+fps.toFixed(0)+' fps  ('+P.length+' renderers)'},500);</script>"
 }
 
 func fly_serve_cmd(a) {
@@ -25,6 +31,7 @@ func fly_serve_cmd(a) {
     cs := ship_start()
     tick := 0
     applied := 0
+    lastbits := 0
     peers := opt(a, "--peers", str(port))
     while true {
         conn := accept(server)
@@ -50,6 +57,7 @@ func fly_serve_cmd(a) {
                                 i := 0
                                 while i < n {
                                     cs = ship_step(cs, bits, tick)
+                                    lastbits = bits
                                     if cs.agl < 262000 && cs.agl > 259000 { refused = "CRASH - respawned" }
                                     tick = tick + 1
                                     i = i + 1
@@ -73,8 +81,13 @@ func fly_serve_cmd(a) {
                 }
                 rawb := ptr_bytes(rawp, 352 * 192 * 4)
                 free(rawp)
-                write(conn, "HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nContent-Length: " + str(len(rawb)) + "\r\nCache-Control: no-store\r\nAccess-Control-Allow-Origin: *\r\nAccess-Control-Expose-Headers: X-Info, X-Seq\r\nX-Seq: " + str(applied) + "\r\nX-Info: " + info + "\r\nConnection: close\r\n\r\n")
+                write(conn, "HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nContent-Length: " + str(len(rawb)) + "\r\nCache-Control: no-store\r\nAccess-Control-Allow-Origin: *\r\nAccess-Control-Expose-Headers: X-Info, X-Seq, X-Aud\r\nX-Seq: " + str(applied) + "\r\nX-Aud: " + audio_state(cs, lastbits) + "\r\nX-Info: " + info + "\r\nConnection: close\r\n\r\n")
                 write_bytes(conn, rawb)
+            } else if len(line) > 12 && line[0:12] == "GET /audio/" {
+                an := split(split(line, " ")[1], "/")[2]
+                ab := read_file_bytes("assets/audio/" + an)
+                write(conn, "HTTP/1.1 200 OK\r\nContent-Type: audio/wav\r\nContent-Length: " + str(len(ab)) + "\r\nAccess-Control-Allow-Origin: *\r\nConnection: close\r\n\r\n")
+                write_bytes(conn, ab)
             } else if len(line) > 10 && line[0:10] == "GET /reset" {
                 write(conn, "HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok")
             } else {
@@ -84,4 +97,14 @@ func fly_serve_cmd(a) {
             close(conn)
         }
     }
+}
+
+// audio parameters for the page: throttle permille, speed m/s, rain 0..100, afterburner, terrain warning, crashes
+func audio_state(s, bits) (a) {
+    sp := int(sqrt(float(s.vx) * float(s.vx) + float(s.vy) * float(s.vy) + float(s.vz) * float(s.vz)) / 1000.0)
+    ab := 0
+    if (bits & 256) != 0 && s.thr > 0 { ab = 1 }
+    gp := 0
+    if s.vy < 0 - 6000 && s.agl > 0 && s.agl / (0 - s.vy + 1) < 3 { gp = 1 }
+    a = str(s.thr) + "," + str(sp) + "," + str(s.rain) + "," + str(ab) + "," + str(gp) + "," + str(s.crashes)
 }

@@ -3,7 +3,7 @@ func fl_cam(x, y, z, yawd, pitd, rolld) (c) {
     yw := yawd * 0.0174533
     pt := pitd * 0.0174533
     rl := rolld * 0.0174533
-    c = Cam{x, y, z, yw, pt, 352.0 / 2.0 / tan(32.0 * 0.0174533), 352, 192, cos(yw), sin(yw), cos(pt), sin(pt), cos(rl), sin(rl)}
+    c = Cam{x, y, z, yw, pt, 352.0 / 2.0 / tan(32.0 * 0.0174533), 352, 192, cos(yw), sin(yw), cos(pt), sin(pt), cos(rl), sin(rl), 100000000.0}
 }
 
 func render_flight_still(cam, f, tm, tsh) (ntri) {
@@ -14,7 +14,7 @@ func render_flight_still(cam, f, tm, tsh) (ntri) {
     sky_fill(f, v, cam.focal, cam.y, cam.x, cam.z)
     mir := fb_new(1, 1)
     draw_mesh(f, cam, tm, tsh, 0, mir, 0, ntri)
-    haze_pass(f, v, cam.focal)
+    haze_pass(f, v, cam.focal, cam.zs)
 }
 
 func flight_still_cmd(a) {

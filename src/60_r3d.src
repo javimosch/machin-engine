@@ -124,6 +124,7 @@ type Cam struct {
     spt float
     crl float
     srl float
+    zs float
 }
 
 type Light struct {
@@ -408,7 +409,7 @@ func draw_tri(f, cam, a, b, c, col, mode, alpha, glow, mir, tick) {
         p0 := ps[0]
         p1 := ps[j]
         p2 := ps[j + 1]
-        fill(f, proj_x(cam, p0[0], p0[2]), proj_y(cam, p0[1], p0[2]), int(1048576.0 / p0[2]), proj_x(cam, p1[0], p1[2]), proj_y(cam, p1[1], p1[2]), int(1048576.0 / p1[2]), proj_x(cam, p2[0], p2[2]), proj_y(cam, p2[1], p2[2]), int(1048576.0 / p2[2]), col, mode, alpha, glow, mir, tick, txo, vco, 0)
+        fill(f, proj_x(cam, p0[0], p0[2]), proj_y(cam, p0[1], p0[2]), int(cam.zs / p0[2]), proj_x(cam, p1[0], p1[2]), proj_y(cam, p1[1], p1[2]), int(cam.zs / p1[2]), proj_x(cam, p2[0], p2[2]), proj_y(cam, p2[1], p2[2]), int(cam.zs / p2[2]), col, mode, alpha, glow, mir, tick, txo, vco, 0)
         j = j + 1
     }
 }

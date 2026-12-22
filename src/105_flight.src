@@ -47,6 +47,7 @@ type Ship struct {
     tx int
     tz int
     hit int
+    rain int
 }
 
 func SH_MASS() (m) { m = 18000.0 }
@@ -99,6 +100,19 @@ func ship_euler(qx, qy, qz, qw) (e) {
     e = []int{int(yaw * k), int(pit * k), int(roll * k)}
 }
 
+// precipitation 0..100 at the ship: storm cells under the cloud deck, or forced on (bit 2048)
+func fl_rain(px, py, pz, bits) (r) {
+    r = 0
+    if (bits & 2048) != 0 { r = 100 }
+    if py < 3500.0 {
+        cov := cloud_cov(px, pz)
+        storm := noise2(px / 7000.0 + 31.0, pz / 7000.0 - 17.0) * 0.5 + 0.5
+        n := (cov - 0.45) * 2.0 * clampf((storm - 0.45) * 3.0, 0.0, 1.0)
+        v := int(clampf(n, 0.0, 1.0) * 100.0)
+        if v > r { r = v }
+    }
+}
+
 func fl_wind(x, z, t) (w) {
     tt := float(t) / 60.0
     w = []float{8.0 + 5.0 * noise2(x / 2500.0 + tt * 0.02, z / 2500.0), 0.0 - 0.5 * tt * 0.0 + 1.5 * noise2(x / 1800.0 + 9.0, z / 1800.0 - tt * 0.03), 3.0 * noise2(x / 2100.0 - 4.0, z / 2100.0 + tt * 0.025)}
@@ -138,7 +152,7 @@ func ship_start() (s) {
     fl_tile(2000, 0 - 1000)
     f := qrot(q[0], q[1], q[2], q[3], 0.0, 0.0, 1.0)
     jx_ship_create(SH_HX(), SH_HY(), SH_HZ(), SH_MASS(), hx, h + 380.0, hz, q[0], q[1], q[2], q[3], f[0] * 160.0, f[1] * 160.0, f[2] * 160.0)
-    s = Ship{0, 0, 0, 0, 0, 0, 0, 0, 0, 650, 0, 380000, 0, 0, 0, 1000000, 0, 0, 0, 0, 100, 2000, 0 - 1000, 0}
+    s = Ship{0, 0, 0, 0, 0, 0, 0, 0, 0, 650, 0, 380000, 0, 0, 0, 1000000, 0, 0, 0, 0, 100, 2000, 0 - 1000, 0, 0}
     s = ship_read(s, 0)
 }
 
@@ -281,8 +295,8 @@ func ship_step(s, bits, tick) (o) {
     cmdyaw := float(dyw) * 0.05 * 60.0 * 0.0174533
     cmdpit := float(dpt) * 0.05 * 60.0 * 0.0174533
     cmdroll := 0.0
-    if (bits & 16) != 0 { cmdroll = 0.0 - 2.4 }
-    if (bits & 32) != 0 { cmdroll = 2.4 }
+    if (bits & 16) != 0 { cmdroll = 2.4 }
+    if (bits & 32) != 0 { cmdroll = 0.0 - 2.4 }
     cmdyaw = clampf(cmdyaw, 0.0 - 0.9, 0.9)
     cmdpit = clampf(cmdpit, 0.0 - 1.25, 1.25)
     // terrain assist: pull the nose up when the time to impact is short
@@ -293,7 +307,7 @@ func ship_step(s, bits, tick) (o) {
     ixx := m / 3.0 * (SH_HY() * SH_HY() + SH_HZ() * SH_HZ())
     iyy := m / 3.0 * (SH_HX() * SH_HX() + SH_HZ() * SH_HZ())
     izz := m / 3.0 * (SH_HX() * SH_HX() + SH_HY() * SH_HY())
-    // body axes: x right (pitch: positive torque pitches the nose down), y up (positive yaws the nose right), z nose (positive rolls right wing down)
+    // body axes: x right (pitch: positive torque pitches the nose down), y up (positive yaws the nose right), z nose (positive rolls left (right wing up))
     tbx := ixx * clampf(5.0 * (0.0 - cmdpit - wb[0]), 0.0 - 2.2, 2.2)
     tby := iyy * clampf(5.0 * (cmdyaw - wb[1]), 0.0 - 1.4, 1.4)
     tbz := izz * clampf(5.0 * (cmdroll - wb[2]), 0.0 - 3.2, 3.2)
@@ -308,6 +322,7 @@ func ship_step(s, bits, tick) (o) {
     jx_step(dt)
     imp := jx_impact()
     o = ship_read(o, tick)
+    o.rain = fl_rain(px, py, pz, bits)
     o.hit = int(imp * 100.0)
     o.aoa = int(aoa * 100.0 / 0.0174533)
     // load factor from the velocity change this tick
@@ -343,7 +358,7 @@ func fl_cam_of(s, tick) (c) {
     rl := float(s.rol) * 0.01 * 0.0174533
     // cockpit sits in the nose, a little above the hull centre
     off := qrot(float(s.qx) / 1000000.0, float(s.qy) / 1000000.0, float(s.qz) / 1000000.0, float(s.qw) / 1000000.0, 0.0, 1.0, 6.0)
-    c = Cam{float(s.x) / 1000.0 + off[0], float(s.y) / 1000.0 + off[1], float(s.z) / 1000.0 + off[2], yw, pt, 352.0 / 2.0 / tan(32.0 * 0.0174533), 352, 192, cos(yw), sin(yw), cos(pt), sin(pt), cos(rl), sin(rl)}
+    c = Cam{float(s.x) / 1000.0 + off[0], float(s.y) / 1000.0 + off[1], float(s.z) / 1000.0 + off[2], yw, pt, 352.0 / 2.0 / tan(32.0 * 0.0174533), 352, 192, cos(yw), sin(yw), cos(pt), sin(pt), cos(rl), sin(rl), 100000000.0}
 }
 
 func look_bits(yu, pu) (b) {
@@ -398,4 +413,11 @@ func fly_bot_stall(s, t) (b) {
     if t < 60 { return 1 }
     if s.thr > 0 { b = 2 }
     b = b + look_bits(0, 12)
+}
+
+// fourth pilot: hold roll-left (Q) from tick 60 to 140
+func fly_bot_rollq(s, t) (b) {
+    b = 0
+    if t < 60 { return 1 }
+    if t < 140 { b = 16 }
 }

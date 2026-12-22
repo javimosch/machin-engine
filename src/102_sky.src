@@ -134,7 +134,7 @@ func sky_fill(f, v, focal, camy, camx, camz) {
 }
 
 // aerial haze by distance, warm toward the sun
-func haze_pass(f, v, focal) {
+func haze_pass(f, v, focal, zsc) {
     sd := sun_dir()
     sr := v.rx * sd[0] + v.ry * sd[1] + v.rz * sd[2]
     su := v.ux * sd[0] + v.uy * sd[1] + v.uz * sd[2]
@@ -156,10 +156,10 @@ func haze_pass(f, v, focal) {
                 g2 := g * g
                 g4 := g2 * g2
                 g8 := g4 * g4
-                dist := 1048576.0 / float(zi) / il
-                fa := dist / 26000.0
+                dist := zsc / float(zi) / il
+                fa := dist / 90000.0
                 if fa > 1.0 { fa = 1.0 }
-                fa = fa * (1.5 - 0.5 * fa) * 0.9
+                fa = fa * (1.6 - 0.6 * fa) * 0.93
                 hr := 176.0 + 90.0 * (0.5 * g8 + 0.35 * g4)
                 hg := 178.0 + 52.0 * (0.5 * g8 + 0.35 * g4)
                 hb := 188.0 - 30.0 * (0.5 * g8 + 0.35 * g4)

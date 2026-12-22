@@ -26,3 +26,20 @@ Fixed costs: ENGINE.md + README.md = 1,410 tokens (what a cold agent should read
 
 ## What the loop gives (qualitative)
 Every task ended with an exact pass/fail (tests, swarm exit code), and the one bug found (task 3) came with a replayable recording, a causal explanation (`explain --why`) and a fix verified by re-running the same seeds.
+
+## Cold-agent run (same six tasks, 2026-12-22)
+Six fresh Sonnet subagents, one per task, each with only README.md + ENGINE.md, in a copy of the repo at the commit before that task (`../cold/taskN`), no hints beyond the plain-language task. Token numbers are the subagent's total usage (input + output, as reported by the harness); edit tokens are measured from the diff with `bench/cold_diff.sh`.
+
+| # | total tokens | tool calls | time | edit tokens (cold / mine) | result |
+|---|---|---|---|---|---|
+| 1 barrel | 54,311 | 4 | 30 s | 286 / 297 | tests 15/15, swarm clean |
+| 2 invariant | 49,573 | 5 | 32 s | 177 / 92 | tests 15/15, swarm clean |
+| 3 swarm bug | 53,207 | 10 | 104 s | 708 / 727 | 82 violations found, fixed to 0, tests 15/15 |
+| 4 RUN input | 52,024 | 6 | 41 s | 531 / 345 | tests 15/15, swarm clean |
+| 5 look | 47,306 | 5 | 28 s | 67 / 67 | tests 15/15 |
+| 6 collision | 49,597 | 5 | 40 s | 366 / 200 | tests 15/15, swarm clean |
+| **total** | **306,018** | **35** (mine 17) | | **2,135 / 1,728** | 6/6 done first try |
+
+Reading: a cold agent finishes each task in 4-10 tool calls and about 50k total tokens, almost all of it reading and orientation (the edits are 0.1-1.4% of that); every task passed first time with no failed build reported. Familiarity roughly halves tool calls and trims the diff (1,728 vs 2,135 edit tokens).
+Weak spots seen: two cold agents did not run `explain --why` to confirm their change; task 2's agent chose its own 0.6 m "inside a figure" radius (the task did not say), and task 3's agent reproduced the bug by temporarily disabling its fix (a fine method, but not a recorded replay).
+Still missing: a baseline stack (Godot/other) done by cold agents on the same tasks, and repeats for variance (n=1 per task here).

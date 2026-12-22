@@ -78,6 +78,11 @@ func fly_serve_cmd(a) {
                     ti = ti + 1
                 }
                 render_fly(rig, cs, tick)
+                // the request arena is freed when this block ends: move the slices held by the ship out of it (globals are promoted to the main arena)
+                g_pen = cs.en
+                g_ptk = cs.tk
+                cs.en = g_pen
+                cs.tk = g_ptk
                 f := rig.f
                 info := "t=" + str(tick) + foot_tag(cs) + "  alt=" + str(cs.y / 1000) + " agl=" + str(cs.agl / 1000) + " crashes=" + str(cs.crashes)
                 if len(refused) > 0 { info = info + "   [" + refused + "]" }
@@ -117,6 +122,9 @@ func fly_serve_cmd(a) {
 }
 
 // audio parameters for the page: throttle permille, speed m/s, rain 0..100, afterburner, terrain warning, crashes
+var g_pen = []int{}
+var g_ptk = []int{}
+
 func foot_tag(s) (t) {
     t = ""
     if s.ej == 3 || s.ej == 5 {

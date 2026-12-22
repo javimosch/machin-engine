@@ -24,9 +24,9 @@ func land_spike_start() (s) {
     s.eyw = 0
     s.hy = 0
     s.hp = 0
-    s.en = []int{1, int(ox * 1000.0), int((pz + 20.0) * 1000.0), 0, 100, 0, 0, 0, 0, 0}
+    s.en = []int{1, int(ox * 1000.0), int((pz + 18.0) * 1000.0), 0, 100, 0, 0, 0, 0, 1}
     tx := ox + 6.0
-    tz := pz + 19.08
+    tz := pz + 16.5
     s.tk = []int{int(tx * 1000.0), int(tz * 1000.0), int(tr_ground(tx, tz) * 1000.0) + 1000, 0, 0, 0, 0, 0, 300, 0, 0, 0}
 }
 

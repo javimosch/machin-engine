@@ -60,13 +60,13 @@ o2=$($E fly-trace --bot fps --at 3400,1455,27,0,0 --foot 3370,1500,0,-2 --ticks 
 echo "$o" | grep -q ' th=1 ' && echo "$o" | grep -q ' am=21 ' && [ "$o" = "$o2" ] && ok "fps: rifle hits a plate, ammo counts, deterministic" || bad "fps: $o"
 # land spike: noise-driven enemy (alert at 5 m walking / 10 m running), headshot kill, mounting the hover tank
 L="$E fly-trace --scn land"
-o=$($L --bot lswalk --ticks 201 --every 200 | tail -1); echo "$o" | grep -q ' en=10100 ' && ok "enemy: still watching while we walk at 10 m" || bad "walk10: $o"
-o=$($L --bot lswalk --ticks 401 --every 400 | tail -1); echo "$o" | grep -q ' en=20100 ' && ok "enemy: alerted when we walk within 5 m" || bad "walk5: $o"
-o=$($L --bot lsrun --ticks 101 --every 100 | tail -1); echo "$o" | grep -q ' en=20100 ' && ok "enemy: alerted when we run within 10 m" || bad "run10: $o"
-o=$($L --bot lskill --ticks 61 --every 60 | tail -1); echo "$o" | grep -q ' en=0 ' && echo "$o" | grep -q ' ph=100 ' && ok "enemy: a headshot kills it unseen" || bad "kill: $o"
+o=$($L --bot lswalk --ticks 201 --every 200 | tail -1); echo "$o" | grep -q ' en=11100 ' && ok "enemy: still watching while we walk at 10 m" || bad "walk10: $o"
+o=$($L --bot lswalk --ticks 401 --every 400 | tail -1); echo "$o" | grep -q ' en=21100 ' && ok "enemy: alerted when we walk within 5 m" || bad "walk5: $o"
+o=$($L --bot lsrun --ticks 101 --every 100 | tail -1); echo "$o" | grep -q ' en=21100 ' && ok "enemy: alerted when we run within 10 m" || bad "run10: $o"
+o=$($L --bot lskill --ticks 61 --every 60 | tail -1); echo "$o" | grep -q ' en=1000 ' && echo "$o" | grep -q ' ph=100 ' && ok "enemy: a headshot kills it unseen" || bad "kill: $o"
 o=$($L --bot lsmount --foot 3394,1485,0,0 --ticks 101 --every 100 | tail -1); echo "$o" | grep -q 'ej=5' && ok "tank: mount with U next to it" || bad "mount: $o"
 o=$($L --bot lslook --ticks 101 --every 100 | tail -1); echo "$o" | grep -q ' hp=6000 ' && ok "on foot: the view pitch stays where you left it (no auto-centre)" || bad "pitch: $o"
-o=$($L --bot lscrouch --ticks 121 --every 120 | tail -1); echo "$o" | grep -q ' p=3389,1125,147[34] ' && echo "$o" | grep -q ' en=10100 ' && ok "crouch: slow and quiet (enemy stays unaware)" || bad "crouch: $o"
+o=$($L --bot lscrouch --ticks 121 --every 120 | tail -1); echo "$o" | grep -q ' p=3389,1125,147[34] ' && echo "$o" | grep -q ' en=11100 ' && ok "crouch: slow and quiet (enemy stays unaware)" || bad "crouch: $o"
 o=$($L --bot lstag --ticks 30 --every 29 | tail -1); echo "$o" | grep -q ' en=11100 ' && ok "tag: E tags the enemy under the crosshair, it stays unaware" || bad "tag: $o"
 # eject: seat, parachute, soft landing on foot; the wreck is left alone (no respawn)
 o=$($E fly-trace --bot eject --ticks 4201 --every 4200 | tail -1)

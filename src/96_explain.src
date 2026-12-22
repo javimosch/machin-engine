@@ -121,10 +121,10 @@ func explain_cmd(a) {
 
 // why did input NAME not take effect at tick n? latest refusal at or before n, and since when
 func why_input(ctx, bits, n, name) (j) {
-    nm := []string{"FWD", "BACK", "STRAFE_L", "STRAFE_R", "TURN_L", "TURN_R", "PITCH_UP", "PITCH_DN"}
+    nm := []string{"FWD", "BACK", "STRAFE_L", "STRAFE_R", "TURN_L", "TURN_R", "PITCH_UP", "PITCH_DN", "RUN"}
     bit := 0
     k := 0
-    while k < 8 {
+    while k < 9 {
         if nm[k] == name { bit = 1 << k }
         k = k + 1
     }

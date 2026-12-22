@@ -5,7 +5,7 @@ func rand_next(x) (n) { n = (x * 1103515245 + 12345) % 2147483648 }
 func policy_bits(r) (b) {
     k := (r / 65536) % 16
     b = IN_FWD()
-    if k == 6 { b = IN_FWD() | IN_TURN_L() } else if k == 7 { b = IN_FWD() | IN_TURN_R() } else if k == 8 { b = IN_TURN_L() } else if k == 9 { b = IN_TURN_R() } else if k == 10 { b = IN_STRAFE_L() } else if k == 11 { b = IN_STRAFE_R() } else if k == 12 { b = IN_BACK() } else if k == 13 { b = IN_FWD() | IN_STRAFE_L() } else if k == 14 { b = IN_FWD() | IN_STRAFE_R() } else if k == 15 { b = IN_PITCH_UP() }
+    if k == 5 { b = IN_FWD() | IN_RUN() } else if k == 6 { b = IN_FWD() | IN_TURN_L() } else if k == 7 { b = IN_FWD() | IN_TURN_R() } else if k == 8 { b = IN_TURN_L() } else if k == 9 { b = IN_TURN_R() } else if k == 10 { b = IN_STRAFE_L() } else if k == 11 { b = IN_STRAFE_R() } else if k == 12 { b = IN_BACK() } else if k == 13 { b = IN_FWD() | IN_STRAFE_L() } else if k == 14 { b = IN_FWD() | IN_STRAFE_R() } else if k == 15 { b = IN_PITCH_UP() }
 }
 
 func seed_bits(seed, ticks) (bits) {

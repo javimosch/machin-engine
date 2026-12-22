@@ -9,6 +9,7 @@ func IN_TURN_L() (b) { b = 16 }
 func IN_TURN_R() (b) { b = 32 }
 func IN_PITCH_UP() (b) { b = 64 }
 func IN_PITCH_DN() (b) { b = 128 }
+func IN_RUN() (b) { b = 256 }
 
 // camera: position in 1/16 cm, yaw and pitch in 1/100 degree
 type CamState struct {
@@ -42,6 +43,10 @@ func cam_step(s, bits) (o) {
     th := float(s.yaw) * 0.01 * 0.0174533
     fx := int(sin(th) * 64.0)
     fz := int(cos(th) * 64.0)
+    if (bits & IN_RUN()) != 0 {
+        fx = fx * 2
+        fz = fz * 2
+    }
     if (bits & IN_FWD()) != 0 { o.x = o.x + fx
         o.z = o.z + fz }
     if (bits & IN_BACK()) != 0 { o.x = o.x - fx
@@ -75,9 +80,9 @@ func hit_at(al, x, z) (ix) {
 
 func in_names(bits) (s) {
     s = ""
-    nm := []string{"FWD", "BACK", "STRAFE_L", "STRAFE_R", "TURN_L", "TURN_R", "PITCH_UP", "PITCH_DN"}
+    nm := []string{"FWD", "BACK", "STRAFE_L", "STRAFE_R", "TURN_L", "TURN_R", "PITCH_UP", "PITCH_DN", "RUN"}
     k := 0
-    while k < 8 {
+    while k < 9 {
         if (bits & (1 << k)) != 0 {
             if len(s) > 0 { s = s + "+" }
             s = s + nm[k]
@@ -125,7 +130,7 @@ func fig_idx(al, x, z, tick) (ix) {
 func step_ev(al, s, bits, tick) (r) {
     p := cam_step(s, bits)
     r = StepRes{p, ""}
-    mv := bits & 15
+    mv := bits & 271
     if mv == 0 { return r }
     o := s
     // axis-separated: try x then z, so the camera slides along walls

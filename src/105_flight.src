@@ -2,7 +2,7 @@
 // an aerodynamic + thruster model written in MFL. Ship state seen by the rest of the engine is integers (mm, mm/s, ...).
 // Inputs (bits): 1 throttle up, 2 throttle down/reverse, 4 strafe left, 8 strafe right, 16 roll left, 32 roll right,
 //   64 vertical thrusters up, 128 vertical thrusters down, 256 afterburner, 512 VTOL hover assist, 1024 terrain assist,
-//   2048 force rain, 8192 third-person camera, 4096 head look (ALT): the analog fields then turn the pilot's head instead of commanding the ship;
+//   16384 gear down, 32768 wheel brake, 2048 force rain, 8192 third-person camera, 4096 head look (ALT): the analog fields then turn the pilot's head instead of commanding the ship;
 //   bits 16.. (value / 65536): analog yaw rate command, bits 28..: analog pitch rate command, in 0.05 degree units per tick.
 extern "jx" {
     link "jxshim"
@@ -52,6 +52,11 @@ type Ship struct {
     hy int
     hp int
     view int
+    gear int
+    g0 int
+    g1 int
+    g2 int
+    gct int
 }
 
 func SH_MASS() (m) { m = 18000.0 }
@@ -143,6 +148,20 @@ func fl_tile(cx, cz) {
     free(h)
 }
 
+// test/demo: put the ship at (x, z), agl metres up, heading yaw degrees, moving forward at spd m/s
+func ship_place(s, x, z, agl, yawd, spd) (o) {
+    o = s
+    o.tx = int(floor(x / 64.0)) * 64
+    o.tz = int(floor(z / 64.0)) * 64
+    fl_tile(o.tx, o.tz)
+    yw := yawd * 0.0174533
+    jx_ship_teleport(x, tr_ground(x, z) + agl, z, 0.0, sin(yw / 2.0), 0.0, cos(yw / 2.0))
+    jx_ship_set_velocity(sin(yw) * spd, 0.0, cos(yw) * spd, 0.0, 0.0, 0.0)
+    o.thr = 0
+    o.gear = 1000
+    o = ship_read(o, 0)
+}
+
 func ship_start() (s) {
     jx_world_reset(0.0 - 9.81)
     hx := 2000.0
@@ -156,7 +175,7 @@ func ship_start() (s) {
     fl_tile(2000, 0 - 1000)
     f := qrot(q[0], q[1], q[2], q[3], 0.0, 0.0, 1.0)
     jx_ship_create(SH_HX(), SH_HY(), SH_HZ(), SH_MASS(), hx, h + 380.0, hz, q[0], q[1], q[2], q[3], f[0] * 160.0, f[1] * 160.0, f[2] * 160.0)
-    s = Ship{0, 0, 0, 0, 0, 0, 0, 0, 0, 650, 0, 380000, 0, 0, 0, 1000000, 0, 0, 0, 0, 100, 2000, 0 - 1000, 0, 0, 0, 0, 0}
+    s = Ship{0, 0, 0, 0, 0, 0, 0, 0, 0, 650, 0, 380000, 0, 0, 0, 1000000, 0, 0, 0, 0, 100, 2000, 0 - 1000, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}
     s = ship_read(s, 0)
 }
 
@@ -228,6 +247,10 @@ func ship_step(s, bits, tick) (o) {
     // throttle: -30 % (reverse) .. 100 %
     if (bits & 1) != 0 { o.thr = clampi(o.thr + 8, 0 - 300, 1000) }
     if (bits & 2) != 0 { o.thr = clampi(o.thr - 8, 0 - 300, 1000) }
+    // landing gear: 0..1000 extension, ~2 s to move
+    gt := 0
+    if (bits & 16384) != 0 { gt = 1000 }
+    if o.gear < gt { o.gear = clampi(o.gear + 8, 0, 1000) } else if o.gear > gt { o.gear = clampi(o.gear - 8, 0, 1000) }
     // airflow in the body frame
     wnd := fl_wind(px, pz, tick)
     rvx := vx - wnd[0]
@@ -275,6 +298,7 @@ func ship_step(s, bits, tick) (o) {
         fbz = fbz + qd * S * cl * lz / ll
         fbx = fbx - qd * S * 1.2 * beta
     }
+    fbz = fbz - qd * S * 0.05 * float(o.gear) / 1000.0
     // thrusters (body frame): main engine along the nose, afterburner, strafe, vertical
     thrust := float(o.thr) / 1000.0 * 20.0 * m
     if (bits & 256) != 0 && o.thr > 0 { thrust = thrust * 1.7 + 6.0 * m }
@@ -285,10 +309,17 @@ func ship_step(s, bits, tick) (o) {
     if (bits & 128) != 0 { fby = fby - 12.0 * m }
     fw := qrot(qx, qy, qz, qw, fbx, fby, fbz)
     // VTOL hover assist: gimballed lifters cancel gravity and damp the vertical speed
+    asst := 0
     if (bits & 512) != 0 {
         vcmd := 0.0
         if (bits & 64) != 0 { vcmd = 8.0 }
         if (bits & 128) != 0 { vcmd = 0.0 - 8.0 }
+        if o.gear > 900 && (bits & 192) == 0 {
+            // landing assist: gear down + hover = flare: sink rate falls from 8 m/s to 0.8 m/s over the last 33 m, attitude levels
+            clr := py - tr_ground(px, pz) - 2.6
+            vcmd = 0.0 - clampf(0.8 + 0.22 * clr, 0.8, 8.0)
+            asst = 1
+        }
         fw[1] = fw[1] + m * 9.81 + m * 1.6 * (vcmd - vy)
     }
     // angular control: rate commands from the stick (analog) and keys, followed by a limited-torque PD controller
@@ -313,6 +344,12 @@ func ship_step(s, bits, tick) (o) {
     cmdroll := 0.0
     if (bits & 16) != 0 { cmdroll = 2.4 }
     if (bits & 32) != 0 { cmdroll = 0.0 - 2.4 }
+    if asst == 1 {
+        lf := qrot(qx, qy, qz, qw, 0.0, 0.0, 1.0)
+        lr := qrot(qx, qy, qz, qw, 1.0, 0.0, 0.0)
+        if dpt == 0 { cmdpit = clampf(0.0 - 2.0 * asin(clampf(lf[1], 0.0 - 1.0, 1.0)), 0.0 - 0.6, 0.6) }
+        if (bits & 48) == 0 { cmdroll = clampf(0.0 - 3.0 * lr[1], 0.0 - 1.0, 1.0) }
+    }
     cmdyaw = clampf(cmdyaw, 0.0 - 0.9, 0.9)
     cmdpit = clampf(cmdpit, 0.0 - 1.25, 1.25)
     // terrain assist: pull the nose up when the time to impact is short
@@ -334,19 +371,24 @@ func ship_step(s, bits, tick) (o) {
     tby = tby + qd * S * bspan * 0.35 * beta - qd * S * bspan * 0.8 * bspan / (2.0 * V + 20.0) * wb[1] * 0.4
     tbz = tbz - qd * S * bspan * 0.4 * bspan / (2.0 * V + 20.0) * wb[2] * 0.4
     tw := qrot(qx, qy, qz, qw, tbx, tby, tbz)
-    jx_ship_force(fw[0], fw[1], fw[2], tw[0], tw[1], tw[2])
+    gf := gear_forces(o.gear, qx, qy, qz, qw, px, py, pz, vx, vy, vz, wx, wy, wz, bits, cmdyaw / 0.9)
+    jx_ship_force(fw[0] + gf[0], fw[1] + gf[1], fw[2] + gf[2], tw[0] + gf[3], tw[1] + gf[4], tw[2] + gf[5])
     jx_step(dt)
     imp := jx_impact()
     o = ship_read(o, tick)
     o.rain = fl_rain(px, py, pz, bits)
     o.hit = int(imp * 100.0)
+    o.g0 = int(gf[8] * 1000.0)
+    o.g1 = int(gf[9] * 1000.0)
+    o.g2 = int(gf[10] * 1000.0)
+    o.gct = int(gf[7])
     o.aoa = int(aoa * 100.0 / 0.0174533)
     // load factor from the velocity change this tick
     ax := (float(o.vx - s.vx) / 1000.0) / dt
     ay := (float(o.vy - s.vy) / 1000.0) / dt + 9.81
     az := (float(o.vz - s.vz) / 1000.0) / dt
     o.gl = int(sqrt(ax * ax + ay * ay + az * az) / 9.81 * 100.0)
-    if imp > 17.0 {
+    if imp > 17.0 || gf[6] > 8.0 {
         // crash: the hull is lost; respawn high above the same spot, heading kept
         o.crashes = s.crashes + 1
         f := qrot(float(o.qx) / 1000000.0, float(o.qy) / 1000000.0, float(o.qz) / 1000000.0, float(o.qw) / 1000000.0, 0.0, 0.0, 1.0)
@@ -355,6 +397,8 @@ func ship_step(s, bits, tick) (o) {
         jx_ship_teleport(float(o.x) / 1000.0, hh0 + 260.0, float(o.z) / 1000.0, 0.0, sin(yw / 2.0), 0.0, cos(yw / 2.0))
         jx_ship_set_velocity(sin(yw) * 150.0, 0.0, cos(yw) * 150.0, 0.0, 0.0, 0.0)
         o.thr = 600
+        o.gear = 0
+        o.gct = 0
         o = ship_read(o, tick)
     }
 }
@@ -432,6 +476,57 @@ func fly_bot_land(s, t) (b) {
     if vy < want - 0.5 { b = b | 64 }
 }
 
+// fifth pilot: fly to the landing pad, slow down, gear down, hover-assisted flare, brake after touchdown
+func fly_bot_pad(s, t) (b) {
+    b = 0
+    if t < 90 { return 1 }
+    sx := float(s.x) / 1000.0
+    sz := float(s.z) / 1000.0
+    dx := PAD_X() - sx
+    dz := PAD_Z() - sz
+    dist := sqrt(dx * dx + dz * dz)
+    err := atan2(dx, dz) / 0.0174533 - float(s.yaw) / 100.0
+    while err > 180.0 { err = err - 360.0 }
+    while err < 0.0 - 180.0 { err = err + 360.0 }
+    spd := sqrt(float(s.vx) * float(s.vx) + float(s.vy) * float(s.vy) + float(s.vz) * float(s.vz)) / 1000.0
+    alt := float(s.y) / 1000.0
+    want := PAD_H() + 2.6 + clampf(dist * 0.07, 0.0, 330.0)
+    hf := qrot(float(s.qx) / 1000000.0, float(s.qy) / 1000000.0, float(s.qz) / 1000000.0, float(s.qw) / 1000000.0, 0.0, 0.0, 1.0)
+    spd = (float(s.vx) * hf[0] + float(s.vz) * hf[2]) / 1000.0
+    tgt := clampf(dist * 0.06, 3.0, 110.0)
+    hover := dist < 2300.0 && spd < 115.0
+    if hover && spd < 0.0 { spd = 0.0 }
+    if dist > 2300.0 {
+        if s.thr < 700 { b = 1 }
+    } else {
+        if spd > tgt + 3.0 && s.thr > 0 - 300 { b = 2 }
+        if spd < tgt - 3.0 && s.thr < 400 { b = 1 }
+    }
+    if hover {
+        b = b | 512
+        if dist < 1600.0 { b = b | 16384 }
+        if s.gct >= 1 { b = b | 32768 }
+        yu := int(clampf(err * 0.4, 0.0 - 8.0, 8.0))
+        if s.gct >= 1 { yu = 0 }
+        b = b + look_bits(yu, 0)
+        if s.gct >= 1 { b = 512 | 16384 | 32768
+            if s.thr > 5 { b = b | 2 } else if s.thr < 0 - 5 { b = b | 1 } }
+        if s.gct >= 3 && iabs(s.vx) + iabs(s.vz) < 1500 { b = 16384 | 32768 }
+    } else {
+        pitch_now := float(s.pit) / 100.0
+        desired := clampf((want - alt) / 40.0, 0.0 - 6.0, 8.0)
+        pu := int(clampf((desired - pitch_now) * 1.2, 0.0 - 12.0, 12.0))
+        yu := int(clampf(err * 0.5, 0.0 - 10.0, 10.0))
+        b = b + look_bits(yu, pu)
+    }
+}
+
+// sixth pilot (with --at): gear down, hands off; brakes once the wheels touch
+func fly_bot_roll(s, t) (b) {
+    b = 16384
+    if s.gct >= 1 { b = b | 32768 }
+}
+
 func fl_hash_frame(f) (s) { s = frame_hash(Canvas{f.w, f.h, f.px}) }
 
 // third pilot: provoke a stall (power off, stick back)
@@ -456,4 +551,70 @@ func head_quat(s) (q) {
     qa := []float{0.0, sin(hy / 2.0), 0.0, cos(hy / 2.0)}
     qb := []float{sin(0.0 - hp / 2.0), 0.0, 0.0, cos(0.0 - hp / 2.0)}
     q = qmul(qa[0], qa[1], qa[2], qa[3], qb[0], qb[1], qb[2], qb[3])
+}
+
+// landing gear: three spring-damper legs (nose, left main, right main) found by probing the ground under each wheel tip,
+// with wheel friction (free rolling, hard sideways, brakes) and a nose-wheel steer. Returns world force + torque about the
+// centre of mass, the worst relative sink speed at a touching tip, the contact count and each leg's compression in metres.
+func gear_forces(gear, qx, qy, qz, qw, px, py, pz, vx, vy, vz, wx, wy, wz, bits, steer) (r) {
+    r = []float{0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0}
+    if gear > 900 {
+        fh := qrot(qx, qy, qz, qw, 0.0, 0.0, 1.0)
+        psi := atan2(fh[0], fh[2])
+        i := 0
+        while i < 3 {
+            ax := 0.0
+            if i == 1 { ax = 0.0 - 3.2 }
+            if i == 2 { ax = 3.2 }
+            az := 0.0 - 2.5
+            if i == 0 { az = 6.5 }
+            a := qrot(qx, qy, qz, qw, ax, 0.0 - 2.6, az)
+            tx := px + a[0]
+            tz := pz + a[2]
+            gnd := tr_ground(tx, tz)
+            c := gnd - (py + a[1])
+            if c > 0.0 {
+                vtx := vx + (wy * a[2] - wz * a[1])
+                vty := vy + (wz * a[0] - wx * a[2])
+                vtz := vz + (wx * a[1] - wy * a[0])
+                // ground's own vertical speed under a rolling tip, so rolling over a slope is not a "sink"
+                gv := (tr_ground(tx + vtx * 0.05, tz + vtz * 0.05) - gnd) / 0.05
+                vrel := vty - gv
+                k := 200000.0
+                dmp := 45000.0
+                mulat := 1.0
+                st := 0.0
+                if i == 0 {
+                    k = 100000.0
+                    dmp = 22000.0
+                    mulat = 0.25
+                    st = steer * 0.5
+                }
+                if c > 1.35 { c = 1.35 }
+                nf := k * c - dmp * vrel
+                if nf < 0.0 { nf = 0.0 }
+                wdx := sin(psi + st)
+                wdz := cos(psi + st)
+                vf := vtx * wdx + vtz * wdz
+                vl := vtx * wdz - vtz * wdx
+                muf := 0.03
+                if (bits & 32768) != 0 && i > 0 { muf = 0.8 }
+                ff := 0.0 - clampf(vf * 10000.0, 0.0 - muf * nf, muf * nf)
+                fl := 0.0 - clampf(vl * 30000.0, 0.0 - mulat * nf, mulat * nf)
+                gx := ff * wdx + fl * wdz
+                gy := nf
+                gz := ff * wdz - fl * wdx
+                r[0] = r[0] + gx
+                r[1] = r[1] + gy
+                r[2] = r[2] + gz
+                r[3] = r[3] + a[1] * gz - a[2] * gy
+                r[4] = r[4] + a[2] * gx - a[0] * gz
+                r[5] = r[5] + a[0] * gy - a[1] * gx
+                if 0.0 - vrel > r[6] { r[6] = 0.0 - vrel }
+                r[7] = r[7] + 1.0
+                r[8 + i] = c
+            }
+            i = i + 1
+        }
+    }
 }

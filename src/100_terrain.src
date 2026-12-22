@@ -94,7 +94,7 @@ func tr_dunes(x, z) (h) {
     h = 46.0 * a * f + 6.0 * tr_fbm(x / 60.0, z / 60.0, 2)
 }
 
-func tr_height(x, z) (h) {
+func tr_height0(x, z) (h) {
     hm := tr_height_m(x, z)
     fm := forest_mask(x, z)
     if fm > 0.0 { hm = hm + (tr_hills(x, z) - hm) * fm }
@@ -103,6 +103,27 @@ func tr_height(x, z) (h) {
     if w > 0.0 {
         hd := 840.0 + 0.22 * (hm - 250.0) + tr_dunes(x, z)
         h = hm + (hd - hm) * w
+    }
+}
+
+// the landing pad: a flat concrete disc in the forest hills, about 2.9 km from the start along its heading
+func PAD_X() (v) { v = 3400.0 }
+func PAD_Z() (v) { v = 1500.0 }
+func PAD_H() (v) { v = tr_height0(PAD_X(), PAD_Z()) }
+func tr_height(x, z) (h) {
+    h = tr_height0(x, z)
+    dx := x - PAD_X()
+    dz := z - PAD_Z()
+    d2 := dx * dx + dz * dz
+    if d2 < 16900.0 {
+        d := sqrt(d2)
+        hp := tr_height0(PAD_X(), PAD_Z())
+        w := 1.0
+        if d > 50.0 {
+            w = 1.0 - (d - 50.0) / 80.0
+            w = w * w * (3.0 - 2.0 * w)
+        }
+        h = h + (hp - h) * w
     }
 }
 
@@ -192,6 +213,27 @@ func tr_albedo(x, z, h, ny, sx, sy, sz) (c) {
         rr = rr * (1.0 - fm0 * 0.85) + mr * fm0 * 0.85
         gg = gg * (1.0 - fm0 * 0.85) + mg * fm0 * 0.85
         bb = bb * (1.0 - fm0 * 0.85) + mb * fm0 * 0.85
+    }
+    pdx := x - PAD_X()
+    pdz := z - PAD_Z()
+    pd := sqrt(pdx * pdx + pdz * pdz)
+    if pd < 60.0 {
+        pw := 1.0
+        if pd > 42.0 { pw = 1.0 - (pd - 42.0) / 18.0 }
+        pc := 176.0 + 10.0 * tr_fbm(x / 5.0, z / 5.0, 1)
+        qr := pc
+        qg := pc + 2.0
+        qb := pc + 7.0
+        if pd > 27.0 && pd < 34.0 { qr = 255.0
+            qg = 226.0
+            qb = 90.0 }
+        if pd < 7.0 { qr = 235.0
+            qg = 238.0
+            qb = 245.0 }
+        rr = rr + (qr - rr) * pw
+        gg = gg + (qg - gg) * pw
+        bb = bb + (qb - bb) * pw
+        snow = snow * (1.0 - pw)
     }
     fine := tr_fbm(x / 7.0, z / 7.0, 1)
     rr = rr + 9.0 * fine * (1.0 - snow)

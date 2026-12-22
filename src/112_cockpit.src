@@ -142,6 +142,12 @@ func cockpit_draw(f, ck, s, tick) {
     draw_text(l, 4, 23, "ALT " + str(s.y / 1000), teal, 1, 245)
     draw_text(l, 4, 33, "AGL " + str(s.agl / 1000), teal, 1, 245)
     draw_text(l, 4, 43, "THR " + str(s.thr / 10) + "%", teal, 1, 245)
+    gtxt := "GEAR UP"
+    gcol := dim
+    if s.gear > 900 { gtxt = "GEAR DN " + str(s.gct)
+        gcol = rgb(120, 255, 130) } else if s.gear > 0 { gtxt = "GEAR " + str(s.gear / 10) + "%"
+        gcol = rgb(255, 196, 70) }
+    draw_text(l, 4, 63, gtxt, gcol, 1, 245)
     tw := 86 * clampi(s.thr, 0, 1000) / 1000
     xx := 0
     while xx < 86 {
@@ -327,6 +333,13 @@ func fl_hud(f, cam, s, tick) {
     draw_text(f, 8, 35, "GROUP", dim, 1, 220)
     draw_text(f, 8, 44, "GUNS (ALL)", teal, 1, 220)
     draw_text(f, 290, 26, str(int(sp)) + " M/S", teal, 1, 230)
+    // pad marker, gear warnings, landed state
+    pdx := PAD_X() - px
+    pdz := PAD_Z() - pz
+    pdk := int(sqrt(pdx * pdx + pdz * pdz) / 100.0)
+    fl_marker(f, cam, PAD_X(), PAD_H() + 25.0, PAD_Z(), "LZ " + str(pdk / 10) + "." + str(pdk % 10) + "KM", 1, rgb(120, 255, 130))
+    if s.gear <= 900 && s.agl > 0 && s.agl < 160000 && s.vy < 0 - 2000 && sp < 110.0 && (tick / 10) % 2 == 0 { draw_text(f, 140, 56, "GEAR!", rgb(255, 196, 70), 2, 240) }
+    if s.gct >= 3 && sp < 3.0 { draw_text(f, 148, 90, "LANDED", rgb(120, 255, 130), 2, 240) }
     if s.hy != 0 || s.hp != 0 { draw_text(f, 150, 112, "HEAD LOOK", dim, 1, 200) }
     fl_compass(f, cam, s)
     // forest preserve: centre and the four compass points of its edge

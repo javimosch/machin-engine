@@ -7,6 +7,8 @@ type ShipModel struct {
     n []float
     sm Mesh
     sh []int
+    gm Mesh
+    gsh []int
 }
 
 func sm_add(sm, ax, ay, az, bx, by, bz, cx, cy, cz, col, em, hx, hy, hz) (r) {
@@ -59,7 +61,7 @@ func sm_quad(sm, ax, ay, az, bx, by, bz, cx, cy, cz, dx, dy, dz, col, em, hx, hy
 }
 
 func ship_model_new() (m) {
-    m = ShipModel{[]float{}, []int{}, []int{}, []float{}, mesh_new(), []int{}}
+    m = ShipModel{[]float{}, []int{}, []int{}, []float{}, mesh_new(), []int{}, mesh_new(), []int{}}
     hull := rgb(158, 164, 176)
     hull2 := rgb(132, 138, 152)
     dark := rgb(54, 60, 74)
@@ -161,6 +163,121 @@ func ship_model_new() (m) {
         m.sh = append(m.sh, 0)
         i = i + 1
     }
+    // landing gear mesh: 3 legs x (4 strut + 16 tyre side + 16 cap) triangles, positions refilled every frame
+    i = 0
+    while i < 108 * 9 {
+        m.gm.v = append(m.gm.v, 0.0)
+        i = i + 1
+    }
+    i = 0
+    while i < 108 {
+        m.gm.col = append(m.gm.col, 0)
+        m.gm.kind = append(m.gm.kind, 0)
+        m.gm.em = append(m.gm.em, 0)
+        m.gm.tex = append(m.gm.tex, 0 - 1)
+        m.gsh = append(m.gsh, 0)
+        m.gsh = append(m.gsh, 0)
+        m.gsh = append(m.gsh, 0)
+        i = i + 1
+    }
+}
+
+// one gear triangle: body-frame corners, flipped to face the hint, moved to the world and lit by the sun
+func gt_set(m, t, s, hide, ax, ay, az, bx, by, bz, cx, cy, cz, col, hx, hy, hz, sd) {
+    qx := float(s.qx) / 1000000.0
+    qy := float(s.qy) / 1000000.0
+    qz := float(s.qz) / 1000000.0
+    qw := float(s.qw) / 1000000.0
+    px := float(s.x) / 1000.0
+    py := float(s.y) / 1000.0
+    pz := float(s.z) / 1000.0
+    nx := (by - ay) * (cz - az) - (bz - az) * (cy - ay)
+    ny := (bz - az) * (cx - ax) - (bx - ax) * (cz - az)
+    nz := (bx - ax) * (cy - ay) - (by - ay) * (cx - ax)
+    if nx * hx + ny * hy + nz * hz < 0.0 {
+        nx = 0.0 - nx
+        ny = 0.0 - ny
+        nz = 0.0 - nz
+        tx := bx
+        ty := by
+        tz := bz
+        bx = cx
+        by = cy
+        bz = cz
+        cx = tx
+        cy = ty
+        cz = tz
+    }
+    l := sqrt(nx * nx + ny * ny + nz * nz) + 0.000001
+    pa := []float{ax, ay, az}
+    pb := []float{bx, by, bz}
+    pc := []float{cx, cy, cz}
+    k := 0
+    while k < 3 {
+        pp := pa
+        if k == 1 { pp = pb }
+        if k == 2 { pp = pc }
+        if hide == 1 {
+            m.gm.v[t * 9 + k * 3] = px
+            m.gm.v[t * 9 + k * 3 + 1] = py
+            m.gm.v[t * 9 + k * 3 + 2] = pz
+        } else {
+            w := qrot(qx, qy, qz, qw, pp[0], pp[1], pp[2])
+            m.gm.v[t * 9 + k * 3] = px + w[0]
+            m.gm.v[t * 9 + k * 3 + 1] = py + w[1]
+            m.gm.v[t * 9 + k * 3 + 2] = pz + w[2]
+        }
+        k = k + 1
+    }
+    nw := qrot(qx, qy, qz, qw, nx / l, ny / l, nz / l)
+    lc := tr_light(col, 0, nw[0], nw[1], nw[2], sd[0], sd[1], sd[2])
+    m.gsh[t * 3] = lc
+    m.gsh[t * 3 + 1] = lc
+    m.gsh[t * 3 + 2] = lc
+}
+
+func gear_emit(m, s, sd) {
+    g := float(s.gear) / 1000.0
+    hide := 0
+    if s.gear < 30 { hide = 1 }
+    strut := rgb(150, 155, 166)
+    tyre := rgb(26, 28, 34)
+    i := 0
+    while i < 3 {
+        ax := 0.0
+        if i == 1 { ax = 0.0 - 3.2 }
+        if i == 2 { ax = 3.2 }
+        az := 0.0 - 2.5
+        if i == 0 { az = 6.5 }
+        c := float(s.g0) / 1000.0
+        if i == 1 { c = float(s.g1) / 1000.0 }
+        if i == 2 { c = float(s.g2) / 1000.0 }
+        ay := 0.0 - 0.9
+        wy := 0.0 - 1.0 - 1.6 * g + c + 0.5
+        t := i * 36
+        gt_set(m, t, s, hide, ax - 0.08, ay, az, ax + 0.08, ay, az, ax + 0.08, wy, az, strut, 0.0, 0.0, 1.0, sd)
+        gt_set(m, t + 1, s, hide, ax - 0.08, ay, az, ax + 0.08, wy, az, ax - 0.08, wy, az, strut, 0.0, 0.0, 1.0, sd)
+        gt_set(m, t + 2, s, hide, ax, ay, az - 0.08, ax, ay, az + 0.08, ax, wy, az + 0.08, strut, 1.0, 0.0, 0.0, sd)
+        gt_set(m, t + 3, s, hide, ax, ay, az - 0.08, ax, wy, az + 0.08, ax, wy, az - 0.08, strut, 1.0, 0.0, 0.0, sd)
+        hw := 0.17
+        k := 0
+        while k < 8 {
+            a0 := float(k) * 0.7854
+            a1 := float(k + 1) * 0.7854
+            y0 := wy + cos(a0) * 0.5
+            z0 := az + sin(a0) * 0.5
+            y1 := wy + cos(a1) * 0.5
+            z1 := az + sin(a1) * 0.5
+            hy := cos((a0 + a1) / 2.0)
+            hz := sin((a0 + a1) / 2.0)
+            gt_set(m, t + 4 + k * 2, s, hide, ax - hw, y0, z0, ax + hw, y0, z0, ax + hw, y1, z1, tyre, 0.0, hy, hz, sd)
+            gt_set(m, t + 5 + k * 2, s, hide, ax - hw, y0, z0, ax + hw, y1, z1, ax - hw, y1, z1, tyre, 0.0, hy, hz, sd)
+            gt_set(m, t + 20 + k, s, hide, ax + hw, wy, az, ax + hw, y0, z0, ax + hw, y1, z1, rgb(70, 74, 86), 1.0, 0.0, 0.0, sd)
+            gt_set(m, t + 28 + k, s, hide, ax - hw, wy, az, ax - hw, y0, z0, ax - hw, y1, z1, rgb(70, 74, 86), 0.0 - 1.0, 0.0, 0.0, sd)
+            k = k + 1
+        }
+        i = i + 1
+    }
 }
 
 // transform + light the model for this frame and draw it
@@ -202,4 +319,8 @@ func ship_draw(f, m, s, cam, tick, mir) {
         t = t + 1
     }
     draw_mesh(f, cam, m.sm, m.sh, 0, mir, tick, nt)
+    if s.gear > 0 {
+        gear_emit(m, s, sd)
+        draw_mesh(f, cam, m.gm, m.gsh, 0, mir, tick, 108)
+    }
 }

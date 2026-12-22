@@ -319,6 +319,9 @@ func cm_ground(cache, x, z) (g) {
 func tr_forest_dens(x, z) (d) {
     m := forest_mask(x, z)
     d = (m - 0.3) * 2.2
+    pdx := x - PAD_X()
+    pdz := z - PAD_Z()
+    if pdx * pdx + pdz * pdz < 8100.0 { d = 0.0 }
     if d < 0.0 { d = 0.0 }
     if d > 1.0 { d = 1.0 }
     if d > 0.0 {

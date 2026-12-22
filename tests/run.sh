@@ -44,4 +44,9 @@ $E lint $DEC $PLAN | grep -q '"overlap":false' && ok "moving figures never overl
 $E fly-verify tests/fly.rr >/dev/null && ok "flight recording verifies" || bad "flight verify"
 awk '/^inputs/{split($2,a,":"); $2=a[1]":"(a[2]-1); $3="0:1 "$3}1' tests/fly.rr > $T/fly-t.rr; $E fly-verify $T/fly-t.rr >/dev/null; [ $? -eq 90 ] && ok "tampered flight journal detected" || bad "flight tamper"
 $E fly-golden check tests/fly-golden >/dev/null && ok "flight golden frames match" || bad "flight golden"
+# landing gear: a rolling touchdown on the pad (3 contacts, no crash, comes to rest) and a hard drop that must crash
+o=$($E fly-trace --bot roll --at 3400,1455,27,0,30 --ticks 361 --every 360 | tail -1)
+echo "$o" | grep -q 'crashes=0' && echo "$o" | grep -q 'gct=3' && echo "$o" | grep -q 'spd=[0-2] ' && ok "gear: rolling landing on the pad stops without a crash" || bad "gear landing: $o"
+o=$($E fly-trace --bot roll --at 3400,1455,140,0,0 --ticks 121 --every 120 | tail -1)
+echo "$o" | grep -q 'crashes=1' && ok "gear: a 14 m drop still crashes" || bad "gear hard drop: $o"
 rm -rf $T; echo "$pass passed, $fail failed"; [ $fail -eq 0 ]

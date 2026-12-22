@@ -87,6 +87,14 @@ CHK=$($E fly-trace --scn scenarios/air_spike.dec --bot terrain-follow --ticks 30
 sed 's/^place prop mast.*/place prop dragon at=1,1\nplace prop soldier at=5,-12 yaw=0 hp=50/' scenarios/land_spike.dec > $T/two.dec
 o=$($E fly-trace --scn $T/two.dec --bot none --ticks 2 --every 1 --json 1)
 echo "$o" | head -1 | grep -q 'skipped: kind:dragon' && echo "$o" | tail -1 | grep -q '"hp":50' && echo "$o" | tail -1 | grep -q '"mast":-1' && ok "scenario file: unknown kind reported, second soldier loaded, no mast when not placed" || bad "scenario file edit: $o"
+# decor >= 0.5.0 composes the scenario sources: its plan carries one instances[] entry per place line (skipped when decor is not installed)
+DECOR=${DECOR:-$HOME/ai/decor/decor}
+if [ -x "$DECOR" ]; then
+  for f in scenarios/land_spike.dec scenarios/air_spike.dec; do
+    n=$(grep -c '^place prop ' $f); r=$($DECOR compose $f -o $T/dp 2>&1)
+    echo "$r" | grep -q "\"instances\":$n," && ok "decor composes $f: $n instances" || bad "decor compose $f: $r"
+  done
+fi
 # eject: seat, parachute, soft landing on foot; the wreck is left alone (no respawn)
 o=$($E fly-trace --bot eject --ticks 4201 --every 4200 | tail -1)
 echo "$o" | grep -q 'ej=3' && echo "$o" | grep -q 'crashes=0' && ok "eject: seat, canopy, safe landing on foot" || bad "eject: $o"

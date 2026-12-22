@@ -20,7 +20,7 @@ software-rendered first; Vulkan would be a second renderer behind the same snaps
 ## The contract
 A run = f(scene text, plan text, input bitmasks). Camera state is integers (1/16 cm, 1/100 degree). Frames render only at checkpoints,
 so verify, explain and swarm do not need a GPU or a window. Nothing in the sim reads a clock or an unseeded random source.
-Gotchas learned: strings built inside `arena {}` are freed at its end (hash outside); `:=` is function-scoped (no redeclare with another type);
+Gotchas learned: anything allocated inside `arena {}` (strings, slices, caches assigned into outer slices) is freed at its end: hash outside, and prewarm caches at load (a lazily filled skinned-pose cache inside render corrupted frames until prewarmed); `:=` is function-scoped (no redeclare with another type);
 no nested slice literals; struct params are copies (return the struct).
 
 ## CLI (see README for the full list)

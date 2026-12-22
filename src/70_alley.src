@@ -408,6 +408,14 @@ func load_alley(decpath) (al) {
     al = add_coll(al, 2.45, 4.0, 0.0 - 8.0, 0.0 - 3.0, "near_end_wall_R")
     al = add_coll(al, 0.0 - 4.0, 4.0, 0.0 - 8.5, 0.0 - 6.5, "near_end_cap")
     al = add_coll(al, 0.0 - 8.0, 9.0, 77.0, 87.0, "far_tower")
+    // prewarm the skinned-frame cache here, outside any arena (renders run inside arena blocks and would free it)
+    if al.ped.ok == 1 && al.ped.anim == 1 {
+        pk := 0
+        while pk < al.ped.nk {
+            pw := posed_frame(al.ped, pk)
+            pk = pk + 1
+        }
+    }
     al.dm = dyn_alloc(50000)
     al.dsh = []int{}
     dsi := 0

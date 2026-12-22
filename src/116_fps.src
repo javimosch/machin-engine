@@ -130,54 +130,21 @@ func fps_weapon(o, s, bin, tick) (r) {
     ex := float(o.ex) / 1000.0
     ey := float(o.ey) / 1000.0 + 1.65
     ez := float(o.ez) / 1000.0
-    // plates
-    best := 400.0
-    hit := 0 - 1
-    k := 0
-    while k < 6 {
-        if (s.thit / (1 << k)) % 2 == 0 {
-            pp := fps_plate(k)
-            gy := tr_ground(pp[0], pp[1])
-            t := ray_box(ex, ey, ez, dx, dy, dz, pp[0], gy + 1.1, pp[1], 0.45, 0.7, 0.1)
-            if t > 0.0 && t < best {
-                best = t
-                hit = k
-            }
-        }
-        k = k + 1
-    }
-    // terrain: march with a growing step, then bisect the crossing
-    tt := 1.0
-    pv := 0.0
-    tg := 400.0
-    found := false
-    while tt < best && !found {
-        gy := tr_ground(ex + dx * tt, ez + dz * tt)
-        if ey + dy * tt < gy {
-            lo := pv
-            hi := tt
-            q := 0
-            while q < 6 {
-                mid := (lo + hi) / 2.0
-                if ey + dy * mid < tr_ground(ex + dx * mid, ez + dz * mid) { hi = mid } else { lo = mid }
-                q = q + 1
-            }
-            tg = hi
-            found = true
-        }
-        pv = tt
-        tt = tt + 0.4 + tt * 0.03
-    }
-    if found && tg < best {
-        best = tg
-        hit = 0 - 1
-    }
-    if best > 399.0 { best = 300.0 }
+    res := fps_ray(ex, ey, ez, dx, dy, dz, s.thit, s.en)
+    best := res[0]
+    kind := int(res[1])
     r.ix = int((ex + dx * best) * 1000.0)
     r.iy = int((ey + dy * best) * 1000.0)
     r.iz = int((ez + dz * best) * 1000.0)
-    if hit >= 0 {
-        r.thit = s.thit | (1 << hit)
+    r.nz = 40000
+    if kind == 1 {
+        r.thit = s.thit | (1 << int(res[2]))
+        r.hm = 12
+    }
+    if kind >= 2 {
+        dmg := 34
+        if kind == 3 { dmg = 100 }
+        r.en = en_damage(s.en, int(res[2]), dmg)
         r.hm = 12
     }
 }
@@ -230,51 +197,119 @@ func fps_gun_draw(f, p, s, tick, mir, cam) {
     draw_mesh(f, cam0, p.m, p.sh, 0, mir, tick, 72)
 }
 
-// tracer, impact flash, muzzle flash, crosshair and the weapon read-out (screen space)
+// tracer, impact flash, muzzle flash, crosshair, weapon / tank read-out, health, noise and enemy markers (screen space)
 func fps_hud(f, cam, s, tick) {
     teal := rgb(96, 236, 208)
     amber := rgb(255, 196, 70)
-    if s.ti > 0 {
+    red := rgb(255, 80, 70)
+    mx := 228
+    my := 141
+    if s.ej == 5 {
+        mx = 176
+        my = 150
+    }
+    if s.ti > 0 && s.ej != 4 {
         a := to_cam(cam, float(s.ix) / 1000.0, float(s.iy) / 1000.0, float(s.iz) / 1000.0)
         if a[2] > 1.0 {
             px := int(176.0 + a[0] / a[2] * cam.focal)
             py := int(96.0 - a[1] / a[2] * cam.focal)
-            if s.ti >= 3 { line_px(f, 228, 141, px, py, rgb(255, 236, 170), 150) }
+            if s.ti >= 3 && s.ej == 3 { line_px(f, mx, my, px, py, rgb(255, 236, 170), 150) }
             if px > 2 && px < 350 && py > 2 && py < 190 {
                 col := rgb(255, 230, 160)
                 line_px(f, px - 3, py, px + 3, py, col, 230)
                 line_px(f, px, py - 3, px, py + 3, col, 230)
+                if s.ej == 5 {
+                    rr := (12 - s.ti) * 3 + 3
+                    circle_px(f, px, py, rr, rgb(255, 150, 60), 40 + s.ti * 16)
+                    circle_px(f, px, py, rr / 2 + 1, rgb(255, 230, 150), 40 + s.ti * 18)
+                }
             }
         }
     }
-    if s.mf > 0 {
+    if s.mf > 0 && s.ej == 3 {
         col := rgb(255, 214, 120)
-        circle_px(f, 228, 141, 2 + s.mf * 3, col, 120 + s.mf * 40)
-        circle_px(f, 228, 141, 1 + s.mf, rgb(255, 255, 230), 230)
+        circle_px(f, mx, my, 2 + s.mf * 3, col, 120 + s.mf * 40)
+        circle_px(f, mx, my, 1 + s.mf, rgb(255, 255, 230), 230)
     }
+    // enemies: distance markers, red and flashing when they have noticed us
+    k := 0
+    while k < len(s.en) / 10 {
+        b := k * 10
+        if s.en[b] > 0 {
+            ex := float(s.en[b + 1]) / 1000.0
+            ez := float(s.en[b + 2]) / 1000.0
+            dd := int(sqrt((ex - float(s.ex) / 1000.0) * (ex - float(s.ex) / 1000.0) + (ez - float(s.ez) / 1000.0) * (ez - float(s.ez) / 1000.0)))
+            col := amber
+            lab := "EN " + str(dd) + "M"
+            if s.en[b] == 2 {
+                col = red
+                lab = "ALERT " + str(dd) + "M"
+            }
+            if s.ej != 4 { fl_marker(f, cam, ex, tr_ground(ex, ez) + 2.4, ez, lab, 0, col) }
+        }
+        k = k + 1
+    }
+    if s.ej == 4 { return }
     // crosshair
     cc := teal
-    if s.hm > 0 { cc = rgb(255, 80, 70) }
+    if s.hm > 0 { cc = red }
     line_px(f, 171, 96, 174, 96, cc, 220)
     line_px(f, 178, 96, 181, 96, cc, 220)
     line_px(f, 176, 91, 176, 94, cc, 220)
     line_px(f, 176, 98, 176, 101, cc, 220)
     if s.hm > 0 {
-        line_px(f, 168, 88, 172, 92, rgb(255, 80, 70), 255)
-        line_px(f, 184, 88, 180, 92, rgb(255, 80, 70), 255)
-        line_px(f, 168, 104, 172, 100, rgb(255, 80, 70), 255)
-        line_px(f, 184, 104, 180, 100, rgb(255, 80, 70), 255)
+        line_px(f, 168, 88, 172, 92, red, 255)
+        line_px(f, 184, 88, 180, 92, red, 255)
+        line_px(f, 168, 104, 172, 100, red, 255)
+        line_px(f, 184, 104, 180, 100, red, 255)
     }
     // read-out
-    amtxt := str(s.am) + " / 30"
-    acol := teal
-    if s.am < 6 { acol = amber }
-    if s.rld > 0 {
-        amtxt = "RELOADING"
-        acol = amber
-        w := (120 - s.rld) * 60 / 120
-        line_px(f, 262, 178, 262 + w, 178, amber, 230)
+    if s.ej == 5 && len(s.tk) >= 12 {
+        draw_text(f, 262, 168, "HULL " + str(s.tk[8]) + "/300", teal, 1, 240)
+        ct := "CANNON READY"
+        cc2 := teal
+        if s.tk[9] > 0 {
+            ct = "CANNON RELOAD"
+            cc2 = amber
+        }
+        draw_text(f, 262, 158, ct, cc2, 1, 240)
+        sp := int(sqrt(float(s.tk[4]) * float(s.tk[4]) + float(s.tk[5]) * float(s.tk[5])) / 1000.0)
+        draw_text(f, 262, 148, "SPD " + str(sp), teal, 1, 240)
+    } else {
+        amtxt := str(s.am) + " / 30"
+        acol := teal
+        if s.am < 6 { acol = amber }
+        if s.rld > 0 {
+            amtxt = "RELOADING"
+            acol = amber
+            w := (120 - s.rld) * 60 / 120
+            line_px(f, 262, 178, 262 + w, 178, amber, 230)
+        }
+        draw_text(f, 262, 168, "RIFLE " + amtxt, acol, 1, 240)
+        draw_text(f, 262, 158, "PLATES " + str(fps_popcount(s.thit)) + "/6", teal, 1, 240)
     }
-    draw_text(f, 262, 168, "RIFLE " + amtxt, acol, 1, 240)
-    draw_text(f, 262, 158, "PLATES " + str(fps_popcount(s.thit)) + "/6", teal, 1, 240)
+    hc := teal
+    if s.ph < 35 { hc = red }
+    draw_text(f, 8, 168, "HP " + str(s.ph), hc, 1, 240)
+    // the noise you make: what the enemies can hear (radius in metres)
+    nm := s.nz / 1000
+    nt := "NOISE  QUIET"
+    ncol := teal
+    if nm > 0 {
+        nt = "NOISE  " + str(nm) + "M"
+        ncol = amber
+    }
+    if nm >= 30 { ncol = red }
+    draw_text(f, 8, 178, nt, ncol, 1, 240)
+    if s.dm > 0 {
+        al := 40 + s.dm * 14
+        line_px(f, 0, 0, 351, 0, red, al)
+        line_px(f, 0, 1, 351, 1, red, al)
+        line_px(f, 0, 190, 351, 190, red, al)
+        line_px(f, 0, 191, 351, 191, red, al)
+        line_px(f, 0, 0, 0, 191, red, al)
+        line_px(f, 351, 0, 351, 191, red, al)
+        line_px(f, 1, 0, 1, 191, red, al)
+        line_px(f, 350, 0, 350, 191, red, al)
+    }
 }

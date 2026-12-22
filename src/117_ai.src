@@ -1,0 +1,430 @@
+// land spike: enemy soldiers (noise-driven AI) and a hover tank the player can mount. Everything is integer state in Ship:
+//   en: 10 ints per enemy  {state 0 dead / 1 watching / 2 alert, x mm, z mm, yaw 1/100 deg, hp, timer, fire cooldown, anim, kind, -}
+//   tk: 12 ints            {x mm, z mm, hover y mm, yaw, vx mm/s, vz mm/s, turret yaw, turret pitch, hp, cannon cooldown, occupied, recoil}
+func ints_copy(a) (b) {
+    b = []int{}
+    i := 0
+    while i < len(a) {
+        b = append(b, a[i])
+        i = i + 1
+    }
+}
+
+func land_spike_start() (s) {
+    s = ship_start()
+    px := PAD_X()
+    pz := PAD_Z() - 30.0
+    s = ship_place(s, px, pz, 2.7, 0.0, 0.0)
+    ox := px - 10.5
+    s.ej = 3
+    s.et = 100
+    s.ex = int(ox * 1000.0)
+    s.ez = int(pz * 1000.0)
+    s.ey = int(tr_ground(ox, pz) * 1000.0)
+    s.eyw = 0
+    s.hy = 0
+    s.hp = 0
+    s.en = []int{1, int(ox * 1000.0), int((pz + 20.0) * 1000.0), 0, 100, 0, 0, 0, 0, 0}
+    tx := ox + 6.0
+    tz := pz + 20.0
+    s.tk = []int{int(tx * 1000.0), int(tz * 1000.0), int(tr_ground(tx, tz) * 1000.0) + 1000, 0, 0, 0, 0, 0, 300, 0, 0, 0}
+}
+
+// scenario from the command line: --scn land | land-tank (start already inside the hover tank) | air (default)
+func scn_start(a) (s) {
+    sc := opt(a, "--scn", "air")
+    if sc == "air" { s = ship_start() } else {
+        s = land_spike_start()
+        if sc == "land-tank" {
+            s.ej = 5
+            s.et = 100
+            s.tk[10] = 1
+        }
+    }
+}
+
+func en0(s) (v) {
+    v = 0 - 1
+    if len(s.en) > 0 { v = s.en[0] * 1000 + s.en[4] }
+}
+
+func tk0(s) (v) {
+    v = 0 - 1
+    if len(s.tk) >= 12 { v = s.tk[8] }
+}
+
+func en_damage(en, i, dmg) (r) {
+    r = ints_copy(en)
+    if r[i * 10] == 0 { return }
+    r[i * 10 + 4] = r[i * 10 + 4] - dmg
+    if r[i * 10 + 4] <= 0 {
+        r[i * 10] = 0
+        r[i * 10 + 7] = 0
+    } else { r[i * 10] = 2 }
+}
+
+func world_step(o, tick) (r) {
+    r = o
+    if len(o.en) == 0 { return }
+    px := float(o.x) / 1000.0
+    pz := float(o.z) / 1000.0
+    if o.ej == 3 || o.ej == 4 {
+        px = float(o.ex) / 1000.0
+        pz = float(o.ez) / 1000.0
+    }
+    if o.ej == 5 && len(o.tk) >= 12 {
+        px = float(o.tk[0]) / 1000.0
+        pz = float(o.tk[1]) / 1000.0
+    }
+    alive := o.ph > 0
+    en := ints_copy(o.en)
+    tk := ints_copy(o.tk)
+    n := len(en) / 10
+    i := 0
+    while i < n {
+        b := i * 10
+        if en[b] == 0 {
+            if en[b + 7] < 40 { en[b + 7] = en[b + 7] + 1 }
+        } else {
+            x := float(en[b + 1]) / 1000.0
+            z := float(en[b + 2]) / 1000.0
+            dx := px - x
+            dz := pz - z
+            d := sqrt(dx * dx + dz * dz)
+            if en[b] == 1 {
+                if alive && d < float(o.nz) / 1000.0 {
+                    en[b] = 2
+                    en[b + 5] = 0
+                }
+            }
+            if en[b] == 2 {
+                tgt := int(atan2(dx, dz) * 5729.58)
+                df := (tgt - en[b + 3]) % 36000
+                if df > 18000 { df = df - 36000 }
+                if df < 0 - 18000 { df = df + 36000 }
+                en[b + 3] = en[b + 3] + clampi(df, 0 - 500, 500)
+                if d > 14.0 {
+                    hd := float(en[b + 3]) * 0.01 * 0.0174533
+                    en[b + 1] = en[b + 1] + int(sin(hd) * 53.0)
+                    en[b + 2] = en[b + 2] + int(cos(hd) * 53.0)
+                }
+                if en[b + 6] > 0 { en[b + 6] = en[b + 6] - 1 } else if d < 38.0 && alive && (d <= 14.5 || iabs(df) < 800) {
+                    en[b + 6] = 22
+                    r.ef = o.ef + 1
+                    if hh(tick, i + 31) % 100 < 36 {
+                        if o.ej == 5 && len(tk) >= 12 { tk[8] = tk[8] - 6 } else {
+                            r.ph = r.ph - 6
+                        }
+                    }
+                }
+            }
+        }
+        i = i + 1
+    }
+    // the hover tank settles onto its hover height while nobody drives it
+    if len(tk) >= 12 && tk[10] == 0 {
+        gx := float(tk[0]) / 1000.0
+        gz := float(tk[1]) / 1000.0
+        want := int(tr_ground(gx, gz) * 1000.0) + 1000
+        tk[2] = tk[2] + (want - tk[2]) / 6
+        tk[4] = tk[4] * 9 / 10
+        tk[5] = tk[5] * 9 / 10
+        if tk[11] > 0 { tk[11] = tk[11] - 1 }
+    }
+    r.en = en
+    r.tk = tk
+    if r.ph < o.ph { r.dm = 10 } else if o.dm > 0 { r.dm = o.dm - 1 }
+    if r.ph <= 0 && (o.ej == 3 || o.ej == 5) {
+        r.ej = 4
+        r.ph = 0
+        if len(tk) >= 12 { tk[10] = 0
+            r.tk = tk }
+    }
+    if len(tk) >= 12 && tk[8] <= 0 && o.ej == 5 {
+        // tank destroyed with you inside
+        r.ej = 4
+        tk[10] = 0
+        r.tk = tk
+    }
+}
+
+// ray against plates and enemies and the terrain: [distance, kind (0 terrain/none, 1 plate, 2 enemy body, 3 enemy head), index]
+func fps_ray(ex, ey, ez, dx, dy, dz, thit, en) (res) {
+    best := 400.0
+    kind := 0
+    idx := 0
+    k := 0
+    while k < 6 {
+        if (thit / (1 << k)) % 2 == 0 {
+            pp := fps_plate(k)
+            gy := tr_ground(pp[0], pp[1])
+            t := ray_box(ex, ey, ez, dx, dy, dz, pp[0], gy + 1.1, pp[1], 0.45, 0.7, 0.1)
+            if t > 0.0 && t < best {
+                best = t
+                kind = 1
+                idx = k
+            }
+        }
+        k = k + 1
+    }
+    k = 0
+    while k < len(en) / 10 {
+        if en[k * 10] > 0 {
+            x := float(en[k * 10 + 1]) / 1000.0
+            z := float(en[k * 10 + 2]) / 1000.0
+            gy := tr_ground(x, z)
+            t := ray_box(ex, ey, ez, dx, dy, dz, x, gy + 0.9, z, 0.32, 0.92, 0.32)
+            if t > 0.0 && t < best {
+                best = t
+                kind = 2
+                idx = k
+                if ey + dy * t > gy + 1.5 { kind = 3 }
+            }
+        }
+        k = k + 1
+    }
+    tt := 1.0
+    pv := 0.0
+    found := false
+    while tt < best && !found {
+        if ey + dy * tt < tr_ground(ex + dx * tt, ez + dz * tt) {
+            lo := pv
+            hi := tt
+            q := 0
+            while q < 6 {
+                mid := (lo + hi) / 2.0
+                if ey + dy * mid < tr_ground(ex + dx * mid, ez + dz * mid) { hi = mid } else { lo = mid }
+                q = q + 1
+            }
+            best = hi
+            kind = 0
+            found = true
+        }
+        pv = tt
+        tt = tt + 0.4 + tt * 0.03
+    }
+    if best > 399.0 { best = 300.0 }
+    res = []float{best, float(kind), float(idx)}
+}
+
+// driving the hover tank (ej == 5): W/S thrust, A/D turn the hull, mouse aims the turret, F boosts, click fires the cannon, U gets out
+func tank_step(o, s, bin, tick, dyw, dpt) (r) {
+    r = o
+    tk := ints_copy(s.tk)
+    dt := 1.0 / 60.0
+    x := float(tk[0]) / 1000.0
+    z := float(tk[1]) / 1000.0
+    yaw := tk[3]
+    if (bin & 4) != 0 { yaw = yaw - 70 }
+    if (bin & 8) != 0 { yaw = yaw + 70 }
+    hd := float(yaw) * 0.01 * 0.0174533
+    vx := float(tk[4]) / 1000.0
+    vz := float(tk[5]) / 1000.0
+    fx := sin(hd)
+    fz := cos(hd)
+    vf := vx * fx + vz * fz
+    vl := vx * fz - vz * fx
+    acc := 0.0
+    if (bin & 1) != 0 { acc = 11.0 }
+    if (bin & 2) != 0 { acc = 0.0 - 7.0 }
+    top := 16.0
+    if (bin & 256) != 0 {
+        acc = acc * 1.7
+        top = 26.0
+    }
+    vf = clampf((vf + acc * dt) * 0.993, 0.0 - 8.0, top)
+    vl = vl * 0.9
+    nvx := fx * vf + fz * vl
+    nvz := fz * vf - fx * vl
+    nx := x + nvx * dt
+    nz := z + nvz * dt
+    g0 := tr_ground(x, z)
+    g1 := tr_ground(nx, nz)
+    if g1 < WATER_LEVEL() + 0.2 || g1 - g0 > 0.55 * sqrt(nvx * nvx + nvz * nvz) * dt + 0.02 {
+        nvx = 0.0
+        nvz = 0.0
+        nx = x
+        nz = z
+        vf = 0.0
+    }
+    tk[0] = int(nx * 1000.0)
+    tk[1] = int(nz * 1000.0)
+    tk[3] = yaw
+    tk[4] = int(nvx * 1000.0)
+    tk[5] = int(nvz * 1000.0)
+    want := int(tr_ground(nx, nz) * 1000.0) + 1000
+    tk[2] = tk[2] + (want - tk[2]) / 5
+    tk[6] = tk[6] + dyw * 5
+    tk[7] = clampi(tk[7] + dpt * 5, 0 - 1000, 2500)
+    if tk[9] > 0 { tk[9] = tk[9] - 1 }
+    if tk[11] > 0 { tk[11] = tk[11] - 1 }
+    r.rc = s.rc - s.rc / 6
+    if s.ti > 0 { r.ti = s.ti - 1 }
+    if s.mf > 0 { r.mf = s.mf - 1 }
+    if s.hm > 0 { r.hm = s.hm - 1 }
+    r.nz = 18000 + int(iabs(int(vf * 1000.0)) / 3)
+    if s.thit == 63 {
+        if s.rst == 0 { r.rst = 150 } else {
+            r.rst = s.rst - 1
+            if r.rst == 0 { r.thit = 0 }
+        }
+    }
+    r.ey = tk[2]
+    r.ex = tk[0]
+    r.ez = tk[1]
+    // cannon
+    if (bin / FPS_FIRE()) % 2 == 1 && tk[9] == 0 {
+        thd := float(tk[6]) * 0.01 * 0.0174533
+        tpt := float(tk[7]) * 0.01 * 0.0174533
+        dx := sin(thd) * cos(tpt)
+        dy := sin(tpt)
+        dz := cos(thd) * cos(tpt)
+        ox := nx + dx * 2.5
+        oy := float(tk[2]) / 1000.0 + 1.6 + dy * 2.5
+        oz := nz + dz * 2.5
+        res := fps_ray(ox, oy, oz, dx, dy, dz, s.thit, s.en)
+        t := res[0]
+        ix := ox + dx * t
+        iy := oy + dy * t
+        iz := oz + dz * t
+        tk[9] = 80
+        tk[11] = 10
+        r.shots = s.shots + 1
+        r.ti = 12
+        r.ix = int(ix * 1000.0)
+        r.iy = int(iy * 1000.0)
+        r.iz = int(iz * 1000.0)
+        r.nz = 60000
+        r.rc = r.rc + 70
+        en := ints_copy(s.en)
+        k := 0
+        while k < len(en) / 10 {
+            if en[k * 10] > 0 {
+                ex := float(en[k * 10 + 1]) / 1000.0 - ix
+                ez := float(en[k * 10 + 2]) / 1000.0 - iz
+                if ex * ex + ez * ez < 20.0 {
+                    en[k * 10 + 4] = 0
+                    en[k * 10] = 0
+                    en[k * 10 + 7] = 0
+                    r.hm = 14
+                }
+            }
+            k = k + 1
+        }
+        r.en = en
+        if int(res[1]) == 1 {
+            r.thit = s.thit | (1 << int(res[2]))
+            r.hm = 14
+        }
+    }
+    r.tk = tk
+    // get out on the right side
+    if (bin / 4398046511104) % 2 == 1 && s.et > 40 {
+        ox := nx + cos(hd) * 4.5
+        oz := nz - sin(hd) * 4.5
+        r.ej = 3
+        r.et = 0
+        r.ex = int(ox * 1000.0)
+        r.ez = int(oz * 1000.0)
+        r.ey = int(tr_ground(ox, oz) * 1000.0)
+        r.evy = 0
+        r.eyw = tk[6]
+        r.hy = 0
+        r.hp = 0
+        tk[10] = 0
+        r.tk = tk
+    }
+}
+
+// ---------------------------------------------------------------- drawing
+func pm_alloc(n) (p) {
+    p = PilotModel{mesh_new(), []int{}}
+    i := 0
+    while i < n * 9 {
+        p.m.v = append(p.m.v, 0.0)
+        i = i + 1
+    }
+    i = 0
+    while i < n {
+        p.m.col = append(p.m.col, 0)
+        p.m.kind = append(p.m.kind, 0)
+        p.m.em = append(p.m.em, 0)
+        p.m.tex = append(p.m.tex, 0 - 1)
+        p.sh = append(p.sh, 0)
+        p.sh = append(p.sh, 0)
+        p.sh = append(p.sh, 0)
+        i = i + 1
+    }
+}
+
+func enemies_draw(f, p, s, cam, tick, mir) {
+    n := len(s.en) / 10
+    if n == 0 { return }
+    sd := sun_dir()
+    k := []float{0.0, 0.0, 0.0, 1.0, 0.0, sd[0], sd[1], sd[2], 0.0, 0.0}
+    i := 0
+    while i < n && i < 4 {
+        b := i * 10
+        x := float(s.en[b + 1]) / 1000.0
+        z := float(s.en[b + 2]) / 1000.0
+        gy := tr_ground(x, z)
+        hd := float(s.en[b + 3]) * 0.01 * 0.0174533
+        k[0] = x
+        k[1] = gy
+        k[2] = z
+        k[3] = cos(hd)
+        k[4] = sin(hd)
+        t := i * 60
+        uni := rgb(128, 150, 104)
+        if s.en[b] == 2 { uni = rgb(176, 120, 88) }
+        if s.en[b] > 0 {
+            pm_box(p, t, k, 0.0 - 0.12, 0.42, 0.0, 0.09, 0.42, 0.1, rgb(84, 92, 70))
+            pm_box(p, t + 12, k, 0.12, 0.42, 0.0, 0.09, 0.42, 0.1, rgb(52, 58, 46))
+            pm_box(p, t + 24, k, 0.0, 1.15, 0.0, 0.22, 0.32, 0.13, uni)
+            pm_box(p, t + 36, k, 0.0, 1.66, 0.0, 0.11, 0.12, 0.11, rgb(206, 170, 140))
+            pm_box(p, t + 48, k, 0.26, 1.12, 0.3, 0.04, 0.05, 0.36, rgb(30, 32, 36))
+        } else {
+            a := float(clampi(s.en[b + 7], 0, 20)) / 20.0
+            pm_box(p, t, k, 0.0 - 0.12, 0.1, 0.0 - 0.7, 0.09, 0.09, 0.42, rgb(52, 58, 46))
+            pm_box(p, t + 12, k, 0.12, 0.1, 0.0 - 0.7, 0.09, 0.09, 0.42, rgb(52, 58, 46))
+            pm_box(p, t + 24, k, 0.0, 0.14, 0.0, 0.22, 0.13, 0.32, rgb(72, 88, 62))
+            pm_box(p, t + 36, k, 0.0, 0.12, 0.5, 0.11, 0.11, 0.11, rgb(206, 170, 140))
+            pm_box(p, t + 48, k, 0.3, 0.06, 0.2, 0.04, 0.04, 0.36, rgb(30, 32, 36))
+            if a < 1.0 { k[1] = gy }
+        }
+        i = i + 1
+    }
+    draw_mesh(f, cam, p.m, p.sh, 0, mir, tick, 240)
+}
+
+func tank_draw(f, p, s, cam, tick, mir) {
+    if len(s.tk) < 12 { return }
+    sd := sun_dir()
+    x := float(s.tk[0]) / 1000.0
+    z := float(s.tk[1]) / 1000.0
+    y := float(s.tk[2]) / 1000.0
+    hd := float(s.tk[3]) * 0.01 * 0.0174533
+    td := float(s.tk[6]) * 0.01 * 0.0174533
+    tp := float(s.tk[7]) * 0.01 * 0.0174533
+    kh := []float{x, y, z, cos(hd), sin(hd), sd[0], sd[1], sd[2], 0.0, 0.0}
+    kt := []float{x, y, z, cos(td), sin(td), sd[0], sd[1], sd[2], 0.0, 0.0}
+    hull := rgb(132, 148, 118)
+    dark := rgb(78, 86, 78)
+    if s.tk[8] <= 0 {
+        hull = rgb(40, 40, 42)
+        dark = rgb(28, 28, 30)
+    }
+    pm_box(p, 0, kh, 0.0, 0.5, 0.0, 1.5, 0.4, 2.7, hull)
+    pm_box(p, 12, kh, 0.0 - 1.75, 0.15, 0.0, 0.3, 0.14, 2.5, dark)
+    pm_box(p, 24, kh, 1.75, 0.15, 0.0, 0.3, 0.14, 2.5, dark)
+    pm_box(p, 36, kh, 0.0, 0.95, 2.2, 1.1, 0.12, 0.7, rgb(150, 164, 130))
+    rec := float(s.tk[11]) * 0.05
+    pm_box(p, 48, kt, 0.0, 1.2, 0.0 - 0.1, 1.0, 0.35, 1.2, rgb(146, 160, 126))
+    pm_box(p, 60, kt, 0.0, 1.3 + sin(tp) * 1.9, 2.1 - rec, 0.1, 0.1, 1.5, rgb(40, 44, 44))
+    pm_box(p, 72, kt, 0.0 - 0.5, 1.65, 0.0 - 0.3, 0.25, 0.08, 0.25, dark)
+    if s.tk[8] > 0 {
+        // hover glow under the skirts
+        pm_box(p, 84, kh, 0.0, 0.08, 0.0, 1.3, 0.03, 2.3, rgb(120, 220, 255))
+    } else { pm_box(p, 84, kh, 0.0, 0.08, 0.0, 0.01, 0.01, 0.01, dark) }
+    draw_mesh(f, cam, p.m, p.sh, 0, mir, tick, 96)
+}

@@ -59,6 +59,10 @@ func pilot_step(s, bin, tick) (o) {
         o.hp = o.hp - o.hp / 7
     }
     o.et = s.et + 1
+    if s.ej == 5 {
+        o = tank_step(o, s, bin, tick, dyw, dpt)
+        return
+    }
     if s.ej == 3 {
         // on foot: mouse/arrows turn and look, WASD walk (F runs), Space jumps; steep slopes, water and the ship hull block
         if !head {
@@ -114,9 +118,30 @@ func pilot_step(s, bin, tick) (o) {
                 o.steps = s.steps + 1
             }
         }
+        o.nz = 0
+        if moved > 0.0 { o.nz = 5000 }
+        if moved > 0.06 { o.nz = 10000 }
         o = fps_weapon(o, s, bin, tick)
+        o.dm = s.dm
+        bu := (bin / 4398046511104) % 2 == 1 && s.et > 60
+        // U next to the hover tank: climb in
+        if bu && len(s.tk) >= 12 && s.tk[8] > 0 {
+            tdx := x - float(s.tk[0]) / 1000.0
+            tdz := z - float(s.tk[1]) / 1000.0
+            if tdx * tdx + tdz * tdz < 81.0 {
+                o.ej = 5
+                o.et = 0
+                o.hy = 0
+                o.hp = 0
+                tk2 := ints_copy(s.tk)
+                tk2[10] = 1
+                tk2[6] = o.eyw
+                o.tk = tk2
+                return
+            }
+        }
         // U again, close to the ship: climb back in
-        if (bin / 4398046511104) % 2 == 1 && s.et > 60 && d0 < 169.0 {
+        if bu && d0 < 169.0 {
             o.ej = 0
             o.et = 0
             o.hy = 0

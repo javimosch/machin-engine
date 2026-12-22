@@ -81,6 +81,12 @@ type Ship struct {
     iz int
     ti int
     rst int
+    ph int
+    nz int
+    dm int
+    ef int
+    en []int
+    tk []int
 }
 
 func SH_MASS() (m) { m = 18000.0 }
@@ -199,7 +205,7 @@ func ship_start() (s) {
     fl_tile(2000, 0 - 1000)
     f := qrot(q[0], q[1], q[2], q[3], 0.0, 0.0, 1.0)
     jx_ship_create(SH_HX(), SH_HY(), SH_HZ(), SH_MASS(), hx, h + 380.0, hz, q[0], q[1], q[2], q[3], f[0] * 160.0, f[1] * 160.0, f[2] * 160.0)
-    s = Ship{0, 0, 0, 0, 0, 0, 0, 0, 0, 650, 0, 380000, 0, 0, 0, 1000000, 0, 0, 0, 0, 100, 2000, 0 - 1000, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 30, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}
+    s = Ship{0, 0, 0, 0, 0, 0, 0, 0, 0, 650, 0, 380000, 0, 0, 0, 1000000, 0, 0, 0, 0, 100, 2000, 0 - 1000, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 30, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 100, 0, 0, 0, []int{}, []int{}}
     s = ship_read(s, 0)
 }
 
@@ -456,6 +462,7 @@ func ship_step(s, bits0, tick) (o) {
     } else if s.ej > 0 {
         o = pilot_step(o, bin, tick)
     }
+    o = world_step(o, tick)
 }
 
 func ship_hash(s) (h) {
@@ -464,6 +471,25 @@ func ship_hash(s) (h) {
 }
 
 func fl_cam_of(s, tick) (c) {
+    if s.ej == 5 && len(s.tk) >= 12 {
+        // hover tank: gunner view from the turret, or a chase camera behind it (P)
+        td := float(s.tk[6]) * 0.01 * 0.0174533
+        tp := float(s.tk[7]) * 0.01 * 0.0174533 + float(s.rc) * 0.01 * 0.0174533
+        tx := float(s.tk[0]) / 1000.0
+        ty := float(s.tk[2]) / 1000.0
+        tz := float(s.tk[1]) / 1000.0
+        cx := tx + sin(td) * 0.6
+        cy := ty + 2.35
+        cz := tz + cos(td) * 0.6
+        if s.view == 1 {
+            cx = tx - sin(td) * 12.0
+            cz = tz - cos(td) * 12.0
+            cy = ty + 5.0
+            tp = atan2(ty + 1.0 - cy, 12.0) + float(s.tk[7]) * 0.0001745
+        }
+        c = Cam{cx, cy, cz, td, tp, 352.0 / 2.0 / tan(32.0 * 0.0174533), 352, 192, cos(td), sin(td), cos(tp), sin(tp), 1.0, 0.0, 100000000.0}
+        return
+    }
     if s.ej > 0 {
         // pilot camera: under the canopy looking along the heading (head look allowed); seat and the third-person key chase from behind
         hd := (float(s.eyw) + float(s.hy)) * 0.01 * 0.0174533

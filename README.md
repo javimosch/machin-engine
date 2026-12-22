@@ -29,5 +29,14 @@ Benchmark: bench/RESULTS.md. Architecture: ENGINE.md.
 
 Flight: `eng-read fly-shot --tick N -o f.png`, `fly-trace --bot follow|land|stall`, `fly-record/fly-verify/fly-golden`, `fly-serve` (live, parallel renderers). Needs Jolt (ENGINE.md).
 
+## Setup (fresh machine)
+1. machin >= 0.153 on PATH, a C/C++ compiler, cmake, git.
+2. Clone next to other repos, e.g. `~/ai/machin-engine`.
+3. Physics (needed by the flight/FPS game, not by the alley reader): `sh jolt/build-jolt.sh` once. It clones JoltPhysics v5.2.0 into `../jolt-src` and builds `../jolt-build/libJolt.a` (cross-platform deterministic). Override with `JOLT_SRC` / `JOLT_BUILD` if you already have them.
+4. `./build.sh` -> `./eng-read` (the C shim `jolt/libjxshim.a` is built on first use).
+5. Data (not committed): `./data` must hold `world/` (terroir world), `fx/smoke_a.png`(+json) and `glb/{ped_coat,shop_a,shop_b}.glb`. Only the alley tests need it; link or copy it in (`ln -s /path/to/data data`).
+6. `tests/run.sh ./eng-read` -> all checks pass (alley checks need `./data`; the flight/FPS ones do not).
+7. Live viewer: `./eng-read fly-serve x y --port 8821` then open http://127.0.0.1:8821/ (Esc = menu: Start -> Land spike / Air spike).
+
 ## Licence and third-party
 Code: MIT (see LICENSE). `assets/skin/humanoid.skin`: from machin-carto-bauges (MIT). `assets/fx/*` are flipbooks baked with etincelle (PolyForm Noncommercial; sources in `assets/fx/land.fx`). Physics: JoltPhysics v5.2.0 (MIT), fetched by `jolt/build-jolt.sh`, not vendored. The two sample scenarios under `scenarios/` are demos of the `.dec` scenario format (decor).

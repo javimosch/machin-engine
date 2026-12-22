@@ -7,6 +7,7 @@ type FlRig struct {
     mir FB
     trees TreeSys
     ck CockpitRig
+    ship ShipModel
 }
 
 func flrig_new() (r) {
@@ -16,7 +17,7 @@ func flrig_new() (r) {
         tsh = append(tsh, 0)
         i = i + 1
     }
-    r = FlRig{fb_new(352, 192), cm_alloc(70000), tsh, cmc_new(), fb_new(1, 1), trees_new(), cockpit_new()}
+    r = FlRig{fb_new(352, 192), cm_alloc(70000), tsh, cmc_new(), fb_new(1, 1), trees_new(), cockpit_new(), ship_model_new()}
 }
 
 func line_px(f, x0, y0, x1, y1, col, a) {
@@ -113,6 +114,7 @@ func render_fly(rig, s, tick) {
     draw_mesh(f, cam, rig.tm, rig.tsh, 0, rig.mir, tick, ntri)
     ntr := trees_emit(rig.trees, cam, rig.cache)
     draw_mesh(f, cam, rig.trees.tm, rig.trees.tsh, 0, rig.mir, tick, ntr)
+    if s.view == 1 { ship_draw(f, rig.ship, s, cam, tick, rig.mir) }
     water_pass(f, v, cam, tick)
     haze_pass(f, v, cam.focal, cam.zs)
     fl_particles(f, cam, s, tick)
@@ -120,7 +122,7 @@ func render_fly(rig, s, tick) {
     grade_pass(f, tick)
     fl_rain_fx(f, s, tick)
     fl_glass(f, tick)
-    cockpit_draw(f, rig.ck, s, tick)
+    if s.view == 0 { cockpit_draw(f, rig.ck, s, tick) }
     fl_hud(f, cam, s, tick)
 }
 

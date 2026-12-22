@@ -56,6 +56,7 @@ func fly_shot_cmd(a) {
         s = ship_step(s, bot_pick(a, s, t), t)
         t = t + 1
     }
+    if opt(a, "--view", "") == "third" { s.view = 1 }
     hdp := opt(a, "--head", "")
     if len(hdp) > 0 {
         hp2 := split(hdp, ",")

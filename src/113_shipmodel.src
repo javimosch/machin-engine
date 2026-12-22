@@ -1,0 +1,205 @@
+// the ship: a delta-wing fighter (about 20 m long, 16 m span), built procedurally as flat-lit triangles in the ship frame
+// (x right, y up, z nose). Drawn each frame rotated and lit by the real sun; engine glow follows the throttle.
+type ShipModel struct {
+    v []float
+    c []int
+    em []int
+    n []float
+    sm Mesh
+    sh []int
+}
+
+func sm_add(sm, ax, ay, az, bx, by, bz, cx, cy, cz, col, em, hx, hy, hz) (r) {
+    r = sm
+    ux := bx - ax
+    uy := by - ay
+    uz := bz - az
+    vx := cx - ax
+    vy := cy - ay
+    vz := cz - az
+    nx := uy * vz - uz * vy
+    ny := uz * vx - ux * vz
+    nz := ux * vy - uy * vx
+    if nx * hx + ny * hy + nz * hz < 0.0 {
+        // flip to face the hint direction
+        r.v = append(r.v, ax)
+        r.v = append(r.v, ay)
+        r.v = append(r.v, az)
+        r.v = append(r.v, cx)
+        r.v = append(r.v, cy)
+        r.v = append(r.v, cz)
+        r.v = append(r.v, bx)
+        r.v = append(r.v, by)
+        r.v = append(r.v, bz)
+        nx = 0.0 - nx
+        ny = 0.0 - ny
+        nz = 0.0 - nz
+    } else {
+        r.v = append(r.v, ax)
+        r.v = append(r.v, ay)
+        r.v = append(r.v, az)
+        r.v = append(r.v, bx)
+        r.v = append(r.v, by)
+        r.v = append(r.v, bz)
+        r.v = append(r.v, cx)
+        r.v = append(r.v, cy)
+        r.v = append(r.v, cz)
+    }
+    l := sqrt(nx * nx + ny * ny + nz * nz) + 0.000001
+    r.n = append(r.n, nx / l)
+    r.n = append(r.n, ny / l)
+    r.n = append(r.n, nz / l)
+    r.c = append(r.c, col)
+    r.em = append(r.em, em)
+}
+
+func sm_quad(sm, ax, ay, az, bx, by, bz, cx, cy, cz, dx, dy, dz, col, em, hx, hy, hz) (r) {
+    r = sm_add(sm, ax, ay, az, bx, by, bz, cx, cy, cz, col, em, hx, hy, hz)
+    r = sm_add(r, ax, ay, az, cx, cy, cz, dx, dy, dz, col, em, hx, hy, hz)
+}
+
+func ship_model_new() (m) {
+    m = ShipModel{[]float{}, []int{}, []int{}, []float{}, mesh_new(), []int{}}
+    hull := rgb(158, 164, 176)
+    hull2 := rgb(132, 138, 152)
+    dark := rgb(54, 60, 74)
+    glass := rgb(26, 50, 70)
+    // fuselage rings (z, half width, half height)
+    rz := []float{6.8, 3.0, 0.0 - 2.0, 0.0 - 7.2}
+    rw := []float{0.55, 1.25, 1.6, 1.3}
+    rh := []float{0.45, 0.95, 1.05, 0.9}
+    k := 0
+    while k < 6 {
+        a0 := float(k) * 1.0472
+        a1 := float(k + 1) * 1.0472
+        am := (a0 + a1) / 2.0
+        hx := cos(am)
+        hy := sin(am)
+        // nose cone
+        m = sm_add(m, 0.0, 0.0, 10.2, cos(a0) * rw[0], sin(a0) * rh[0], rz[0], cos(a1) * rw[0], sin(a1) * rh[0], rz[0], hull, 0, hx, hy, 0.3)
+        r := 0
+        while r < 3 {
+            col := hull
+            if k == 3 || k == 4 { col = hull2 }
+            m = sm_quad(m, cos(a0) * rw[r], sin(a0) * rh[r], rz[r], cos(a1) * rw[r], sin(a1) * rh[r], rz[r], cos(a1) * rw[r + 1], sin(a1) * rh[r + 1], rz[r + 1], cos(a0) * rw[r + 1], sin(a0) * rh[r + 1], rz[r + 1], col, 0, hx, hy, 0.0)
+            r = r + 1
+        }
+        // rear face
+        m = sm_add(m, 0.0, 0.0, rz[3], cos(a0) * rw[3], sin(a0) * rh[3], rz[3], cos(a1) * rw[3], sin(a1) * rh[3], rz[3], dark, 0, 0.0, 0.0, 0.0 - 1.0)
+        k = k + 1
+    }
+    // canopy dome
+    seg := 8
+    q := 0
+    while q < seg {
+        a0 := float(q) * 3.14159 / float(seg)
+        a1 := float(q + 1) * 3.14159 / float(seg)
+        i := 0
+        while i < 3 {
+            b0 := float(i) * 1.5708 / 3.0
+            b1 := float(i + 1) * 1.5708 / 3.0
+            x00 := cos(a0) * cos(b0) * 0.78
+            y00 := 0.78 + sin(b0) * 0.5
+            z00 := 3.9 + sin(a0) * cos(b0) * 2.3
+            x10 := cos(a1) * cos(b0) * 0.78
+            z10 := 3.9 + sin(a1) * cos(b0) * 2.3
+            x01 := cos(a0) * cos(b1) * 0.78
+            y01 := 0.78 + sin(b1) * 0.5
+            z01 := 3.9 + sin(a0) * cos(b1) * 2.3
+            x11 := cos(a1) * cos(b1) * 0.78
+            z11 := 3.9 + sin(a1) * cos(b1) * 2.3
+            m = sm_quad(m, x00, y00, z00, x10, y00, z10, x11, y01, z11, x01, y01, z01, glass, 0, (x00 + x11) / 2.0, 1.0, (z00 + z11) / 2.0 - 3.9)
+            i = i + 1
+        }
+        q = q + 1
+    }
+    // wings, both sides
+    s := 0 - 1.0
+    while s < 2.0 {
+        ax := s * 1.3
+        bx := s * 1.5
+        cx := s * 8.2
+        m = sm_add(m, ax, 0.15, 3.2, bx, 0.15, 0.0 - 7.0, cx, 0.0 - 0.15, 0.0 - 6.6, hull2, 0, 0.0, 1.0, 0.0)
+        m = sm_add(m, ax, 0.0 - 0.07, 3.2, bx, 0.0 - 0.07, 0.0 - 7.0, cx, 0.0 - 0.37, 0.0 - 6.6, hull2, 0, 0.0, 0.0 - 1.0, 0.0)
+        m = sm_quad(m, ax, 0.15, 3.2, cx, 0.0 - 0.15, 0.0 - 6.6, cx, 0.0 - 0.37, 0.0 - 6.6, ax, 0.0 - 0.07, 3.2, hull, 0, s, 0.0, 1.0)
+        m = sm_quad(m, bx, 0.15, 0.0 - 7.0, cx, 0.0 - 0.15, 0.0 - 6.6, cx, 0.0 - 0.37, 0.0 - 6.6, bx, 0.0 - 0.07, 0.0 - 7.0, dark, 0, 0.0, 0.0, 0.0 - 1.0)
+        // dark panel stripe on the upper wing
+        m = sm_add(m, s * 2.4, 0.16, 0.5, s * 2.6, 0.16, 0.0 - 6.0, s * 5.2, 0.0 - 0.02, 0.0 - 5.6, dark, 0, 0.0, 1.0, 0.0)
+        // tail fin
+        fx := s * 1.4
+        m = sm_quad(m, fx, 0.8, 0.0 - 4.0, fx, 0.8, 0.0 - 7.8, fx, 3.3, 0.0 - 8.0, fx, 3.0, 0.0 - 6.4, hull, 0, s, 0.0, 0.0)
+        m = sm_quad(m, fx + s * 0.1, 0.8, 0.0 - 4.0, fx + s * 0.1, 0.8, 0.0 - 7.8, fx + s * 0.1, 3.3, 0.0 - 8.0, fx + s * 0.1, 3.0, 0.0 - 6.4, hull2, 0, 0.0 - s, 0.0, 0.0)
+        // engine nozzle: 8-gon prism, glow disc at the back (em 2)
+        ex := s * 0.9
+        g := 0
+        while g < 8 {
+            a0 := float(g) * 0.7854
+            a1 := float(g + 1) * 0.7854
+            hxn := cos((a0 + a1) / 2.0)
+            hyn := sin((a0 + a1) / 2.0)
+            m = sm_quad(m, ex + cos(a0) * 0.62, 0.0 - 0.1 + sin(a0) * 0.62, 0.0 - 7.2, ex + cos(a1) * 0.62, 0.0 - 0.1 + sin(a1) * 0.62, 0.0 - 7.2, ex + cos(a1) * 0.56, 0.0 - 0.1 + sin(a1) * 0.56, 0.0 - 8.7, ex + cos(a0) * 0.56, 0.0 - 0.1 + sin(a0) * 0.56, 0.0 - 8.7, dark, 0, hxn, hyn, 0.0)
+            m = sm_add(m, ex, 0.0 - 0.1, 0.0 - 8.65, ex + cos(a0) * 0.5, 0.0 - 0.1 + sin(a0) * 0.5, 0.0 - 8.65, ex + cos(a1) * 0.5, 0.0 - 0.1 + sin(a1) * 0.5, 0.0 - 8.65, rgb(255, 150, 60), 2, 0.0, 0.0, 0.0 - 1.0)
+            g = g + 1
+        }
+        s = s + 2.0
+    }
+    nt := len(m.c)
+    m.sm = mesh_new()
+    i := 0
+    while i < nt * 9 {
+        m.sm.v = append(m.sm.v, 0.0)
+        i = i + 1
+    }
+    i = 0
+    while i < nt {
+        m.sm.col = append(m.sm.col, 0)
+        m.sm.kind = append(m.sm.kind, 0)
+        m.sm.em = append(m.sm.em, 0)
+        m.sm.tex = append(m.sm.tex, 0 - 1)
+        m.sh = append(m.sh, 0)
+        m.sh = append(m.sh, 0)
+        m.sh = append(m.sh, 0)
+        i = i + 1
+    }
+}
+
+// transform + light the model for this frame and draw it
+func ship_draw(f, m, s, cam, tick, mir) {
+    qx := float(s.qx) / 1000000.0
+    qy := float(s.qy) / 1000000.0
+    qz := float(s.qz) / 1000000.0
+    qw := float(s.qw) / 1000000.0
+    px := float(s.x) / 1000.0
+    py := float(s.y) / 1000.0
+    pz := float(s.z) / 1000.0
+    sd := sun_dir()
+    nt := len(m.c)
+    thr := float(s.thr) / 1000.0
+    if thr < 0.0 { thr = 0.0 }
+    t := 0
+    while t < nt {
+        q := 0
+        while q < 3 {
+            w := qrot(qx, qy, qz, qw, m.v[t * 9 + q * 3], m.v[t * 9 + q * 3 + 1], m.v[t * 9 + q * 3 + 2])
+            m.sm.v[t * 9 + q * 3] = px + w[0]
+            m.sm.v[t * 9 + q * 3 + 1] = py + w[1]
+            m.sm.v[t * 9 + q * 3 + 2] = pz + w[2]
+            q = q + 1
+        }
+        nw := qrot(qx, qy, qz, qw, m.n[t * 3], m.n[t * 3 + 1], m.n[t * 3 + 2])
+        c := m.c[t]
+        lc := c
+        if m.em[t] == 2 {
+            lc = rgb(int(60.0 + 195.0 * thr), int(70.0 + 140.0 * thr), int(110.0 + 120.0 * thr * thr))
+            m.sm.em[t] = 1
+        } else {
+            lc = tr_light(c, 0, nw[0], nw[1], nw[2], sd[0], sd[1], sd[2])
+            m.sm.em[t] = 0
+        }
+        m.sh[t * 3] = lc
+        m.sh[t * 3 + 1] = lc
+        m.sh[t * 3 + 2] = lc
+        t = t + 1
+    }
+    draw_mesh(f, cam, m.sm, m.sh, 0, mir, tick, nt)
+}

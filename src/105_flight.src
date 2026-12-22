@@ -2,7 +2,7 @@
 // an aerodynamic + thruster model written in MFL. Ship state seen by the rest of the engine is integers (mm, mm/s, ...).
 // Inputs (bits): 1 throttle up, 2 throttle down/reverse, 4 strafe left, 8 strafe right, 16 roll left, 32 roll right,
 //   64 vertical thrusters up, 128 vertical thrusters down, 256 afterburner, 512 VTOL hover assist, 1024 terrain assist,
-//   2048 force rain, 4096 head look (ALT): the analog fields then turn the pilot's head instead of commanding the ship;
+//   2048 force rain, 8192 third-person camera, 4096 head look (ALT): the analog fields then turn the pilot's head instead of commanding the ship;
 //   bits 16.. (value / 65536): analog yaw rate command, bits 28..: analog pitch rate command, in 0.05 degree units per tick.
 extern "jx" {
     link "jxshim"
@@ -51,6 +51,7 @@ type Ship struct {
     rain int
     hy int
     hp int
+    view int
 }
 
 func SH_MASS() (m) { m = 18000.0 }
@@ -155,7 +156,7 @@ func ship_start() (s) {
     fl_tile(2000, 0 - 1000)
     f := qrot(q[0], q[1], q[2], q[3], 0.0, 0.0, 1.0)
     jx_ship_create(SH_HX(), SH_HY(), SH_HZ(), SH_MASS(), hx, h + 380.0, hz, q[0], q[1], q[2], q[3], f[0] * 160.0, f[1] * 160.0, f[2] * 160.0)
-    s = Ship{0, 0, 0, 0, 0, 0, 0, 0, 0, 650, 0, 380000, 0, 0, 0, 1000000, 0, 0, 0, 0, 100, 2000, 0 - 1000, 0, 0, 0, 0}
+    s = Ship{0, 0, 0, 0, 0, 0, 0, 0, 0, 650, 0, 380000, 0, 0, 0, 1000000, 0, 0, 0, 0, 100, 2000, 0 - 1000, 0, 0, 0, 0, 0}
     s = ship_read(s, 0)
 }
 
@@ -295,14 +296,16 @@ func ship_step(s, bits, tick) (o) {
     if dyw >= 2048 { dyw = dyw - 4096 }
     dpt := (bits / 268435456) % 4096
     if dpt >= 2048 { dpt = dpt - 4096 }
+    o.view = 0
+    if (bits & 8192) != 0 { o.view = 1 }
     head := (bits & 4096) != 0
     cmdyaw := float(dyw) * 0.05 * 60.0 * 0.0174533
     cmdpit := float(dpt) * 0.05 * 60.0 * 0.0174533
     if head {
         cmdyaw = 0.0
         cmdpit = 0.0
-        o.hy = clampi(o.hy + dyw * 5, 0 - 15000, 15000)
-        o.hp = clampi(o.hp + dpt * 5, 0 - 7500, 7500)
+        o.hy = clampi(o.hy + dyw * 5, 0 - 12000, 12000)
+        o.hp = clampi(o.hp + dpt * 5, 0 - 4500, 6000)
     } else {
         o.hy = o.hy - o.hy / 7
         o.hp = o.hp - o.hp / 7
@@ -370,11 +373,18 @@ func fl_cam_of(s, tick) (c) {
     qh := head_quat(s)
     qc := qmul(qs[0], qs[1], qs[2], qs[3], qh[0], qh[1], qh[2], qh[3])
     ec := ship_euler(qc[0], qc[1], qc[2], qc[3])
+    third := s.view == 1
     yw := float(ec[0]) * 0.01 * 0.0174533 + jx * 0.0174533
     pt := float(ec[1]) * 0.01 * 0.0174533 + jy * 0.0174533
     rl := float(ec[2]) * 0.01 * 0.0174533
     // cockpit sits in the nose, a little above the hull centre
     off := qrot(float(s.qx) / 1000000.0, float(s.qy) / 1000000.0, float(s.qz) / 1000000.0, float(s.qw) / 1000000.0, 0.0, 1.0, 6.0)
+    if third {
+        // chase camera: behind and above along the (head-turned) view direction, so head look orbits the ship
+        cf := qrot(qc[0], qc[1], qc[2], qc[3], 0.0, 0.0, 1.0)
+        cu := qrot(qc[0], qc[1], qc[2], qc[3], 0.0, 1.0, 0.0)
+        off = []float{0.0 - cf[0] * 24.0 + cu[0] * 4.5, 0.0 - cf[1] * 24.0 + cu[1] * 4.5, 0.0 - cf[2] * 24.0 + cu[2] * 4.5}
+    }
     c = Cam{float(s.x) / 1000.0 + off[0], float(s.y) / 1000.0 + off[1], float(s.z) / 1000.0 + off[2], yw, pt, 352.0 / 2.0 / tan(32.0 * 0.0174533), 352, 192, cos(yw), sin(yw), cos(pt), sin(pt), cos(rl), sin(rl), 100000000.0}
 }
 

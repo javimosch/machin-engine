@@ -40,4 +40,8 @@ a=$($E swarm-run $DEC $PLAN --from 5 --to 5 --ticks 600); b=$($E swarm-run $DEC 
 [ "$a" = "$b" ] && ok "a seed reproduces exactly" || bad "seed not reproducible"
 echo "$a" | sed 's/.*"cam"/cam/' > $T/seed5.txt; [ -f tests/seed5.txt ] && { cmp -s $T/seed5.txt tests/seed5.txt && ok "seed 5 matches the committed result (cross-machine)" || bad "seed 5 differs from committed"; }
 $E lint $DEC $PLAN | grep -q '"overlap":false' && ok "moving figures never overlap (lint, 120 s)" || bad "figures overlap"
+# flight scene: committed recording verifies, a tampered journal is caught, goldens match
+$E fly-verify tests/fly.rr >/dev/null && ok "flight recording verifies" || bad "flight verify"
+sed 's/^inputs 129:19/inputs 129:18 0:1/' tests/fly.rr > $T/fly-t.rr; $E fly-verify $T/fly-t.rr >/dev/null; [ $? -eq 90 ] && ok "tampered flight journal detected" || bad "flight tamper"
+$E fly-golden check tests/fly-golden >/dev/null && ok "flight golden frames match" || bad "flight golden"
 rm -rf $T; echo "$pass passed, $fail failed"; [ $fail -eq 0 ]

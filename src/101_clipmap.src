@@ -1,0 +1,175 @@
+// clipmap: concentric terrain grids around the ship, cell size doubling per level; triangles are written in place
+// into a preallocated mesh with one lit colour per vertex (Gouraud). Skirts hide the cracks between levels.
+func CM_LEVELS() (n) { n = 7 }
+func CM_N() (n) { n = 40 }
+func CM_S0() (s) { s = 6.0 }
+
+func cm_alloc(maxtris) (m) {
+    m = mesh_new()
+    i := 0
+    while i < maxtris * 9 {
+        m.v = append(m.v, 0.0)
+        i = i + 1
+    }
+    i = 0
+    while i < maxtris {
+        m.col = append(m.col, 0)
+        m.kind = append(m.kind, 0)
+        m.em = append(m.em, 0)
+        m.tex = append(m.tex, 0 - 1)
+        i = i + 1
+    }
+}
+
+func cm_put(m, sh, n, ax, ay, az, bx, by, bz, cx, cy, cz, ca, cb, cc) {
+    m.v[n * 9] = ax
+    m.v[n * 9 + 1] = ay
+    m.v[n * 9 + 2] = az
+    m.v[n * 9 + 3] = bx
+    m.v[n * 9 + 4] = by
+    m.v[n * 9 + 5] = bz
+    m.v[n * 9 + 6] = cx
+    m.v[n * 9 + 7] = cy
+    m.v[n * 9 + 8] = cz
+    sh[n * 3] = ca
+    sh[n * 3 + 1] = cb
+    sh[n * 3 + 2] = cc
+}
+
+type CMCache struct {
+    hts [][]float
+    cols [][]int
+    kx []float
+    kz []float
+}
+func cmc_new() (c) {
+    c = CMCache{[][]float{}, [][]int{}, []float{}, []float{}}
+    lv := 0
+    while lv < CM_LEVELS() {
+        hs := []float{}
+        cs := []int{}
+        i := 0
+        while i < (CM_N() + 1) * (CM_N() + 1) {
+            hs = append(hs, 0.0)
+            cs = append(cs, 0)
+            i = i + 1
+        }
+        c.hts = append(c.hts, hs)
+        c.cols = append(c.cols, cs)
+        c.kx = append(c.kx, 1000000000.0)
+        c.kz = append(c.kz, 1000000000.0)
+        lv = lv + 1
+    }
+}
+
+// build all levels around (cx, cz); returns the triangle count
+func cm_build(m, sh, cx, cz, sx, sy, sz, cache) (n) {
+    n = 0
+    N := CM_N()
+    lv := 0
+    while lv < CM_LEVELS() {
+        s := CM_S0()
+        k := 0
+        while k < lv {
+            s = s * 2.0
+            k = k + 1
+        }
+        ox := floor(cx / s) * s - float(N / 2) * s
+        oz := floor(cz / s) * s - float(N / 2) * s
+        hts := cache.hts[lv]
+        cols := cache.cols[lv]
+        if cache.kx[lv] != ox || cache.kz[lv] != oz {
+            j := 0
+            while j <= N {
+                i := 0
+                while i <= N {
+                    hts[j * (N + 1) + i] = tr_height(ox + float(i) * s, oz + float(j) * s)
+                    i = i + 1
+                }
+                j = j + 1
+            }
+            j = 0
+            while j <= N {
+                i := 0
+                while i <= N {
+                    im := clampi(i - 1, 0, N)
+                    ip := clampi(i + 1, 0, N)
+                    jm := clampi(j - 1, 0, N)
+                    jp := clampi(j + 1, 0, N)
+                    dhx := (hts[j * (N + 1) + ip] - hts[j * (N + 1) + im]) / (float(ip - im) * s)
+                    dhz := (hts[jp * (N + 1) + i] - hts[jm * (N + 1) + i]) / (float(jp - jm) * s)
+                    nl := sqrt(dhx * dhx + 1.0 + dhz * dhz)
+                    cols[j * (N + 1) + i] = tr_albedo(ox + float(i) * s, oz + float(j) * s, hts[j * (N + 1) + i], 1.0 / nl)
+                    i = i + 1
+                }
+                j = j + 1
+            }
+            cache.kx[lv] = ox
+            cache.kz[lv] = oz
+        }
+        h0 := N / 4 + 1
+        h1 := N - N / 4 - 1
+        j := 0
+        while j < N {
+            i := 0
+            while i < N {
+                inhole := lv > 0 && i >= h0 && i < h1 && j >= h0 && j < h1
+                if !inhole {
+                    a := j * (N + 1) + i
+                    b := a + 1
+                    c := a + (N + 1)
+                    d := c + 1
+                    x0 := ox + float(i) * s
+                    x1 := x0 + s
+                    z0 := oz + float(j) * s
+                    z1 := z0 + s
+                    n = cm_lit(m, sh, n, x0, hts[a], z0, x0, hts[c], z1, x1, hts[b], z0, cols[a], cols[c], cols[b], sx, sy, sz)
+                    n = cm_lit(m, sh, n, x1, hts[b], z0, x0, hts[c], z1, x1, hts[d], z1, cols[b], cols[c], cols[d], sx, sy, sz)
+                    // skirts on the hole border (the finer level sits inside) and on the outer edge
+                    edge := 0
+                    if lv > 0 && ((i == h0 && j >= h0 && j < h1) || (i == h1 - 1 && j >= h0 && j < h1) || (j == h0 && i >= h0 && i < h1) || (j == h1 - 1 && i >= h0 && i < h1)) { edge = 1 }
+                    if i == 0 || j == 0 || i == N - 1 || j == N - 1 { edge = 1 }
+                    if edge == 1 {
+                        dep := s * 0.9
+                        n = cm_tri(m, sh, n, x0, hts[a], z0, x0, hts[a] - dep, z0, x1, hts[b], z0, dk(cols[a]), dk(cols[a]), dk(cols[b]))
+                        n = cm_tri(m, sh, n, x1, hts[b], z0, x0, hts[a] - dep, z0, x1, hts[b] - dep, z0, dk(cols[b]), dk(cols[a]), dk(cols[b]))
+                        n = cm_tri(m, sh, n, x0, hts[c], z1, x1, hts[d], z1, x0, hts[c] - dep, z1, dk(cols[c]), dk(cols[d]), dk(cols[c]))
+                        n = cm_tri(m, sh, n, x1, hts[d], z1, x1, hts[d] - dep, z1, x0, hts[c] - dep, z1, dk(cols[d]), dk(cols[d]), dk(cols[c]))
+                        n = cm_tri(m, sh, n, x0, hts[a], z0, x0, hts[c], z1, x0, hts[a] - dep, z0, dk(cols[a]), dk(cols[c]), dk(cols[a]))
+                        n = cm_tri(m, sh, n, x0, hts[c], z1, x0, hts[c] - dep, z1, x0, hts[a] - dep, z0, dk(cols[c]), dk(cols[c]), dk(cols[a]))
+                        n = cm_tri(m, sh, n, x1, hts[b], z0, x1, hts[d], z1, x1, hts[b] - dep, z0, dk(cols[b]), dk(cols[d]), dk(cols[b]))
+                        n = cm_tri(m, sh, n, x1, hts[d], z1, x1, hts[d] - dep, z1, x1, hts[b] - dep, z0, dk(cols[d]), dk(cols[d]), dk(cols[b]))
+                    }
+                }
+                i = i + 1
+            }
+            j = j + 1
+        }
+        lv = lv + 1
+    }
+}
+
+func cm_tri(m, sh, n, ax, ay, az, bx, by, bz, cx, cy, cz, ca, cb, cc) (r) {
+    cm_put(m, sh, n, ax, ay, az, bx, by, bz, cx, cy, cz, ca, cb, cc)
+    r = n + 1
+}
+
+func cm_lit(m, sh, n, ax, ay, az, bx, by, bz, cx, cy, cz, ca, cb, cc, sx, sy, sz) (r) {
+    ux := bx - ax
+    uy := by - ay
+    uz := bz - az
+    vx := cx - ax
+    vy := cy - ay
+    vz := cz - az
+    nx := uy * vz - uz * vy
+    ny := uz * vx - ux * vz
+    nz := ux * vy - uy * vx
+    nl := sqrt(nx * nx + ny * ny + nz * nz) + 0.000001
+    if ny < 0.0 { nl = 0.0 - nl }
+    nx = nx / nl
+    ny = ny / nl
+    nz = nz / nl
+    r = cm_tri(m, sh, n, ax, ay, az, bx, by, bz, cx, cy, cz, tr_light(ca, nx, ny, nz, sx, sy, sz), tr_light(cb, nx, ny, nz, sx, sy, sz), tr_light(cc, nx, ny, nz, sx, sy, sz))
+}
+
+func dk(c) (o) { o = scale3(c, 52) }

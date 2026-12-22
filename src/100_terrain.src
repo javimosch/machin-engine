@@ -1,0 +1,80 @@
+// terrain: procedural snow/mountain planet surface. All functions are pure functions of world position (metres).
+func tr_fbm(x, z, oct) (v) {
+    v = 0.0
+    a := 1.0
+    f := 1.0
+    k := 0
+    while k < oct {
+        v = v + a * noise2(x * f, z * f)
+        a = a * 0.5
+        f = f * 2.03
+        k = k + 1
+    }
+}
+
+func tr_ridge(x, z, oct) (v) {
+    v = 0.0
+    a := 1.0
+    f := 1.0
+    k := 0
+    while k < oct {
+        n := noise2(x * f + 17.3, z * f - 9.1)
+        if n < 0.0 { n = 0.0 - n }
+        n = 1.0 - n
+        v = v + a * n * n
+        a = a * 0.5
+        f = f * 2.1
+        k = k + 1
+    }
+}
+
+// height above the datum in metres: broad massifs, sharp ridges, a little fine detail
+func tr_height(x, z) (h) {
+    big := tr_fbm(x / 9000.0, z / 9000.0, 3) * 0.5 + 0.5
+    if big < 0.0 { big = 0.0 }
+    rid := tr_ridge(x / 3200.0, z / 3200.0, 4) * 0.55
+    det := tr_fbm(x / 420.0, z / 420.0, 3)
+    d2 := tr_fbm(x / 95.0, z / 95.0, 3)
+    rg := tr_ridge(x / 260.0, z / 260.0, 3)
+    d3 := tr_fbm(x / 34.0, z / 34.0, 2)
+    h = 250.0 + 1900.0 * big * big + 2300.0 * rid * big + 70.0 * det + 20.0 * d2 + 36.0 * rg * (0.3 + big) + 5.0 * d3
+}
+
+// vertex colour for a surface point: dark rock, snow by altitude and slope, lit by the low sun and a cold sky
+func tr_albedo(x, z, h, ny) (c) {
+    var1 := tr_fbm(x / 160.0, z / 160.0, 2)
+    strata := tr_fbm(x / 40.0, h / 14.0 + z / 300.0, 2)
+    crag := tr_fbm(x / 19.0, z / 19.0, 2)
+    rr := 58.0 + 20.0 * var1 + 8.0 * strata + 16.0 * crag
+    gg := 47.0 + 15.0 * var1 + 6.0 * strata + 12.0 * crag
+    bb := 42.0 + 12.0 * var1 + 5.0 * strata + 10.0 * crag
+    snowline := 1500.0 + 380.0 * tr_fbm(x / 2600.0, z / 2600.0, 2)
+    s := (h - snowline + 160.0) / 330.0
+    flat := (ny - 0.62) / 0.3
+    if flat < 0.0 { flat = 0.0 }
+    if flat > 1.0 { flat = 1.0 }
+    if s < 0.0 { s = 0.0 }
+    if s > 1.0 { s = 1.0 }
+    patch := tr_fbm(x / 700.0 + 40.0, z / 700.0, 3) * 0.5 + 0.55
+    p2 := (tr_fbm(x / 520.0 + 90.0, z / 520.0 - 30.0, 3) - 0.05) * 3.0
+    if p2 < 0.0 { p2 = 0.0 }
+    if p2 > 1.0 { p2 = 1.0 }
+    snow := s * flat * patch * 1.5 + flat * flat * p2 * 0.7
+    if snow > 1.0 { snow = 1.0 }
+    if snow < 0.0 { snow = 0.0 }
+    rr = rr + (232.0 - rr) * snow
+    gg = gg + (238.0 - gg) * snow
+    bb = bb + (250.0 - bb) * snow
+    c = rgb(int(rr), int(gg), int(bb))
+}
+
+// flat lighting for one facet from its normal: low sun (warm) plus a cold sky term
+func tr_light(c, nx, ny, nz, sx, sy, sz) (o) {
+    lam := nx * sx + ny * sy + nz * sz
+    if lam < 0.0 { lam = 0.0 }
+    amb := 0.45 + 0.55 * ny
+    lr := (62.0 * amb + 255.0 * lam * 1.25) / 255.0
+    lg := (74.0 * amb + 226.0 * lam * 1.25) / 255.0
+    lb := (98.0 * amb + 178.0 * lam * 1.25) / 255.0
+    o = rgb(int(float(cr(c)) * lr), int(float(cg(c)) * lg), int(float(cb(c)) * lb))
+}

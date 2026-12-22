@@ -121,6 +121,8 @@ type Cam struct {
     syw float
     cpt float
     spt float
+    crl float
+    srl float
 }
 
 type Light struct {
@@ -175,7 +177,8 @@ func to_cam(cam, x, y, z) (o) {
     z1 := dx * sy + dz * cy
     cp := cos(cam.pitch)
     sp := sin(cam.pitch)
-    o = []float{x1, dy * cp - z1 * sp, dy * sp + z1 * cp}
+    y2 := dy * cp - z1 * sp
+    o = []float{x1 * cam.crl - y2 * cam.srl, x1 * cam.srl + y2 * cam.crl, dy * sp + z1 * cp}
 }
 
 // fill one projected triangle. sx,sy in 1/16 pixel; iz inverse depth ints

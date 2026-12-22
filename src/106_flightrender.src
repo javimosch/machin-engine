@@ -1,0 +1,178 @@
+// flight render: sky, clipmap terrain, haze, particles, cockpit and HUD. A pure function of (ship state, tick).
+type FlRig struct {
+    f FB
+    tm Mesh
+    tsh []int
+    cache CMCache
+    mir FB
+}
+
+func flrig_new() (r) {
+    tsh := []int{}
+    i := 0
+    while i < 3 * 70000 {
+        tsh = append(tsh, 0)
+        i = i + 1
+    }
+    r = FlRig{fb_new(352, 192), cm_alloc(70000), tsh, cmc_new(), fb_new(1, 1)}
+}
+
+func line_px(f, x0, y0, x1, y1, col, a) {
+    dx := iabs(x1 - x0)
+    dy := iabs(y1 - y0)
+    n := dx
+    if dy > n { n = dy }
+    if n == 0 { n = 1 }
+    if n > 400 { return }
+    i := 0
+    while i <= n {
+        putmix(f, x0 + (x1 - x0) * i / n, y0 + (y1 - y0) * i / n, col, a)
+        i = i + 1
+    }
+}
+
+func circle_px(f, cx, cy, r, col, a) {
+    k := 0
+    while k < 24 {
+        ang := float(k) * 0.2618
+        putmix(f, cx + int(cos(ang) * float(r) + 0.5), cy + int(sin(ang) * float(r) + 0.5), col, a)
+        k = k + 1
+    }
+}
+
+// trapezoid between two scanlines with linearly interpolated left/right edges
+func trap(f, ya, yb, xla, xra, xlb, xrb, col, a) {
+    y := ya
+    while y <= yb {
+        t := y - ya
+        d := yb - ya
+        if d == 0 { d = 1 }
+        xl := xla + (xlb - xla) * t / d
+        xr := xra + (xrb - xra) * t / d
+        x := xl
+        while x <= xr {
+            putmix(f, x, y, col, a)
+            x = x + 1
+        }
+        y = y + 1
+    }
+}
+
+func fl_particles(f, cam, s, tick) {
+    B := 240.0
+    sx := float(s.x) / 1000.0
+    sy := float(s.y) / 1000.0
+    sz := float(s.z) / 1000.0
+    vx := float(s.vx) / 1000.0
+    vy := float(s.vy) / 1000.0
+    vz := float(s.vz) / 1000.0
+    i := 0
+    while i < 280 {
+        p0x := float(hh(i, 11) % 24000) / 100.0
+        p0y := float(hh(i, 23) % 24000) / 100.0
+        p0z := float(hh(i, 37) % 24000) / 100.0
+        rx := (p0x - sx) / B
+        ry := (p0y - sy) / B
+        rz := (p0z - sz) / B
+        rx = (rx - floor(rx) - 0.5) * B
+        ry = (ry - floor(ry) - 0.5) * B
+        rz = (rz - floor(rz) - 0.5) * B
+        a := to_cam(cam, sx + rx, sy + ry, sz + rz)
+        if a[2] > 2.5 {
+            // previous apparent position: the ship was one frame earlier along -v
+            b := to_cam(cam, sx + rx + vx * 0.022, sy + ry + vy * 0.022, sz + rz + vz * 0.022)
+            if b[2] > 1.0 {
+                x0 := int(176.0 + a[0] / a[2] * cam.focal)
+                y0 := int(96.0 - a[1] / a[2] * cam.focal)
+                x1 := int(176.0 + b[0] / b[2] * cam.focal)
+                y1 := int(96.0 - b[1] / b[2] * cam.focal)
+                dark := hh(i, 5) % 4 == 0
+                col := rgb(238, 242, 250)
+                if dark { col = rgb(58, 52, 48) }
+                al := int(255.0 - a[2] * 0.8)
+                if al > 40 {
+                    line_px(f, x0, y0, x1, y1, col, clampi(al, 40, 235))
+                    if a[2] < 60.0 { line_px(f, x0, y0 + 1, x1, y1 + 1, col, clampi(al, 40, 235) / 2) }
+                }
+            }
+        }
+        i = i + 1
+    }
+}
+
+func fl_cockpit(f, cam, s, tick) {
+    sp := sqrt(float(s.vx) * float(s.vx) + float(s.vy) * float(s.vy) + float(s.vz) * float(s.vz)) / 1000.0
+    teal := rgb(96, 236, 208)
+    dim := rgb(40, 120, 110)
+    // canopy rails and dashboard base
+    trap(f, 118, 191, 0, 0, 0, 62, rgb(10, 11, 15), 235)
+    trap(f, 118, 191, 351, 351, 289, 351, rgb(10, 11, 15), 235)
+    trap(f, 176, 191, 0, 351, 0, 351, rgb(12, 13, 18), 240)
+    // two MFD housings
+    trap(f, 128, 191, 80, 150, 64, 168, rgb(22, 26, 34), 250)
+    trap(f, 128, 191, 204, 274, 188, 292, rgb(22, 26, 34), 250)
+    line_px(f, 80, 128, 150, 128, rgb(70, 82, 100), 200)
+    line_px(f, 204, 128, 274, 128, rgb(70, 82, 100), 200)
+    // screens
+    trap(f, 134, 187, 88, 144, 80, 152, rgb(5, 20, 24), 255)
+    trap(f, 134, 187, 212, 268, 204, 276, rgb(5, 20, 24), 255)
+    // left MFD: power management and flight data
+    draw_text(f, 90, 137, "PWR MGMT", dim, 1, 230)
+    draw_text(f, 90, 146, "SPD " + str(int(sp)), teal, 1, 240)
+    draw_text(f, 90, 155, "ALT " + str(s.y / 1000), teal, 1, 240)
+    draw_text(f, 90, 164, "AGL " + str(s.agl / 1000), teal, 1, 240)
+    draw_text(f, 90, 173, "THR " + str(s.thr / 10) + "%", teal, 1, 240)
+    // throttle bar under the text
+    tw := 54 * s.thr / 1000
+    xx := 0
+    while xx < 54 {
+        col := rgb(14, 50, 52)
+        if xx < tw { col = teal }
+        putmix(f, 90 + xx, 182, col, 245)
+        putmix(f, 90 + xx, 183, col, 245)
+        xx = xx + 1
+    }
+    // right MFD: scan and navigation
+    hdg := (s.yaw / 100) % 360
+    if hdg < 0 { hdg = hdg + 360 }
+    draw_text(f, 214, 137, "SCANNING", dim, 1, 230)
+    draw_text(f, 214, 146, "READY", teal, 1, 240)
+    draw_text(f, 214, 155, "HDG " + str(hdg), teal, 1, 240)
+    draw_text(f, 214, 164, "VS " + str(s.vy / 1000), teal, 1, 240)
+    draw_text(f, 214, 173, "CRASH " + str(s.crashes), teal, 1, 240)
+    circle_px(f, 262, 176, 6, dim, 230)
+    // HUD: crosshair, flight path marker, top-left status
+    cxh := rgb(170, 240, 230)
+    line_px(f, 171, 96, 174, 96, cxh, 190)
+    line_px(f, 178, 96, 181, 96, cxh, 190)
+    line_px(f, 176, 91, 176, 94, cxh, 190)
+    p := to_cam(cam, float(s.x) / 1000.0 + float(s.vx) / 1000.0 * 2.0, float(s.y) / 1000.0 + 1.4 + float(s.vy) / 1000.0 * 2.0, float(s.z) / 1000.0 + float(s.vz) / 1000.0 * 2.0)
+    if p[2] > 1.0 {
+        fx := int(176.0 + p[0] / p[2] * cam.focal)
+        fy := int(96.0 - p[1] / p[2] * cam.focal)
+        circle_px(f, fx, fy, 3, cxh, 230)
+        line_px(f, fx - 7, fy, fx - 4, fy, cxh, 230)
+        line_px(f, fx + 4, fy, fx + 7, fy, cxh, 230)
+        line_px(f, fx, fy - 6, fx, fy - 4, cxh, 230)
+    }
+    draw_text(f, 8, 6, "GIMBAL", dim, 1, 220)
+    draw_text(f, 8, 15, "GROUP", dim, 1, 220)
+    draw_text(f, 8, 24, "GUNS (ALL)", teal, 1, 220)
+    trap(f, 12, 22, 60, 76, 52, 84, rgb(190, 205, 215), 120)
+    draw_text(f, 130, 6, "PIP FXD", dim, 1, 200)
+    draw_text(f, 290, 6, str(int(sp)) + " M/S", teal, 1, 230)
+}
+
+func render_fly(rig, s, tick) {
+    f := rig.f
+    cam := fl_cam_of(s)
+    sd := sun_dir()
+    ntri := cm_build(rig.tm, rig.tsh, cam.x, cam.z, sd[0], sd[1], sd[2], rig.cache)
+    fb_clear(f, 0)
+    v := view_of(cam)
+    sky_fill(f, v, cam.focal)
+    draw_mesh(f, cam, rig.tm, rig.tsh, 0, rig.mir, tick, ntri)
+    haze_pass(f, v, cam.focal)
+    fl_particles(f, cam, s, tick)
+    fl_cockpit(f, cam, s, tick)
+}

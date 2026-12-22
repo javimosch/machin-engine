@@ -219,22 +219,28 @@ func draw_mesh(f, cam, m, shade, mirror, mir, tick, n) {
         dz0 := q0z - cam.z
         ax := dx0 * cam.cyw - dz0 * cam.syw
         az1 := dx0 * cam.syw + dz0 * cam.cyw
-        ay := dy0 * cam.cpt - az1 * cam.spt
+        ay0 := dy0 * cam.cpt - az1 * cam.spt
         az := dy0 * cam.spt + az1 * cam.cpt
+        ay := ax * cam.srl + ay0 * cam.crl
+        ax = ax * cam.crl - ay0 * cam.srl
         dx1 := q1x - cam.x
         dy1 := q1y - cam.y
         dz1 := q1z - cam.z
         bx := dx1 * cam.cyw - dz1 * cam.syw
         bz1 := dx1 * cam.syw + dz1 * cam.cyw
-        by := dy1 * cam.cpt - bz1 * cam.spt
+        by0 := dy1 * cam.cpt - bz1 * cam.spt
         bz := dy1 * cam.spt + bz1 * cam.cpt
+        by := bx * cam.srl + by0 * cam.crl
+        bx = bx * cam.crl - by0 * cam.srl
         dx2 := q2x - cam.x
         dy2 := q2y - cam.y
         dz2 := q2z - cam.z
         cx2 := dx2 * cam.cyw - dz2 * cam.syw
         cz1 := dx2 * cam.syw + dz2 * cam.cyw
-        cy2 := dy2 * cam.cpt - cz1 * cam.spt
+        cy20 := dy2 * cam.cpt - cz1 * cam.spt
         cz2 := dy2 * cam.spt + cz1 * cam.cpt
+        cy2 := cx2 * cam.srl + cy20 * cam.crl
+        cx2 = cx2 * cam.crl - cy20 * cam.srl
         if az < 0.15 && bz < 0.15 && cz2 < 0.15 { t = t + 1
             continue }
         if az >= 0.15 && bz >= 0.15 && cz2 >= 0.15 {

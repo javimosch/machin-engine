@@ -1,0 +1,132 @@
+// flight: a spaceship in atmosphere. State is integers (mm, mm/s, 1/100 degree, permille) so runs replay exactly.
+// Inputs (bits): 1 throttle up, 2 throttle down, 4 roll left, 8 roll right, 16 yaw left, 32 yaw right,
+//                64 pitch up, 128 pitch down, 256 afterburner; bits 16.. analog yaw/pitch deltas as in the alley sim.
+type Ship struct {
+    x int
+    y int
+    z int
+    vx int
+    vy int
+    vz int
+    yaw int
+    pit int
+    rol int
+    thr int
+    crashes int
+    agl int
+}
+
+func ship_start() (s) {
+    h := tr_height(0.0, 0.0)
+    s = Ship{0, int((h + 380.0) * 1000.0), 0, 0, 0, 160000, 1700, 0 - 200, 0, 650, 0, 380000}
+}
+
+func sh_fwd(s) (v) {
+    yw := float(s.yaw) * 0.01 * 0.0174533
+    pt := float(s.pit) * 0.01 * 0.0174533
+    v = []float{sin(yw) * cos(pt), sin(pt), cos(yw) * cos(pt)}
+}
+
+func ship_step(s, bits, tick) (o) {
+    o = s
+    // controls
+    if (bits & 1) != 0 { o.thr = clampi(o.thr + 6, 0, 1000) }
+    if (bits & 2) != 0 { o.thr = clampi(o.thr - 6, 0, 1000) }
+    dyw := (bits / 65536) % 4096
+    if dyw >= 2048 { dyw = dyw - 4096 }
+    dpt := (bits / 268435456) % 4096
+    if dpt >= 2048 { dpt = dpt - 4096 }
+    yawrate := dyw * 5
+    if (bits & 16) != 0 { yawrate = yawrate - 90 }
+    if (bits & 32) != 0 { yawrate = yawrate + 90 }
+    pitrate := dpt * 5
+    if (bits & 64) != 0 { pitrate = pitrate + 70 }
+    if (bits & 128) != 0 { pitrate = pitrate - 70 }
+    o.yaw = o.yaw + yawrate
+    o.pit = clampi(o.pit + pitrate, 0 - 8000, 8000)
+    // bank into turns; explicit roll adds on top
+    target := clampi(yawrate * 22, 0 - 6500, 6500)
+    if (bits & 4) != 0 { target = target - 4500 }
+    if (bits & 8) != 0 { target = target + 4500 }
+    o.rol = o.rol + (target - o.rol) / 6
+    // flight model
+    dt := 1.0 / 60.0
+    f := sh_fwd(o)
+    vx := float(s.vx) / 1000.0
+    vy := float(s.vy) / 1000.0
+    vz := float(s.vz) / 1000.0
+    sp := sqrt(vx * vx + vy * vy + vz * vz)
+    thrust := float(o.thr) / 1000.0 * 28.0
+    if (bits & 256) != 0 { thrust = thrust * 2.0 + 20.0 }
+    k := 0.00024
+    ax := f[0] * thrust - k * sp * vx
+    ay := f[1] * thrust - k * sp * vy
+    az := f[2] * thrust - k * sp * vz
+    lift := 9.8
+    if sp < 110.0 { lift = 9.8 * sp / 110.0 }
+    ay = ay + lift - 9.8
+    vx = vx + ax * dt
+    vy = vy + ay * dt
+    vz = vz + az * dt
+    // the velocity vector follows the nose
+    sp2 := sqrt(vx * vx + vy * vy + vz * vz)
+    al := 1.4 * dt
+    vx = vx + (f[0] * sp2 - vx) * al
+    vy = vy + (f[1] * sp2 - vy) * al
+    vz = vz + (f[2] * sp2 - vz) * al
+    o.vx = int(vx * 1000.0)
+    o.vy = int(vy * 1000.0)
+    o.vz = int(vz * 1000.0)
+    o.x = s.x + int(vx * dt * 1000.0)
+    o.y = s.y + int(vy * dt * 1000.0)
+    o.z = s.z + int(vz * dt * 1000.0)
+    h := tr_height(float(o.x) / 1000.0, float(o.z) / 1000.0)
+    o.agl = int((float(o.y) / 1000.0 - h) * 1000.0)
+    if o.agl < 4000 {
+        // crash: respawn high above the same spot, heading kept
+        o.crashes = s.crashes + 1
+        o.y = int((h + 260.0) * 1000.0)
+        o.agl = 260000
+        o.vx = int(f[0] * 150000.0)
+        o.vy = 0
+        o.vz = int(f[2] * 150000.0)
+        o.pit = 0
+        o.rol = 0
+        o.thr = 600
+    }
+}
+
+func ship_hash(s) (h) {
+    h = hh(hh(s.x, s.y), hh(s.z, hh(s.yaw, hh(s.pit + 100000, s.rol + 100000))))
+    h = hh(h, hh(s.vx + 1000000, hh(s.vy + 1000000, hh(s.vz + 1000000, s.thr))))
+}
+
+func fl_cam_of(s) (c) {
+    yw := float(s.yaw) * 0.01 * 0.0174533
+    pt := float(s.pit) * 0.01 * 0.0174533
+    rl := float(s.rol) * 0.01 * 0.0174533
+    c = Cam{float(s.x) / 1000.0, float(s.y) / 1000.0 + 1.4, float(s.z) / 1000.0, yw, pt, 352.0 / 2.0 / tan(32.0 * 0.0174533), 352, 192, cos(yw), sin(yw), cos(pt), sin(pt), cos(rl), sin(rl)}
+}
+
+// a scripted pilot that follows the terrain: not part of the simulation state
+func fly_bot(s, t) (b) {
+    f := sh_fwd(s)
+    sx := float(s.x) / 1000.0
+    sz := float(s.z) / 1000.0
+    ahead := tr_height(sx + f[0] * 700.0, sz + f[2] * 700.0)
+    ahead2 := tr_height(sx + f[0] * 1500.0, sz + f[2] * 1500.0)
+    alt := float(s.y) / 1000.0
+    want := ahead
+    if ahead2 > want { want = ahead2 }
+    want = want + 260.0
+    b = 0
+    if t < 120 { b = 1 }
+    if alt < want - 40.0 && s.pit < 1800 { b = b | 64 }
+    if alt > want + 60.0 && s.pit > 0 - 1500 { b = b | 128 }
+    ph := (t / 240) % 4
+    if ph == 1 { b = b | 32 }
+    if ph == 3 { b = b | 16 }
+    if s.thr < 700 && t >= 120 { b = b | 1 }
+}
+
+func fl_hash_frame(f) (s) { s = frame_hash(Canvas{f.w, f.h, f.px}) }

@@ -1,0 +1,149 @@
+// sky: per-pixel gradient, sun disc and glare, depth haze tinted by the sun. Everything from the camera basis.
+type View struct {
+    // world-space camera basis vectors (right, up, forward) and the sun direction
+    rx float
+    ry float
+    rz float
+    ux float
+    uy float
+    uz float
+    fx float
+    fy float
+    fz float
+    sx float
+    sy float
+    sz float
+}
+
+func view_of(cam) (v) {
+    cy := cam.cyw
+    sy := cam.syw
+    cp := cam.cpt
+    sp := cam.spt
+    cr := cam.crl
+    sr := cam.srl
+    // camera space -> world: undo roll, then pitch, then yaw (matches the draw transform)
+    // camera-space axes: right=(1,0,0) up=(0,1,0) forward=(0,0,1)
+    // roll: (x,y) rotated by -roll: right' = (cr, -sr, 0), up' = (sr, cr, 0)
+    // then pitch undone: y' = y*cp + z*sp ; z' = -y*sp + z*cp
+    // then yaw undone: x'' = x*cy + z*sy ; z'' = -x*sy + z*cy
+    r0x := cr
+    r0y := 0.0 - sr
+    r0z := 0.0
+    u0x := sr
+    u0y := cr
+    u0z := 0.0
+    f0x := 0.0
+    f0y := 0.0
+    f0z := 1.0
+    r1y := r0y * cp + r0z * sp
+    r1z := 0.0 - r0y * sp + r0z * cp
+    u1y := u0y * cp + u0z * sp
+    u1z := 0.0 - u0y * sp + u0z * cp
+    f1y := f0y * cp + f0z * sp
+    f1z := 0.0 - f0y * sp + f0z * cp
+    v = View{r0x * cy + r1z * sy, r1y, 0.0 - r0x * sy + r1z * cy, u0x * cy + u1z * sy, u1y, 0.0 - u0x * sy + u1z * cy, f0x * cy + f1z * sy, f1y, 0.0 - f0x * sy + f1z * cy, 0.0, 0.0, 0.0}
+}
+
+func sun_dir() (v) {
+    l := sqrt(0.30 * 0.30 + 0.17 * 0.17 + 0.94 * 0.94)
+    v = []float{0.30 / l, 0.17 / l, 0.94 / l}
+}
+
+func sky_color(e, g) (c) {
+    // e: elevation sine (-1..1), g: cosine to the sun
+    t := e * 3.2
+    if t < 0.0 { t = 0.0 }
+    if t > 1.0 { t = 1.0 }
+    t = t * (2.0 - t)
+    hr := 196.0
+    hg := 200.0
+    hb := 206.0
+    zr := 34.0
+    zg := 66.0
+    zb := 132.0
+    r := hr + (zr - hr) * t
+    gg := hg + (zg - hg) * t
+    b := hb + (zb - hb) * t
+    gp := g
+    if gp < 0.0 { gp = 0.0 }
+    g2 := gp * gp
+    g4 := g2 * g2
+    g8 := g4 * g4
+    g16 := g8 * g8
+    g32 := g16 * g16
+    g64 := g32 * g32
+    glow := 0.9 * g64 + 0.45 * g16 + 0.22 * g4 + 0.06 * g2
+    r = r + 255.0 * glow
+    gg = gg + 222.0 * glow
+    b = b + 168.0 * glow
+    if g > 0.99965 {
+        r = 255.0
+        gg = 252.0
+        b = 240.0
+    }
+    c = rgb(int(r), int(gg), int(b))
+}
+
+// fill the whole frame with sky (the terrain overwrites it)
+func sky_fill(f, v, focal) {
+    sd := sun_dir()
+    sr := v.rx * sd[0] + v.ry * sd[1] + v.rz * sd[2]
+    su := v.ux * sd[0] + v.uy * sd[1] + v.uz * sd[2]
+    sf := v.fx * sd[0] + v.fy * sd[1] + v.fz * sd[2]
+    W := f.w
+    H := f.h
+    y := 0
+    while y < H {
+        cy := (float(H) / 2.0 - float(y) - 0.5) / focal
+        x := 0
+        while x < W {
+            cx := (float(x) + 0.5 - float(W) / 2.0) / focal
+            il := 1.0 / sqrt(cx * cx + cy * cy + 1.0)
+            e := (cx * v.ry + cy * v.uy + v.fy) * il
+            g := (cx * sr + cy * su + sf) * il
+            f.px[y * W + x] = sky_color(e, g)
+            x = x + 1
+        }
+        y = y + 1
+    }
+}
+
+// aerial haze by distance, warm toward the sun
+func haze_pass(f, v, focal) {
+    sd := sun_dir()
+    sr := v.rx * sd[0] + v.ry * sd[1] + v.rz * sd[2]
+    su := v.ux * sd[0] + v.uy * sd[1] + v.uz * sd[2]
+    sf := v.fx * sd[0] + v.fy * sd[1] + v.fz * sd[2]
+    W := f.w
+    H := f.h
+    y := 0
+    while y < H {
+        cy := (float(H) / 2.0 - float(y) - 0.5) / focal
+        x := 0
+        while x < W {
+            at := y * W + x
+            zi := f.z[at]
+            if zi > 0 {
+                cx := (float(x) + 0.5 - float(W) / 2.0) / focal
+                il := 1.0 / sqrt(cx * cx + cy * cy + 1.0)
+                g := (cx * sr + cy * su + sf) * il
+                if g < 0.0 { g = 0.0 }
+                g2 := g * g
+                g4 := g2 * g2
+                g8 := g4 * g4
+                dist := 1048576.0 / float(zi) / il
+                fa := dist / 26000.0
+                if fa > 1.0 { fa = 1.0 }
+                fa = fa * (1.5 - 0.5 * fa) * 0.9
+                hr := 150.0 + 105.0 * (0.5 * g8 + 0.35 * g4)
+                hg := 172.0 + 54.0 * (0.5 * g8 + 0.35 * g4)
+                hb := 205.0 - 40.0 * (0.5 * g8 + 0.35 * g4)
+                c := f.px[at]
+                f.px[at] = rgb(int(float(cr(c)) * (1.0 - fa) + hr * fa), int(float(cg(c)) * (1.0 - fa) + hg * fa), int(float(cb(c)) * (1.0 - fa) + hb * fa))
+            }
+            x = x + 1
+        }
+        y = y + 1
+    }
+}

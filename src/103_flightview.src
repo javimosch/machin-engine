@@ -1,0 +1,57 @@
+// first still of the flight scene: free camera for now
+func fl_cam(x, y, z, yawd, pitd, rolld) (c) {
+    yw := yawd * 0.0174533
+    pt := pitd * 0.0174533
+    rl := rolld * 0.0174533
+    c = Cam{x, y, z, yw, pt, 352.0 / 2.0 / tan(32.0 * 0.0174533), 352, 192, cos(yw), sin(yw), cos(pt), sin(pt), cos(rl), sin(rl)}
+}
+
+func render_flight_still(cam, f, tm, tsh) (ntri) {
+    sd := sun_dir()
+    ntri = cm_build(tm, tsh, cam.x, cam.z, sd[0], sd[1], sd[2], cmc_new())
+    fb_clear(f, 0)
+    v := view_of(cam)
+    sky_fill(f, v, cam.focal)
+    mir := fb_new(1, 1)
+    draw_mesh(f, cam, tm, tsh, 0, mir, 0, ntri)
+    haze_pass(f, v, cam.focal)
+}
+
+func flight_still_cmd(a) {
+    cx := parse_float(opt(a, "--x", "0"))
+    cz := parse_float(opt(a, "--z", "0"))
+    cy := parse_float(opt(a, "--y", "900"))
+    agl := parse_float(opt(a, "--agl", "0"))
+    if agl > 0.0 { cy = tr_height(cx, cz) + agl }
+    yw := parse_float(opt(a, "--yaw", "0"))
+    pt := parse_float(opt(a, "--pitch", "-6"))
+    rl := parse_float(opt(a, "--roll", "0"))
+    out := opt(a, "-o", "flight.png")
+    cam := fl_cam(cx, cy, cz, yw, pt, rl)
+    f := fb_new(352, 192)
+    tm := cm_alloc(60000)
+    tsh := []int{}
+    i := 0
+    while i < 180000 {
+        tsh = append(tsh, 0)
+        i = i + 1
+    }
+    t0 := now_ms()
+    ntri := render_flight_still(cam, f, tm, tsh)
+    t1 := now_ms()
+    ntri = render_flight_still(cam, f, tm, tsh)
+    t2 := now_ms()
+    scl := 4
+    big := []int{}
+    yy := 0
+    while yy < 192 * scl {
+        xx := 0
+        while xx < 352 * scl {
+            big = append(big, f.px[(yy / scl) * 352 + xx / scl])
+            xx = xx + 1
+        }
+        yy = yy + 1
+    }
+    write_file_bytes(out, png_bytes(352 * scl, 192 * scl, big))
+    println("{\"out\":" + json(out) + ",\"tris\":" + str(ntri) + ",\"first_ms\":" + str(t1 - t0) + ",\"frame_ms\":" + str(t2 - t1) + "}")
+}

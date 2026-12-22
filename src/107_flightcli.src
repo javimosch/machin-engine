@@ -1,0 +1,177 @@
+// flight CLI: fly-shot (state from a recording or defaults), fly-record / fly-verify / fly-golden, fly-serve
+func fly_png(f, scl, out) {
+    big := []int{}
+    yy := 0
+    while yy < 192 * scl {
+        xx := 0
+        while xx < 352 * scl {
+            big = append(big, f.px[(yy / scl) * 352 + xx / scl])
+            xx = xx + 1
+        }
+        yy = yy + 1
+    }
+    write_file_bytes(out, png_bytes(352 * scl, 192 * scl, big))
+}
+
+func fly_sim_to(bits, n) (s) {
+    s = ship_start()
+    t := 0
+    while t <= n && t < len(bits) {
+        s = ship_step(s, bits[t], t)
+        t = t + 1
+    }
+}
+
+func fly_shot_cmd(a) {
+    // fly-shot [--tick N] [--bot 1] [-o out.png] : fly the scripted pilot to tick N and render
+    n := parse_int(opt(a, "--tick", "300"))
+    out := opt(a, "-o", "fly.png")
+    rig := flrig_new()
+    s := ship_start()
+    t := 0
+    while t <= n {
+        s = ship_step(s, fly_bot(s, t), t)
+        t = t + 1
+    }
+    t0 := now_ms()
+    render_fly(rig, s, n)
+    t1 := now_ms()
+    render_fly(rig, s, n)
+    t2 := now_ms()
+    fly_png(rig.f, 4, out)
+    println("{\"out\":" + json(out) + ",\"tick\":" + str(n) + ",\"first_ms\":" + str(t1 - t0) + ",\"frame_ms\":" + str(t2 - t1) + ",\"x\":" + str(s.x / 1000) + ",\"y\":" + str(s.y / 1000) + ",\"z\":" + str(s.z / 1000) + ",\"agl\":" + str(s.agl / 1000) + ",\"speed\":" + str(int(sqrt(float(s.vx) * float(s.vx) + float(s.vy) * float(s.vy) + float(s.vz) * float(s.vz)) / 1000.0)) + ",\"crashes\":" + str(s.crashes) + "}")
+}
+
+// ---- journal: record / verify / golden for flights (same text format family as the alley recordings)
+func fly_scene_hash() (h) { h = text_hash("flight-terrain-0 clipmap7x40 sun0.30,0.17,0.94") }
+
+func fly_record_cmd(a) {
+    out := opt(a, "-o", "fly.rr")
+    ticks := parse_int(opt(a, "--ticks", "900"))
+    every := parse_int(opt(a, "--every", "150"))
+    rig := flrig_new()
+    s := ship_start()
+    bits := []int{}
+    cks := ""
+    t := 0
+    last := ""
+    while t < ticks {
+        b := fly_bot(s, t)
+        bits = append(bits, b)
+        s = ship_step(s, b, t)
+        if t % every == 0 || t == ticks - 1 {
+            arena {
+                render_fly(rig, s, t)
+            }
+            last = fl_hash_frame(rig.f)
+            cks = cks + "check " + str(t) + " " + hex8(ship_hash(s)) + " " + last + "\n"
+        }
+        t = t + 1
+    }
+    txt := "eng-replay 1\nkind flight\nscene " + fly_scene_hash() + "\nticks " + str(ticks) + "\nevery " + str(every) + "\nbot terrain-follow\ninputs " + rle_of(bits) + "\n" + cks
+    write_file(out, txt)
+    println("{\"recorded\":" + json(out) + ",\"ticks\":" + str(ticks) + ",\"crashes\":" + str(s.crashes) + ",\"final_frame\":\"" + last + "\"}")
+}
+
+func fly_verify_cmd(a) {
+    rr := rr_load(a[2])
+    if len(rr.err) > 0 {
+        println("{\"error\":" + json(rr.err) + "}")
+        exit(1)
+    }
+    lines := split(read_file(a[2]), "\n")
+    sh := ""
+    k := 0
+    while k < len(lines) {
+        p := split(trim(lines[k]), " ")
+        if len(p) >= 2 && p[0] == "scene" { sh = p[1] }
+        k = k + 1
+    }
+    if sh != fly_scene_hash() {
+        println("{\"verified\":false,\"reason\":\"terrain or sun parameters changed\"}")
+        exit(90)
+    }
+    rig := flrig_new()
+    s := ship_start()
+    ci := 0
+    bad := 0 - 1
+    what := ""
+    t := 0
+    while t < len(rr.bits) && ci < len(rr.cks) && bad < 0 {
+        s = ship_step(s, rr.bits[t], t)
+        q := split(rr.cks[ci], " ")
+        if parse_int(q[1]) == t {
+            if hex8(ship_hash(s)) != q[2] {
+                bad = t
+                what = "ship state"
+            } else {
+                arena {
+                    render_fly(rig, s, t)
+                }
+                if fl_hash_frame(rig.f) != q[3] {
+                    bad = t
+                    what = "frame"
+                }
+            }
+            ci = ci + 1
+        }
+        t = t + 1
+    }
+    if bad >= 0 {
+        println("{\"verified\":false,\"first_divergent_tick\":" + str(bad) + ",\"what\":\"" + what + "\"}")
+        exit(90)
+    }
+    println("{\"verified\":true,\"ticks\":" + str(len(rr.bits)) + ",\"checkpoints\":" + str(ci) + "}")
+}
+
+func fly_golden_cmd(a) {
+    mode := a[2]
+    dir := a[3]
+    rig := flrig_new()
+    s := ship_start()
+    gts := []int{0, 150, 300, 450, 599}
+    manifest := ""
+    mf := split(read_file(dir + "/golden.txt"), "\n")
+    fails := 0
+    rep := ""
+    gi := 0
+    t := 0
+    while gi < len(gts) {
+        s = ship_step(s, fly_bot(s, t), t)
+        if t == gts[gi] {
+            arena {
+                render_fly(rig, s, t)
+            }
+            h := fl_hash_frame(rig.f)
+            png := dir + "/f_" + str(t) + ".png"
+            if mode == "update" {
+                write_file_bytes(png, png_bytes(352, 192, rig.f.px))
+                manifest = manifest + str(t) + " " + h + "\n"
+            } else {
+                want := ""
+                q := 0
+                while q < len(mf) {
+                    pp := split(trim(mf[q]), " ")
+                    if len(pp) == 2 && parse_int(pp[0]) == t { want = pp[1] }
+                    q = q + 1
+                }
+                if want != h {
+                    fails = fails + 1
+                    rep = rep + "{\"tick\":" + str(t) + ",\"expected\":\"" + want + "\",\"got\":\"" + h + "\"},"
+                }
+            }
+            gi = gi + 1
+        }
+        t = t + 1
+    }
+    if mode == "update" {
+        write_file(dir + "/golden.txt", manifest)
+        println("{\"golden\":\"updated\",\"frames\":" + str(len(gts)) + "}")
+        return
+    }
+    if fails > 0 {
+        println("{\"golden\":\"FAILED\",\"failed\":" + str(fails) + ",\"frames\":[" + rep[0:len(rep) - 1] + "]}")
+        exit(90)
+    }
+    println("{\"golden\":\"ok\",\"frames\":" + str(len(gts)) + "}")
+}

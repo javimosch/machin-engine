@@ -16,6 +16,8 @@ func main() {
         replay_cli(a)
         return
     }
+    if verb == "tree-atlas" { tree_atlas_cmd(a)
+        return }
     if verb == "fly-trace" { fly_trace_cmd(a)
         return }
     if verb == "tex-stats" { tex_stats_cmd(a)

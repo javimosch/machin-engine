@@ -1,0 +1,321 @@
+// cockpit: real geometry in the ship frame (dash, two MFD screens with live textures, canopy frame), drawn with a camera that
+// only carries the pilot's head rotation, so ALT head-look moves the whole cockpit. HUD, compass and markers sit on top.
+type CockpitRig struct {
+    m Mesh
+    sh []int
+    n int
+    mfdl FB
+    mfdr FB
+}
+
+func ck_quad(m, ax, ay, az, bx, by, bz, cx, cy, cz, dx, dy, dz, col) (r) {
+    r = quad(m, ax, ay, az, bx, by, bz, cx, cy, cz, dx, dy, dz, col, 0, 0)
+}
+
+// a flat strip between two points (thickness along x)
+func ck_beam(m, x0, y0, z0, x1, y1, z1, w, col) (r) {
+    r = quad(m, x0 - w, y0, z0, x0 + w, y0, z0, x1 + w, y1, z1, x1 - w, y1, z1, col, 0, 0)
+}
+
+func cockpit_new() (c) {
+    m := mesh_new()
+    dark := rgb(17, 19, 26)
+    darker := rgb(10, 11, 15)
+    // dash shelf and the skirts below it
+    m = ck_quad(m, 0.0 - 0.95, 0.0 - 0.45, 0.45, 0.95, 0.0 - 0.45, 0.45, 0.95, 0.0 - 0.38, 1.7, 0.0 - 0.95, 0.0 - 0.38, 1.7, dark)
+    m = ck_quad(m, 0.0 - 0.95, 0.0 - 0.9, 0.1, 0.95, 0.0 - 0.9, 0.1, 0.95, 0.0 - 0.45, 0.45, 0.0 - 0.95, 0.0 - 0.45, 0.45, darker)
+    m = ck_quad(m, 0.0 - 0.95, 0.0 - 0.9, 0.1, 0.0 - 0.95, 0.0 - 0.45, 0.45, 0.0 - 0.95, 0.0 - 0.38, 1.7, 0.0 - 0.95, 0.0 - 0.9, 1.7, darker)
+    m = ck_quad(m, 0.95, 0.0 - 0.9, 0.1, 0.95, 0.0 - 0.45, 0.45, 0.95, 0.0 - 0.38, 1.7, 0.95, 0.0 - 0.9, 1.7, darker)
+    // side consoles rising toward the canopy rails
+    m = ck_quad(m, 0.0 - 0.95, 0.0 - 0.45, 0.45, 0.0 - 0.95, 0.0 - 0.38, 1.7, 0.0 - 0.78, 0.0 - 0.05, 1.5, 0.0 - 0.8, 0.0 - 0.1, 0.35, darker)
+    m = ck_quad(m, 0.95, 0.0 - 0.45, 0.45, 0.95, 0.0 - 0.38, 1.7, 0.78, 0.0 - 0.05, 1.5, 0.8, 0.0 - 0.1, 0.35, darker)
+    // canopy frame: two A-pillars, the windscreen bar, side rails
+    m = ck_beam(m, 0.0 - 0.8, 0.0 - 0.1, 0.35, 0.0 - 0.6, 0.62, 1.55, 0.045, darker)
+    m = ck_beam(m, 0.8, 0.0 - 0.1, 0.35, 0.6, 0.62, 1.55, 0.045, darker)
+    m = quad(m, 0.0 - 0.62, 0.6, 1.55, 0.62, 0.6, 1.55, 0.62, 0.67, 1.55, 0.0 - 0.62, 0.67, 1.55, darker, 0, 0)
+    // MFD bezels and screens, tilted back toward the pilot (u = up along the panel)
+    ux := 0.0
+    uy := 0.8
+    uz := 0.6
+    nx := 0.0
+    ny := 0.6
+    nz := 0.0 - 0.8
+    cxl := 0.0 - 0.31
+    cyl := 0.0 - 0.27
+    czl := 1.08
+    hw := 0.2
+    hh2 := 0.155
+    m = ck_quad(m, cxl - hw, cyl + uy * hh2, czl + uz * hh2, cxl + hw, cyl + uy * hh2, czl + uz * hh2, cxl + hw, cyl - uy * hh2, czl - uz * hh2, cxl - hw, cyl - uy * hh2, czl - uz * hh2, rgb(36, 41, 54))
+    m = ck_quad(m, 0.31 - hw, cyl + uy * hh2, czl + uz * hh2, 0.31 + hw, cyl + uy * hh2, czl + uz * hh2, 0.31 + hw, cyl - uy * hh2, czl - uz * hh2, 0.31 - hw, cyl - uy * hh2, czl - uz * hh2, rgb(36, 41, 54))
+    sw := 0.175
+    sh2 := 0.128
+    off := 0.006
+    // screens (textured quads, texture 0 = left MFD, 1 = right MFD)
+    mi := len(m.col)
+    m = ck_quad(m, cxl - sw + nx * off, cyl + uy * sh2 + ny * off, czl + uz * sh2 + nz * off, cxl + sw, cyl + uy * sh2 + ny * off, czl + uz * sh2 + nz * off, cxl + sw, cyl - uy * sh2 + ny * off, czl - uz * sh2 + nz * off, cxl - sw, cyl - uy * sh2 + ny * off, czl - uz * sh2 + nz * off, rgb(255, 255, 255))
+    m = ck_quad(m, 0.31 - sw, cyl + uy * sh2 + ny * off, czl + uz * sh2 + nz * off, 0.31 + sw, cyl + uy * sh2 + ny * off, czl + uz * sh2 + nz * off, 0.31 + sw, cyl - uy * sh2 + ny * off, czl - uz * sh2 + nz * off, 0.31 - sw, cyl - uy * sh2 + ny * off, czl - uz * sh2 + nz * off, rgb(255, 255, 255))
+    // uv + texture indices for the four screen triangles
+    q := 0
+    while q < 2 {
+        t0 := mi + q * 2
+        m.tex[t0] = q
+        m.tex[t0 + 1] = q
+        m.kind[t0] = 4
+        m.kind[t0 + 1] = 4
+        m.uv[t0 * 6] = 0.0
+        m.uv[t0 * 6 + 1] = 0.0
+        m.uv[t0 * 6 + 2] = 1.0
+        m.uv[t0 * 6 + 3] = 0.0
+        m.uv[t0 * 6 + 4] = 1.0
+        m.uv[t0 * 6 + 5] = 1.0
+        m.uv[(t0 + 1) * 6] = 0.0
+        m.uv[(t0 + 1) * 6 + 1] = 0.0
+        m.uv[(t0 + 1) * 6 + 2] = 1.0
+        m.uv[(t0 + 1) * 6 + 3] = 1.0
+        m.uv[(t0 + 1) * 6 + 4] = 0.0
+        m.uv[(t0 + 1) * 6 + 5] = 1.0
+        q = q + 1
+    }
+    m.texs = []Img{Img{96, 72, []int{}}, Img{96, 72, []int{}}}
+    sh := []int{}
+    t := 0
+    while t < len(m.col) {
+        sh = append(sh, m.col[t])
+        sh = append(sh, m.col[t])
+        sh = append(sh, m.col[t])
+        t = t + 1
+    }
+    c = CockpitRig{m, sh, len(m.col), fb_new(96, 72), fb_new(96, 72)}
+}
+
+func mfd_fill(f, col) {
+    i := 0
+    while i < f.w * f.h {
+        f.px[i] = col
+        i = i + 1
+    }
+}
+
+func mfd_img(f) (im) {
+    px := []int{}
+    i := 0
+    while i < f.w * f.h {
+        px = append(px, 255 * 16777216 + f.px[i])
+        i = i + 1
+    }
+    im = Img{f.w, f.h, px}
+}
+
+func cockpit_draw(f, ck, s, tick) {
+    sp := sqrt(float(s.vx) * float(s.vx) + float(s.vy) * float(s.vy) + float(s.vz) * float(s.vz)) / 1000.0
+    teal := rgb(96, 236, 208)
+    dim := rgb(40, 120, 110)
+    // left MFD: power management and flight data
+    l := ck.mfdl
+    mfd_fill(l, rgb(5, 20, 24))
+    draw_text(l, 4, 3, "PWR MGMT", dim, 1, 235)
+    draw_text(l, 4, 13, "SPD " + str(int(sp)), teal, 1, 245)
+    draw_text(l, 4, 23, "ALT " + str(s.y / 1000), teal, 1, 245)
+    draw_text(l, 4, 33, "AGL " + str(s.agl / 1000), teal, 1, 245)
+    draw_text(l, 4, 43, "THR " + str(s.thr / 10) + "%", teal, 1, 245)
+    tw := 86 * clampi(s.thr, 0, 1000) / 1000
+    xx := 0
+    while xx < 86 {
+        col := rgb(14, 50, 52)
+        if xx < tw { col = teal }
+        putmix(l, 4 + xx, 56, col, 250)
+        putmix(l, 4 + xx, 57, col, 250)
+        putmix(l, 4 + xx, 58, col, 250)
+        xx = xx + 1
+    }
+    // right MFD: scan and navigation
+    rr := ck.mfdr
+    mfd_fill(rr, rgb(5, 20, 24))
+    hdg := (s.yaw / 100) % 360
+    if hdg < 0 { hdg = hdg + 360 }
+    draw_text(rr, 4, 3, "SCANNING", dim, 1, 235)
+    draw_text(rr, 4, 13, "READY", teal, 1, 245)
+    draw_text(rr, 4, 23, "HDG " + str(hdg), teal, 1, 245)
+    draw_text(rr, 4, 33, "VS " + str(s.vy / 1000) + " X" + str(s.crashes), teal, 1, 245)
+    draw_text(rr, 4, 43, "AOA " + str(s.aoa / 100), teal, 1, 245)
+    draw_text(rr, 4, 53, "G " + str(s.gl / 100) + "." + str(s.gl / 10 % 10), teal, 1, 245)
+    circle_px(rr, 80, 58, 7, dim, 235)
+    ck.m.texs[0] = mfd_img(l)
+    ck.m.texs[1] = mfd_img(rr)
+    // the head: the cockpit camera carries only the pilot's head rotation relative to the ship
+    qh := head_quat(s)
+    e := ship_euler(qh[0], qh[1], qh[2], qh[3])
+    yw := float(e[0]) * 0.01 * 0.0174533
+    pt := float(e[1]) * 0.01 * 0.0174533
+    rl := float(e[2]) * 0.01 * 0.0174533
+    cam := Cam{0.0, 0.0, 0.0, yw, pt, 352.0 / 2.0 / tan(32.0 * 0.0174533), 352, 192, cos(yw), sin(yw), cos(pt), sin(pt), cos(rl), sin(rl), 100000000.0}
+    mir := fb_new(1, 1)
+    draw_mesh(f, cam, ck.m, ck.sh, 0, mir, tick, ck.n)
+}
+
+// ---------------------------------------------------------------- HUD: crosshair, flight path marker, compass tape, region markers
+func wrap180(a) (r) {
+    r = a
+    while r > 180.0 { r = r - 360.0 }
+    while r < 0.0 - 180.0 { r = r + 360.0 }
+}
+
+func compass_letter(d) (s) {
+    s = ""
+    if d == 0 { s = "N" }
+    if d == 45 { s = "NE" }
+    if d == 90 { s = "E" }
+    if d == 135 { s = "SE" }
+    if d == 180 { s = "S" }
+    if d == 225 { s = "SW" }
+    if d == 270 { s = "W" }
+    if d == 315 { s = "NW" }
+}
+
+func fl_compass(f, cam, s) {
+    teal := rgb(96, 236, 208)
+    dim := rgb(40, 120, 110)
+    amber := rgb(255, 196, 70)
+    view := cam.yaw / 0.0174533
+    ship := float(s.yaw) / 100.0
+    ppd := 3.2
+    x0 := 176.0
+    line_px(f, 176 - 80, 14, 176 + 80, 14, dim, 150)
+    d0 := int(floor(view - 52.0 / 1.0 * 1.0))
+    d := d0 - d0 % 5
+    while float(d) < view + 52.0 {
+        dd := ((d % 360) + 360) % 360
+        px := int(x0 + (float(d) - view) * ppd)
+        if px > 100 && px < 252 {
+            if dd % 10 == 0 {
+                line_px(f, px, 11, px, 14, teal, 200)
+            } else {
+                line_px(f, px, 12, px, 14, dim, 160)
+            }
+            lt := compass_letter(dd)
+            if len(lt) > 0 {
+                draw_text(f, px - 3 * len(lt), 3, lt, amber, 1, 240)
+            } else if dd % 30 == 0 {
+                draw_text(f, px - 6, 16, str(dd), dim, 1, 200)
+            }
+        }
+        d = d + 5
+    }
+    // caret = where the view points; the nose bar shows where the ship points when the head is turned
+    line_px(f, 176, 14, 176, 19, teal, 255)
+    line_px(f, 174, 18, 176, 20, teal, 255)
+    line_px(f, 178, 18, 176, 20, teal, 255)
+    dn := wrap180(ship - view)
+    if dn > 0.0 - 49.0 && dn < 49.0 {
+        nx := int(x0 + dn * ppd)
+        line_px(f, nx, 9, nx, 14, rgb(255, 255, 255), 230)
+    }
+    // bearing to the forest preserve
+    ddx := FOREST_CX() - float(s.x) / 1000.0
+    ddz := FOREST_CZ() - float(s.z) / 1000.0
+    br := atan2(ddx, ddz) / 0.0174533
+    db := wrap180(br - view)
+    if db > 0.0 - 50.0 && db < 50.0 {
+        bx := int(x0 + db * ppd)
+        line_px(f, bx - 3, 9, bx, 14, amber, 255)
+        line_px(f, bx + 3, 9, bx, 14, amber, 255)
+        line_px(f, bx - 3, 9, bx + 3, 9, amber, 255)
+    } else if db >= 50.0 {
+        line_px(f, 251, 9, 255, 12, amber, 255)
+        line_px(f, 255, 12, 251, 15, amber, 255)
+    } else {
+        line_px(f, 101, 9, 97, 12, amber, 255)
+        line_px(f, 97, 12, 101, 15, amber, 255)
+    }
+    hd := int(ship) % 360
+    if hd < 0 { hd = hd + 360 }
+    draw_text(f, 176 - 9, 21, str(hd), teal, 1, 235)
+}
+
+// a world marker: diamond + label when on screen, an edge arrow when not
+func fl_marker(f, cam, wx, wy, wz, label, big, col) {
+    p := to_cam(cam, wx, wy, wz)
+    W := 352
+    H := 192
+    if p[2] > 3.0 {
+        px := int(176.0 + p[0] / p[2] * cam.focal)
+        py := int(96.0 - p[1] / p[2] * cam.focal)
+        if px > 6 && px < W - 6 && py > 26 && py < 125 {
+            r := 3
+            if big == 1 { r = 5 }
+            line_px(f, px - r, py, px, py - r, col, 255)
+            line_px(f, px, py - r, px + r, py, col, 255)
+            line_px(f, px + r, py, px, py + r, col, 255)
+            line_px(f, px, py + r, px - r, py, col, 255)
+            if big == 1 { line_px(f, px, py + r, px, py + r + 14, col, 200) }
+            draw_text(f, px + r + 3, py - 4, label, col, 1, 245)
+            return
+        }
+    }
+    // off screen: an arrow on the screen border toward it
+    dx := p[0]
+    dy := p[1]
+    if p[2] < 0.0 { dx = 0.0 - dx
+        dy = 0.0 - dy }
+    l := sqrt(dx * dx + dy * dy) + 0.0001
+    dx = dx / l
+    dy = dy / l
+    ex := 176.0 + dx * 150.0
+    ey := 80.0 - dy * 48.0
+    exi := int(ex)
+    eyi := int(ey)
+    line_px(f, exi, eyi, exi - int(dx * 7.0) + int(dy * 3.0), eyi + int(dy * 7.0) + int(dx * 3.0), col, 255)
+    line_px(f, exi, eyi, exi - int(dx * 7.0) - int(dy * 3.0), eyi + int(dy * 7.0) - int(dx * 3.0), col, 255)
+    draw_text(f, exi - 3, eyi - 3, label, col, 1, 255)
+}
+
+func fl_hud(f, cam, s, tick) {
+    sp := sqrt(float(s.vx) * float(s.vx) + float(s.vy) * float(s.vy) + float(s.vz) * float(s.vz)) / 1000.0
+    teal := rgb(96, 236, 208)
+    dim := rgb(40, 120, 110)
+    amber := rgb(255, 196, 70)
+    cxh := rgb(170, 240, 230)
+    px := float(s.x) / 1000.0
+    py := float(s.y) / 1000.0
+    pz := float(s.z) / 1000.0
+    // nose direction and velocity vector, projected through the view camera (they move when the head turns)
+    qs := []float{float(s.qx) / 1000000.0, float(s.qy) / 1000000.0, float(s.qz) / 1000000.0, float(s.qw) / 1000000.0}
+    nf := qrot(qs[0], qs[1], qs[2], qs[3], 0.0, 0.0, 1.0)
+    pn := to_cam(cam, cam.x + nf[0] * 1000.0, cam.y + nf[1] * 1000.0, cam.z + nf[2] * 1000.0)
+    if pn[2] > 1.0 {
+        cx := int(176.0 + pn[0] / pn[2] * cam.focal)
+        cy := int(96.0 - pn[1] / pn[2] * cam.focal)
+        line_px(f, cx - 5, cy, cx - 2, cy, cxh, 200)
+        line_px(f, cx + 2, cy, cx + 5, cy, cxh, 200)
+        line_px(f, cx, cy - 5, cx, cy - 2, cxh, 200)
+    }
+    p := to_cam(cam, cam.x + float(s.vx) / 1000.0 * 2.0, cam.y + float(s.vy) / 1000.0 * 2.0, cam.z + float(s.vz) / 1000.0 * 2.0)
+    if p[2] > 1.0 {
+        fx := int(176.0 + p[0] / p[2] * cam.focal)
+        fy := int(96.0 - p[1] / p[2] * cam.focal)
+        circle_px(f, fx, fy, 3, cxh, 230)
+        line_px(f, fx - 7, fy, fx - 4, fy, cxh, 230)
+        line_px(f, fx + 4, fy, fx + 7, fy, cxh, 230)
+        line_px(f, fx, fy - 6, fx, fy - 4, cxh, 230)
+    }
+    if s.vy < 0 - 6000 && s.agl > 0 && s.agl / (0 - s.vy + 1) < 3 && (tick / 8) % 2 == 0 { draw_text(f, 138, 70, "PULL UP", rgb(255, 90, 70), 2, 240) }
+    draw_text(f, 8, 26, "GIMBAL", dim, 1, 220)
+    draw_text(f, 8, 35, "GROUP", dim, 1, 220)
+    draw_text(f, 8, 44, "GUNS (ALL)", teal, 1, 220)
+    draw_text(f, 290, 26, str(int(sp)) + " M/S", teal, 1, 230)
+    if s.hy != 0 || s.hp != 0 { draw_text(f, 150, 112, "HEAD LOOK", dim, 1, 200) }
+    fl_compass(f, cam, s)
+    // forest preserve: centre and the four compass points of its edge
+    cx0 := FOREST_CX()
+    cz0 := FOREST_CZ()
+    rr := FOREST_R() * 0.82
+    gc := tr_ground(cx0, cz0)
+    ddx := cx0 - px
+    ddz := cz0 - pz
+    dkm := int(sqrt(ddx * ddx + ddz * ddz) / 100.0)
+    fl_marker(f, cam, cx0, gc + 120.0, cz0, "FOREST " + str(dkm / 10) + "." + str(dkm % 10) + "KM", 1, amber)
+    fl_marker(f, cam, cx0, tr_ground(cx0, cz0 + rr) + 60.0, cz0 + rr, "N", 0, rgb(255, 140, 60))
+    fl_marker(f, cam, cx0 + rr, tr_ground(cx0 + rr, cz0) + 60.0, cz0, "E", 0, rgb(255, 140, 60))
+    fl_marker(f, cam, cx0, tr_ground(cx0, cz0 - rr) + 60.0, cz0 - rr, "S", 0, rgb(255, 140, 60))
+    fl_marker(f, cam, cx0 - rr, tr_ground(cx0 - rr, cz0) + 60.0, cz0, "W", 0, rgb(255, 140, 60))
+}

@@ -322,6 +322,7 @@ func fill(f, sx0, sy0, iz0, sx1, sy1, iz1, sx2, sy2, iz2, col, mode, alpha, glow
                 if iz > f.z[at] {
                     pcol := col
                     if vc.on == 1 { pcol = rgb(int(rf), int(gf), int(bf)) }
+                    cut := 0
                     out := pcol
                     if mode == 1 {
                         nz := hh(px / 4 + 17, py / 3 + 5) % 100
@@ -357,12 +358,16 @@ func fill(f, sx0, sy0, iz0, sx1, sy1, iz1, sx2, sy2, iz2, col, mode, alpha, glow
                             iy := ((int(vv) * tx.im.h) / 1024) % tx.im.h
                             if ix < 0 { ix = ix + tx.im.w }
                             if iy < 0 { iy = iy + tx.im.h }
-                            tc := tx.im.px[iy * tx.im.w + ix] % 16777216
+                            tpx := tx.im.px[iy * tx.im.w + ix]
+                            tc := tpx % 16777216
                             out = rgb(cr(tc) * cr(pcol) * 17 / 2550, cg(tc) * cg(pcol) * 17 / 2550, cb(tc) * cb(pcol) * 17 / 2550)
+                            if tpx / 16777216 < 128 { cut = 1 }
                         }
-                        f.z[at] = iz
-                        f.px[at] = out
-                        if glow > 0 { f.e[at] = out } else { f.e[at] = 0 }
+                        if cut == 0 {
+                            f.z[at] = iz
+                            f.px[at] = out
+                            if glow > 0 { f.e[at] = out } else { f.e[at] = 0 }
+                        }
                     }
                 }
                 zf = zf + zs

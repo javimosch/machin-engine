@@ -1,7 +1,8 @@
 // flight: a believable spaceship in atmosphere, simulated by JoltPhysics (rigid body + heightfield terrain) with forces from
 // an aerodynamic + thruster model written in MFL. Ship state seen by the rest of the engine is integers (mm, mm/s, ...).
 // Inputs (bits): 1 throttle up, 2 throttle down/reverse, 4 strafe left, 8 strafe right, 16 roll left, 32 roll right,
-//   64 vertical thrusters up, 128 vertical thrusters down, 256 afterburner, 512 VTOL hover assist, 1024 terrain assist;
+//   64 vertical thrusters up, 128 vertical thrusters down, 256 afterburner, 512 VTOL hover assist, 1024 terrain assist,
+//   2048 force rain, 4096 head look (ALT): the analog fields then turn the pilot's head instead of commanding the ship;
 //   bits 16.. (value / 65536): analog yaw rate command, bits 28..: analog pitch rate command, in 0.05 degree units per tick.
 extern "jx" {
     link "jxshim"
@@ -48,6 +49,8 @@ type Ship struct {
     tz int
     hit int
     rain int
+    hy int
+    hp int
 }
 
 func SH_MASS() (m) { m = 18000.0 }
@@ -152,7 +155,7 @@ func ship_start() (s) {
     fl_tile(2000, 0 - 1000)
     f := qrot(q[0], q[1], q[2], q[3], 0.0, 0.0, 1.0)
     jx_ship_create(SH_HX(), SH_HY(), SH_HZ(), SH_MASS(), hx, h + 380.0, hz, q[0], q[1], q[2], q[3], f[0] * 160.0, f[1] * 160.0, f[2] * 160.0)
-    s = Ship{0, 0, 0, 0, 0, 0, 0, 0, 0, 650, 0, 380000, 0, 0, 0, 1000000, 0, 0, 0, 0, 100, 2000, 0 - 1000, 0, 0}
+    s = Ship{0, 0, 0, 0, 0, 0, 0, 0, 0, 650, 0, 380000, 0, 0, 0, 1000000, 0, 0, 0, 0, 100, 2000, 0 - 1000, 0, 0, 0, 0}
     s = ship_read(s, 0)
 }
 
@@ -292,8 +295,18 @@ func ship_step(s, bits, tick) (o) {
     if dyw >= 2048 { dyw = dyw - 4096 }
     dpt := (bits / 268435456) % 4096
     if dpt >= 2048 { dpt = dpt - 4096 }
+    head := (bits & 4096) != 0
     cmdyaw := float(dyw) * 0.05 * 60.0 * 0.0174533
     cmdpit := float(dpt) * 0.05 * 60.0 * 0.0174533
+    if head {
+        cmdyaw = 0.0
+        cmdpit = 0.0
+        o.hy = clampi(o.hy + dyw * 5, 0 - 15000, 15000)
+        o.hp = clampi(o.hp + dpt * 5, 0 - 7500, 7500)
+    } else {
+        o.hy = o.hy - o.hy / 7
+        o.hp = o.hp - o.hp / 7
+    }
     cmdroll := 0.0
     if (bits & 16) != 0 { cmdroll = 2.4 }
     if (bits & 32) != 0 { cmdroll = 0.0 - 2.4 }
@@ -353,9 +366,13 @@ func fl_cam_of(s, tick) (c) {
     amp := spd / 300.0 * 0.1
     jx := float(hh(tick / 2, 31) % 200 - 100) / 100.0 * amp
     jy := float(hh(tick / 2, 37) % 200 - 100) / 100.0 * amp
-    yw := float(s.yaw) * 0.01 * 0.0174533 + jx * 0.0174533
-    pt := float(s.pit) * 0.01 * 0.0174533 + jy * 0.0174533
-    rl := float(s.rol) * 0.01 * 0.0174533
+    qs := []float{float(s.qx) / 1000000.0, float(s.qy) / 1000000.0, float(s.qz) / 1000000.0, float(s.qw) / 1000000.0}
+    qh := head_quat(s)
+    qc := qmul(qs[0], qs[1], qs[2], qs[3], qh[0], qh[1], qh[2], qh[3])
+    ec := ship_euler(qc[0], qc[1], qc[2], qc[3])
+    yw := float(ec[0]) * 0.01 * 0.0174533 + jx * 0.0174533
+    pt := float(ec[1]) * 0.01 * 0.0174533 + jy * 0.0174533
+    rl := float(ec[2]) * 0.01 * 0.0174533
     // cockpit sits in the nose, a little above the hull centre
     off := qrot(float(s.qx) / 1000000.0, float(s.qy) / 1000000.0, float(s.qz) / 1000000.0, float(s.qw) / 1000000.0, 0.0, 1.0, 6.0)
     c = Cam{float(s.x) / 1000.0 + off[0], float(s.y) / 1000.0 + off[1], float(s.z) / 1000.0 + off[2], yw, pt, 352.0 / 2.0 / tan(32.0 * 0.0174533), 352, 192, cos(yw), sin(yw), cos(pt), sin(pt), cos(rl), sin(rl), 100000000.0}
@@ -420,4 +437,13 @@ func fly_bot_rollq(s, t) (b) {
     b = 0
     if t < 60 { return 1 }
     if t < 140 { b = 16 }
+}
+
+// the pilot's head relative to the ship: yaw about up, pitch about the right axis (looking up is a negative rotation about x)
+func head_quat(s) (q) {
+    hy := float(s.hy) * 0.01 * 0.0174533
+    hp := float(s.hp) * 0.01 * 0.0174533
+    qa := []float{0.0, sin(hy / 2.0), 0.0, cos(hy / 2.0)}
+    qb := []float{sin(0.0 - hp / 2.0), 0.0, 0.0, cos(0.0 - hp / 2.0)}
+    q = qmul(qa[0], qa[1], qa[2], qa[3], qb[0], qb[1], qb[2], qb[3])
 }

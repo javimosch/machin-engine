@@ -23,36 +23,18 @@ func flight_still_cmd(a) {
     cz := parse_float(opt(a, "--z", "0"))
     cy := parse_float(opt(a, "--y", "900"))
     agl := parse_float(opt(a, "--agl", "0"))
-    if agl > 0.0 { cy = tr_height(cx, cz) + agl }
+    if agl > 0.0 { cy = tr_ground(cx, cz) + agl }
     yw := parse_float(opt(a, "--yaw", "0"))
     pt := parse_float(opt(a, "--pitch", "-6"))
     rl := parse_float(opt(a, "--roll", "0"))
     out := opt(a, "-o", "flight.png")
     cam := fl_cam(cx, cy, cz, yw, pt, rl)
-    f := fb_new(352, 192)
-    tm := cm_alloc(60000)
-    tsh := []int{}
-    i := 0
-    while i < 180000 {
-        tsh = append(tsh, 0)
-        i = i + 1
-    }
+    rig := flrig_new()
     t0 := now_ms()
-    ntri := render_flight_still(cam, f, tm, tsh)
+    render_free(rig, cam, 0)
     t1 := now_ms()
-    ntri = render_flight_still(cam, f, tm, tsh)
+    render_free(rig, cam, 0)
     t2 := now_ms()
-    scl := 4
-    big := []int{}
-    yy := 0
-    while yy < 192 * scl {
-        xx := 0
-        while xx < 352 * scl {
-            big = append(big, f.px[(yy / scl) * 352 + xx / scl])
-            xx = xx + 1
-        }
-        yy = yy + 1
-    }
-    write_file_bytes(out, png_bytes(352 * scl, 192 * scl, big))
-    println("{\"out\":" + json(out) + ",\"tris\":" + str(ntri) + ",\"first_ms\":" + str(t1 - t0) + ",\"frame_ms\":" + str(t2 - t1) + "}")
+    fly_png(rig.f, 4, out)
+    println("{\"out\":" + json(out) + ",\"first_ms\":" + str(t1 - t0) + ",\"frame_ms\":" + str(t2 - t1) + ",\"trees\":" + str(rig.trees.rn[0] + rig.trees.rn[1] + rig.trees.rn[2] + rig.trees.rn[3] + rig.trees.rn[4]) + "}")
 }

@@ -5,6 +5,8 @@ type FlRig struct {
     tsh []int
     cache CMCache
     mir FB
+    trees TreeSys
+    ck CockpitRig
 }
 
 func flrig_new() (r) {
@@ -14,7 +16,7 @@ func flrig_new() (r) {
         tsh = append(tsh, 0)
         i = i + 1
     }
-    r = FlRig{fb_new(352, 192), cm_alloc(70000), tsh, cmc_new(), fb_new(1, 1)}
+    r = FlRig{fb_new(352, 192), cm_alloc(70000), tsh, cmc_new(), fb_new(1, 1), trees_new(), cockpit_new()}
 }
 
 func line_px(f, x0, y0, x1, y1, col, a) {
@@ -100,71 +102,6 @@ func fl_particles(f, cam, s, tick) {
     }
 }
 
-func fl_cockpit(f, cam, s, tick) {
-    sp := sqrt(float(s.vx) * float(s.vx) + float(s.vy) * float(s.vy) + float(s.vz) * float(s.vz)) / 1000.0
-    teal := rgb(96, 236, 208)
-    dim := rgb(40, 120, 110)
-    // canopy rails and dashboard base
-    trap(f, 118, 191, 0, 0, 0, 62, rgb(10, 11, 15), 235)
-    trap(f, 118, 191, 351, 351, 289, 351, rgb(10, 11, 15), 235)
-    trap(f, 176, 191, 0, 351, 0, 351, rgb(12, 13, 18), 240)
-    // two MFD housings
-    trap(f, 128, 191, 80, 150, 64, 168, rgb(22, 26, 34), 250)
-    trap(f, 128, 191, 204, 274, 188, 292, rgb(22, 26, 34), 250)
-    line_px(f, 80, 128, 150, 128, rgb(70, 82, 100), 200)
-    line_px(f, 204, 128, 274, 128, rgb(70, 82, 100), 200)
-    // screens
-    trap(f, 134, 187, 88, 144, 80, 152, rgb(5, 20, 24), 255)
-    trap(f, 134, 187, 212, 268, 204, 276, rgb(5, 20, 24), 255)
-    // left MFD: power management and flight data
-    draw_text(f, 91, 138, "PWR MGMT", dim, 1, 60)
-    draw_text(f, 90, 137, "PWR MGMT", dim, 1, 230)
-    draw_text(f, 90, 146, "SPD " + str(int(sp)), teal, 1, 240)
-    draw_text(f, 90, 155, "ALT " + str(s.y / 1000), teal, 1, 240)
-    draw_text(f, 90, 164, "AGL " + str(s.agl / 1000), teal, 1, 240)
-    draw_text(f, 90, 173, "THR " + str(s.thr / 10) + "%", teal, 1, 240)
-    // throttle bar under the text
-    tw := 54 * s.thr / 1000
-    xx := 0
-    while xx < 54 {
-        col := rgb(14, 50, 52)
-        if xx < tw { col = teal }
-        putmix(f, 90 + xx, 182, col, 245)
-        putmix(f, 90 + xx, 183, col, 245)
-        xx = xx + 1
-    }
-    // right MFD: scan and navigation
-    hdg := (s.yaw / 100) % 360
-    if hdg < 0 { hdg = hdg + 360 }
-    draw_text(f, 214, 137, "SCANNING", dim, 1, 230)
-    draw_text(f, 214, 146, "READY", teal, 1, 240)
-    draw_text(f, 214, 155, "HDG " + str(hdg), teal, 1, 240)
-    draw_text(f, 214, 164, "VS " + str(s.vy / 1000) + " X" + str(s.crashes), teal, 1, 240)
-    draw_text(f, 214, 173, "AOA " + str(s.aoa / 100) + " G " + str(s.gl / 100) + "." + str(s.gl / 10 % 10), teal, 1, 240)
-    if s.vy < 0 - 6000 && s.agl > 0 && s.agl / (0 - s.vy + 1) < 3 && (tick / 8) % 2 == 0 { draw_text(f, 138, 112, "PULL UP", rgb(255, 90, 70), 2, 240) }
-    circle_px(f, 262, 176, 6, dim, 230)
-    // HUD: crosshair, flight path marker, top-left status
-    cxh := rgb(170, 240, 230)
-    line_px(f, 171, 96, 174, 96, cxh, 190)
-    line_px(f, 178, 96, 181, 96, cxh, 190)
-    line_px(f, 176, 91, 176, 94, cxh, 190)
-    p := to_cam(cam, float(s.x) / 1000.0 + float(s.vx) / 1000.0 * 2.0, float(s.y) / 1000.0 + 1.4 + float(s.vy) / 1000.0 * 2.0, float(s.z) / 1000.0 + float(s.vz) / 1000.0 * 2.0)
-    if p[2] > 1.0 {
-        fx := int(176.0 + p[0] / p[2] * cam.focal)
-        fy := int(96.0 - p[1] / p[2] * cam.focal)
-        circle_px(f, fx, fy, 3, cxh, 230)
-        line_px(f, fx - 7, fy, fx - 4, fy, cxh, 230)
-        line_px(f, fx + 4, fy, fx + 7, fy, cxh, 230)
-        line_px(f, fx, fy - 6, fx, fy - 4, cxh, 230)
-    }
-    draw_text(f, 8, 6, "GIMBAL", dim, 1, 220)
-    draw_text(f, 8, 15, "GROUP", dim, 1, 220)
-    draw_text(f, 8, 24, "GUNS (ALL)", teal, 1, 220)
-    trap(f, 12, 22, 60, 76, 52, 84, rgb(190, 205, 215), 120)
-    draw_text(f, 130, 6, "PIP FXD", dim, 1, 200)
-    draw_text(f, 290, 6, str(int(sp)) + " M/S", teal, 1, 230)
-}
-
 func render_fly(rig, s, tick) {
     f := rig.f
     cam := fl_cam_of(s, tick)
@@ -174,6 +111,8 @@ func render_fly(rig, s, tick) {
     v := view_of(cam)
     sky_fill(f, v, cam.focal, cam.y, cam.x, cam.z)
     draw_mesh(f, cam, rig.tm, rig.tsh, 0, rig.mir, tick, ntri)
+    ntr := trees_emit(rig.trees, cam, rig.cache)
+    draw_mesh(f, cam, rig.trees.tm, rig.trees.tsh, 0, rig.mir, tick, ntr)
     water_pass(f, v, cam, tick)
     haze_pass(f, v, cam.focal, cam.zs)
     fl_particles(f, cam, s, tick)
@@ -181,7 +120,8 @@ func render_fly(rig, s, tick) {
     grade_pass(f, tick)
     fl_rain_fx(f, s, tick)
     fl_glass(f, tick)
-    fl_cockpit(f, cam, s, tick)
+    cockpit_draw(f, rig.ck, s, tick)
+    fl_hud(f, cam, s, tick)
 }
 
 // canopy glass: static droplets, dust and a few scratches (seeded, so frames stay deterministic), catching the sun glare
@@ -240,4 +180,21 @@ func fl_rain_fx(f, s, tick) {
         putmix(f, bx + 1, by, rgb(180, 195, 215), 80)
         b = b + 1
     }
+}
+
+// free camera render (stills): the same pipeline without the ship, particles and cockpit
+func render_free(rig, cam, tick) {
+    f := rig.f
+    sd := sun_dir()
+    ntri := cm_build(rig.tm, rig.tsh, cam.x, cam.z, sd[0], sd[1], sd[2], rig.cache)
+    fb_clear(f, 0)
+    v := view_of(cam)
+    sky_fill(f, v, cam.focal, cam.y, cam.x, cam.z)
+    draw_mesh(f, cam, rig.tm, rig.tsh, 0, rig.mir, tick, ntri)
+    ntr := trees_emit(rig.trees, cam, rig.cache)
+    draw_mesh(f, cam, rig.trees.tm, rig.trees.tsh, 0, rig.mir, tick, ntr)
+    water_pass(f, v, cam, tick)
+    haze_pass(f, v, cam.focal, cam.zs)
+    bright_bloom(f)
+    grade_pass(f, tick)
 }

@@ -56,6 +56,12 @@ func fly_shot_cmd(a) {
         s = ship_step(s, bot_pick(a, s, t), t)
         t = t + 1
     }
+    hdp := opt(a, "--head", "")
+    if len(hdp) > 0 {
+        hp2 := split(hdp, ",")
+        s.hy = parse_int(hp2[0]) * 100
+        s.hp = parse_int(hp2[1]) * 100
+    }
     t0 := now_ms()
     render_fly(rig, s, n)
     t1 := now_ms()

@@ -118,6 +118,36 @@ func pilot_step(s, bin, tick) (o) {
                 o.steps = s.steps + 1
             }
         }
+        // E: tag the enemy under the crosshair (within 8 degrees, 200 m): it stays marked on the HUD until it dies
+        if (bin & 32) != 0 && len(s.en) > 0 {
+            vd := (float(o.eyw) + float(o.hy)) * 0.01 * 0.0174533
+            vp := float(o.hp) * 0.01 * 0.0174533
+            bestc := 0.14
+            bi := 0 - 1
+            q := 0
+            while q < len(s.en) / 10 {
+                if s.en[q * 10] > 0 {
+                    ex2 := float(s.en[q * 10 + 1]) / 1000.0 - x
+                    ez2 := float(s.en[q * 10 + 2]) / 1000.0 - z
+                    ey2 := tr_ground(ex2 + x, ez2 + z) + 1.2 - (y + 1.65)
+                    dd2 := sqrt(ex2 * ex2 + ez2 * ez2 + ey2 * ey2)
+                    if dd2 < 200.0 && dd2 > 0.5 {
+                        dot := (ex2 * sin(vd) * cos(vp) + ey2 * sin(vp) + ez2 * cos(vd) * cos(vp)) / dd2
+                        ang := 1.5708 - asin(clampf(dot, 0.0 - 1.0, 1.0))
+                        if ang < bestc {
+                            bestc = ang
+                            bi = q
+                        }
+                    }
+                }
+                q = q + 1
+            }
+            if bi >= 0 && s.en[bi * 10 + 9] == 0 {
+                en3 := ints_copy(s.en)
+                en3[bi * 10 + 9] = 1
+                o.en = en3
+            }
+        }
         o.nz = 0
         if moved > 0.0 { o.nz = 5000 }
         if moved > 0.06 { o.nz = 10000 }

@@ -100,7 +100,7 @@ func fps_weapon(o, s, bin, tick) (r) {
         if r.rld == 0 { r.am = 30 }
         return
     }
-    if (bin & 32) != 0 && s.am < 30 {
+    if (bin & 16) != 0 && s.am < 30 {
         r.rld = 120
         return
     }
@@ -235,7 +235,7 @@ func fps_hud(f, cam, s, tick) {
     k := 0
     while k < len(s.en) / 10 {
         b := k * 10
-        if s.en[b] > 0 {
+        if s.en[b] > 0 && s.en[b + 9] == 1 {
             ex := float(s.en[b + 1]) / 1000.0
             ez := float(s.en[b + 2]) / 1000.0
             dd := int(sqrt((ex - float(s.ex) / 1000.0) * (ex - float(s.ex) / 1000.0) + (ez - float(s.ez) / 1000.0) * (ez - float(s.ez) / 1000.0)))
@@ -248,6 +248,12 @@ func fps_hud(f, cam, s, tick) {
             if s.ej != 4 { fl_marker(f, cam, ex, tr_ground(ex, ez) + 2.4, ez, lab, 0, col) }
         }
         k = k + 1
+    }
+    if len(s.tk) >= 12 && s.ej == 3 && s.tk[8] > 0 {
+        tx := float(s.tk[0]) / 1000.0
+        tz := float(s.tk[1]) / 1000.0
+        td := int(sqrt((tx - float(s.ex) / 1000.0) * (tx - float(s.ex) / 1000.0) + (tz - float(s.ez) / 1000.0) * (tz - float(s.ez) / 1000.0)))
+        fl_marker(f, cam, tx, float(s.tk[2]) / 1000.0 + 3.6, tz, "TANK " + str(td) + "M", 0, rgb(120, 255, 130))
     }
     if s.ej == 4 { return }
     // crosshair

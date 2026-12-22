@@ -389,7 +389,7 @@ func ship_step(s, bits0, tick) (o) {
         cmdpit = 0.0
         o.hy = clampi(o.hy + dyw * 5, 0 - 12000, 12000)
         o.hp = clampi(o.hp + dpt * 5, 0 - 4500, 6000)
-    } else {
+    } else if s.ej != 3 && s.ej != 5 {
         o.hy = o.hy - o.hy / 7
         o.hp = o.hp - o.hp / 7
     }

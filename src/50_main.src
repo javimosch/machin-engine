@@ -1,0 +1,174 @@
+func usage() {
+    println("{\"error\":\"usage: eng-read shot PLANDIR [--tick N] [--time HH:MM] [--region x,y,w,h] -o out.png | run PLANDIR [--ticks N] [--hash-every K] [--region x,y,w,h]\"}")
+    exit(1)
+}
+
+func main() {
+    a := args()
+    if len(a) < 3 { usage() }
+    verb := a[1]
+    dir := a[2]
+    if verb == "street" {
+        street_cli(a)
+        return
+    }
+    if verb == "record" || verb == "verify" || verb == "golden" {
+        replay_cli(a)
+        return
+    }
+    if verb == "swarm" { swarm_cmd(a)
+        return }
+    if verb == "swarm-run" { swarm_run_cmd(a)
+        return }
+    if verb == "explain" { explain_cmd(a)
+        return }
+    if verb == "diff" { entities_diff_cmd(a)
+        return }
+    if verb == "snapshot" { snapshot_cmd(a)
+        return }
+    if verb == "resume" { resume_cmd(a)
+        return }
+    if verb == "shot-at" { shotat_cmd(a)
+        return }
+    if verb == "profile" { profile_cmd(a)
+        return }
+    tick := 0
+    ticks := 600
+    every := 60
+    out := "out.png"
+    region := []float{0.0, 0.0, 0.0, 0.0}
+    tmin := 0 - 1
+    i := 3
+    while i < len(a) {
+        if a[i] == "--tick" && i + 1 < len(a) { tick = parse_int(a[i + 1])
+            i = i + 1 } else if a[i] == "--ticks" && i + 1 < len(a) { ticks = parse_int(a[i + 1])
+            i = i + 1 } else if a[i] == "--hash-every" && i + 1 < len(a) { every = parse_int(a[i + 1])
+            i = i + 1 } else if a[i] == "--time" && i + 1 < len(a) { tmin = hhmm(a[i + 1])
+            i = i + 1 } else if a[i] == "-o" && i + 1 < len(a) { out = a[i + 1]
+            i = i + 1 } else if a[i] == "--region" && i + 1 < len(a) {
+            p := split(a[i + 1], ",")
+            if len(p) != 4 { usage() }
+            region = []float{parse_float(p[0]), parse_float(p[1]), parse_float(p[2]), parse_float(p[3])}
+            i = i + 1
+        } else { usage() }
+        i = i + 1
+    }
+    sc := load_scene(dir, region)
+    if len(sc.err) > 0 {
+        println("{\"error\":" + json(sc.err) + "}")
+        exit(1)
+    }
+    if tmin >= 0 { sc.start_min = tmin }
+    c := canvas_new(320, 180)
+    if verb == "shot" {
+        render(sc, c, tick)
+        if write_file_bytes(out, png_bytes(c.w, c.h, c.px)) < 0 {
+            println("{\"error\":\"cannot write " + out + "\"}")
+            exit(1)
+        }
+        println("{\"out\":" + json(out) + ",\"tick\":" + str(tick) + ",\"hash\":\"" + frame_hash(c) + "\",\"lots\":" + str(len(sc.lots)) + ",\"roads\":" + str(len(sc.roads)) + ",\"emitters\":" + str(len(sc.ex)) + ",\"region\":[" + str(sc.rx) + "," + str(sc.ry) + "," + str(sc.rw) + "," + str(sc.rh) + "]}")
+        return
+    }
+    if verb == "run" {
+        t := 0
+        while t < ticks {
+            render(sc, c, t)
+            if t % every == 0 { println("{\"tick\":" + str(t) + ",\"hash\":\"" + frame_hash(c) + "\"}") }
+            t = t + 1
+        }
+        return
+    }
+    usage()
+}
+
+// eng-read street ALLEY.dec PLANDIR [--tick N] [--cam x,y,z,yawdeg,pitchdeg] [--scale 4] -o out.png | run: --ticks N --hash-every K
+func street_cli(a) {
+    decp := a[2]
+    plan := a[3]
+    tick := 0
+    ticks := 300
+    every := 60
+    scl := 4
+    out := "street.png"
+    verb2 := "shot"
+    camflag := false
+    cx := 0.1
+    cy := 1.5
+    cz := 0.0 - 1.8
+    yaw := 0.0
+    pit := 0.0 - 1.2
+    i := 4
+    while i < len(a) {
+        if a[i] == "--tick" { tick = parse_int(a[i + 1])
+            i = i + 1 } else if a[i] == "--ticks" { ticks = parse_int(a[i + 1])
+            i = i + 1 } else if a[i] == "--hash-every" { every = parse_int(a[i + 1])
+            i = i + 1 } else if a[i] == "--scale" { scl = parse_int(a[i + 1])
+            i = i + 1 } else if a[i] == "-o" { out = a[i + 1]
+            i = i + 1 } else if a[i] == "run" { verb2 = "run" } else if a[i] == "--cam" {
+            camflag = true
+            p := split(a[i + 1], ",")
+            cx = parse_float(p[0])
+            cy = parse_float(p[1])
+            cz = parse_float(p[2])
+            yaw = parse_float(p[3])
+            pit = parse_float(p[4])
+            i = i + 1
+        }
+        i = i + 1
+    }
+    sc := load_scene(plan, []float{0.0, 0.0, 0.0, 0.0})
+    if len(sc.err) > 0 {
+        println("{\"error\":" + json(sc.err) + "}")
+        exit(1)
+    }
+    sheet := decp
+    sl := len(sheet) - 1
+    while sl >= 0 && sheet[sl:sl + 1] != "/" { sl = sl - 1 }
+    sheet = sheet[0:sl + 1] + "../data/fx/smoke_a.png"
+    if sl < 0 { sheet = "../data/fx/smoke_a.png" }
+    sc.sheet = png_decode(read_file_bytes(sheet))
+    al := load_alley(decp)
+    if len(al.err) > 0 {
+        println("{\"error\":" + json(al.err) + "}")
+        exit(1)
+    }
+    if al.hascam == 1 && !camflag {
+        cx = al.camx
+        cy = al.camy
+        cz = al.camz
+        yaw = al.camyaw
+        pit = al.campit
+    }
+    W := 352
+    H := 192
+    cam := Cam{cx, cy, cz, yaw * 0.0174533, pit * 0.0174533, float(W) / 2.0 / tan(31.0 * 0.0174533), W, H, cos(yaw * 0.0174533), sin(yaw * 0.0174533), cos(pit * 0.0174533), sin(pit * 0.0174533)}
+    f := fb_new(W, H)
+    mir := fb_new(W, H)
+    if verb2 == "run" {
+        t := 0
+        while t < ticks {
+            arena {
+                render_street(sc, al, cam, f, mir, t)
+                if t % every == 0 { println("{\"tick\":" + str(t) + ",\"hash\":\"" + frame_hash(Canvas{W, H, f.px}) + "\"}") }
+            }
+            t = t + 1
+        }
+        return
+    }
+    render_street(sc, al, cam, f, mir, tick)
+    big := []int{}
+    yy := 0
+    while yy < H * scl {
+        xx := 0
+        while xx < W * scl {
+            big = append(big, f.px[(yy / scl) * W + xx / scl])
+            xx = xx + 1
+        }
+        yy = yy + 1
+    }
+    if write_file_bytes(out, png_bytes(W * scl, H * scl, big)) < 0 {
+        println("{\"error\":\"cannot write " + out + "\"}")
+        exit(1)
+    }
+    println("{\"out\":" + json(out) + ",\"tick\":" + str(tick) + ",\"hash\":\"" + frame_hash(Canvas{W, H, f.px}) + "\",\"tris\":" + str(len(al.m.col)) + ",\"lights\":" + str(len(al.lights)) + ",\"walkers\":" + str(len(al.walkers)) + "}")
+}

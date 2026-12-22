@@ -1,0 +1,140 @@
+// PNG writing: an RGB picture from packed 0xRRGGBB integers.
+
+func put32(p, at, v) {
+    poke_u8(p, at, (v / 16777216) % 256)
+    poke_u8(p, at+1, (v / 65536) % 256)
+    poke_u8(p, at+2, (v / 256) % 256)
+    poke_u8(p, at+3, v % 256)
+}
+
+func be_bytes(v) (b) {
+    p := alloc(4)
+    put32(p, 0, v)
+    b = ptr_bytes(p, 4)
+    free(p)
+}
+
+func chunk(tag, data) (c) {
+    body := bytes_concat(bytes(tag), data)
+    c = bytes_concat(bytes_concat(be_bytes(len(data)), body), be_bytes(crc32(body)))
+}
+
+func png_bytes(w, h, px) (out) {
+    stride := w * 3 + 1
+    n := stride * h
+    p := alloc(n)
+    y := 0
+    while y < h {
+        poke_u8(p, y * stride, 0)
+        x := 0
+        while x < w {
+            v := px[y*w+x]
+            at := y*stride + 1 + x*3
+            poke_u8(p, at, (v / 65536) % 256)
+            poke_u8(p, at+1, (v / 256) % 256)
+            poke_u8(p, at+2, v % 256)
+            x = x + 1
+        }
+        y = y + 1
+    }
+    raw := ptr_bytes(p, n)
+    free(p)
+    hd := alloc(13)
+    put32(hd, 0, w)
+    put32(hd, 4, h)
+    poke_u8(hd, 8, 8)
+    poke_u8(hd, 9, 2)
+    poke_u8(hd, 10, 0)
+    poke_u8(hd, 11, 0)
+    poke_u8(hd, 12, 0)
+    ihdr := ptr_bytes(hd, 13)
+    free(hd)
+    out = bytes_concat(from_hex("89504e470d0a1a0a"), chunk("IHDR", ihdr))
+    out = bytes_concat(out, chunk("IDAT", zlib_compress(raw, 6)))
+    out = bytes_concat(out, chunk("IEND", bytes("")))
+}
+
+// ---- PNG decode: 8-bit RGBA / RGB, non-interlaced. Returns ints a*16777216 + r*65536 + g*256 + b.
+type Img struct {
+    w int
+    h int
+    px []int
+}
+
+func be32(p, at) (v) { v = peek_u8(p, at) * 16777216 + peek_u8(p, at+1) * 65536 + peek_u8(p, at+2) * 256 + peek_u8(p, at+3) }
+
+func iabs(v) (r) { r = v
+    if v < 0 { r = 0 - v } }
+
+func paeth(a, b, c) (r) {
+    p := a + b - c
+    pa := iabs(p - a)
+    pb := iabs(p - b)
+    pc := iabs(p - c)
+    r = c
+    if pa <= pb && pa <= pc { r = a } else if pb <= pc { r = b }
+}
+
+func png_decode(raw) (im) {
+    im = Img{0, 0, []int{}}
+    n := len(raw)
+    if n < 40 { return im }
+    p := alloc(n)
+    poke_bytes(p, 0, raw)
+    w := be32(p, 16)
+    h := be32(p, 20)
+    ct := peek_u8(p, 25)
+    bpp := 4
+    if ct == 2 { bpp = 3 }
+    if peek_u8(p, 24) != 8 || (ct != 6 && ct != 2) || peek_u8(p, 28) != 0 { free(p)
+        return im }
+    at := 8
+    idat := bytes("")
+    while at + 8 <= n {
+        ln := be32(p, at)
+        if peek_u8(p, at + 4) == 73 && peek_u8(p, at + 5) == 68 && peek_u8(p, at + 6) == 65 {
+            idat = bytes_concat(idat, ptr_bytes(p + (at + 8), ln))
+        }
+        at = at + 12 + ln
+    }
+    free(p)
+    z := zlib_decompress(idat)
+    stride := w * bpp
+    if len(z) != (stride + 1) * h { return im }
+    q := alloc(len(z))
+    poke_bytes(q, 0, z)
+    o := alloc(stride * h)
+    y := 0
+    while y < h {
+        f := peek_u8(q, y * (stride + 1))
+        i := 0
+        while i < stride {
+            x := peek_u8(q, y * (stride + 1) + 1 + i)
+            a := 0
+            if i >= bpp { a = peek_u8(o, y * stride + i - bpp) }
+            b := 0
+            if y > 0 { b = peek_u8(o, (y - 1) * stride + i) }
+            c := 0
+            if y > 0 && i >= bpp { c = peek_u8(o, (y - 1) * stride + i - bpp) }
+            v := x
+            if f == 1 { v = x + a } else if f == 2 { v = x + b } else if f == 3 { v = x + (a + b) / 2 } else if f == 4 { v = x + paeth(a, b, c) }
+            poke_u8(o, y * stride + i, v % 256)
+            i = i + 1
+        }
+        y = y + 1
+    }
+    px := []int{}
+    i := 0
+    while i < w * h {
+        r := peek_u8(o, i * bpp)
+        g := peek_u8(o, i * bpp + 1)
+        b := peek_u8(o, i * bpp + 2)
+        a := 255
+        if bpp == 4 { a = peek_u8(o, i * bpp + 3) }
+        px = append(px, a * 16777216 + r * 65536 + g * 256 + b)
+        i = i + 1
+    }
+    free(q)
+    free(o)
+    im = Img{w, h, px}
+}

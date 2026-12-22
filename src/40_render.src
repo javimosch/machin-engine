@@ -1,0 +1,145 @@
+// render: a pure function of (scene, tick). No state carried between frames, so shot --tick N is free.
+func day_pct(minute_x1000) (p) {
+    tbl := []int{22, 22, 22, 22, 24, 30, 45, 65, 85, 100, 100, 100, 100, 100, 100, 95, 85, 70, 50, 35, 28, 24, 22, 22}
+    t := minute_x1000 % 1440000
+    h := t / 60000
+    r := t % 60000
+    p = tbl[h % 24] + (tbl[(h + 1) % 24] - tbl[h % 24]) * r / 60000
+}
+
+func game_t(sc, tick) (t) { t = sc.start_min * 1000 + tick * sc.clock * 1000 / 3600 }
+
+func wx(sc, x) (px) { px = int(floor((x - sc.rx) * 1000.0 / sc.rw * 320.0 / 1000.0)) }
+func wy(sc, y) (py) { py = int(floor((y - sc.ry) * 180.0 / sc.rh)) }
+
+func render(sc, c, tick) {
+    W := c.w
+    H := c.h
+    t := game_t(sc, tick)
+    dp := day_pct(t)
+    rain := wx_at(sc, sc.wrain, t)
+    vis := wx_at(sc, sc.wvis, t)
+    mpp := sc.rw / float(W)
+    // ground: the plan's cyberpunk ground, dimmed by the hour, darker when wet
+    wet := 100 - rain * 30 / 1000
+    g := scale3(rgb(51, 56, 69), dp * wet / 100)
+    i := 0
+    while i < W * H {
+        c.px[i] = g
+        i = i + 1
+    }
+    // roads
+    q := 0
+    while q < len(sc.roads) {
+        r := sc.roads[q]
+        th := int(r.w / mpp)
+        if th < 1 { th = 1 }
+        base := rgb(40, 44, 58)
+        if r.cls == 1 { base = rgb(52, 56, 72) }
+        if r.cls == 2 { base = rgb(62, 66, 84) }
+        gl := rain * 160 / 1000
+        j := 1
+        while j < len(r.xs) {
+            thickline(c, wx(sc, r.xs[j - 1]), wy(sc, r.ys[j - 1]), wx(sc, r.xs[j]), wy(sc, r.ys[j]), th, scale3(base, dp * wet / 100 + 70), 255, q * 31 + j, tick, gl)
+            j = j + 1
+        }
+        q = q + 1
+    }
+    // lots: walls by programme, lit windows and flickering neon by night
+    pr := []int{205, 176, 232, 90, 120, 150, 190, 160, 245, 60}
+    pg := []int{170, 118, 190, 112, 120, 150, 162, 130, 245, 172}
+    pb := []int{120, 108, 60, 176, 132, 140, 100, 80, 245, 110}
+    lit := 80 - dp * 6 / 10
+    z := 0
+    while z < len(sc.lots) {
+        l := sc.lots[z]
+        z = z + 1
+        reach := sqrt(l.hw * l.hw + l.hd * l.hd)
+        x0 := wx(sc, l.x - reach)
+        x1 := wx(sc, l.x + reach)
+        y0 := wy(sc, l.y - reach)
+        y1 := wy(sc, l.y + reach)
+        wall := scale3(rgb(pr[l.prog], pg[l.prog], pb[l.prog]), dp * 55 / 100 + 8)
+        neon := rgb(255, 60, 200)
+        nk := hh(l.id, 7) % 3
+        if nk == 1 { neon = rgb(40, 230, 255) }
+        if nk == 2 { neon = rgb(255, 170, 60) }
+        blink := hh(l.id, tick / 5) % 100 < sc.flicker
+        yy := y0
+        while yy <= y1 {
+            xx := x0
+            while xx <= x1 {
+                mx := sc.rx + (float(xx) + 0.5) * mpp - l.x
+                my := sc.ry + (float(yy) + 0.5) * mpp - l.y
+                lx := mx * l.cs - my * l.sn
+                ly := mx * l.sn + my * l.cs
+                if abs(lx) <= l.hw && abs(ly) <= l.hd {
+                    col := wall
+                    if (xx + yy) % 3 == 0 && hh(l.id * 131 + xx, yy) % 100 < lit {
+                        col = rgb(255, 200, 110)
+                        if (l.prog == 2 || l.prog == 3) && !blink { col = neon }
+                    }
+                    put(c, xx, yy, col)
+                }
+                xx = xx + 1
+            }
+            yy = yy + 1
+        }
+    }
+    // smoke plumes from the emitter bulk, drawn from the etincelle flipbook (frame_px 64, 8 columns)
+    LIFE := 240
+    e := 0
+    while e < len(sc.ex) {
+        if in_reg(sc, sc.ex[e], sc.ey[e], 60.0) && sc.sheet.w > 0 {
+            k := 0
+            while k < 3 {
+                age := (tick + hh(e, k) % LIFE) % LIFE
+                fr := age * 64 / LIFE
+                sz := int(sc.esize[e] * 2.0 / mpp)
+                sz = clampi(sz, 10, 44)
+                cx := wx(sc, sc.ex[e]) + age * 10 / LIFE
+                cy := wy(sc, sc.ey[e]) - age * 14 / LIFE
+                ox := (fr % 8) * 64
+                oy := (fr / 8) * 64
+                dy := 0
+                while dy < sz {
+                    dx := 0
+                    while dx < sz {
+                        s := sc.sheet.px[(oy + dy * 64 / sz) * sc.sheet.w + ox + dx * 64 / sz]
+                        a := s / 16777216
+                        if a > 0 { putmix(c, cx + dx - sz / 2, cy + dy - sz, scale3(s % 16777216, dp / 2 + 45), a * 150 / 255) }
+                        dx = dx + 1
+                    }
+                    dy = dy + 1
+                }
+                k = k + 1
+            }
+        }
+        e = e + 1
+    }
+    // rain: seeded streaks, position a pure function of (i, tick)
+    n := 260 * rain / 1000
+    s := 0
+    while s < n {
+        h1 := hh(s, sc.seed)
+        sp := 5 + h1 % 4
+        x := (h1 / 7 % W + tick * sp / 5) % W
+        y := (h1 / 11 % H + tick * sp) % H
+        d := 0
+        while d < 4 {
+            putmix(c, x - d, y - d * 2, rgb(170, 205, 235), 150 - d * 35)
+            d = d + 1
+        }
+        s = s + 1
+    }
+    // haze from visibility (metres): none at 4000+, up to ~35% at 0
+    if vis < 4000 {
+        a := (4000 - vis) * 90 / 4000
+        fog := scale3(rgb(60, 90, 110), dp / 2 + 40)
+        i = 0
+        while i < W * H {
+            c.px[i] = mix(c.px[i], fog, a)
+            i = i + 1
+        }
+    }
+}

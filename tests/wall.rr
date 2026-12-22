@@ -1,0 +1,12 @@
+eng-replay 1
+scene d78ebe6619dd1b1c
+plan 99152c4db8d67214
+ticks 200
+every 50
+bot wall
+inputs 1:40 4:160
+check 0 90f95fc1 be6097beb83a280c
+check 50 546b2bc6 ce8c3a1752fbf0ae
+check 100 1e995e21 8866c4da94279646
+check 150 1e995e21 155ce9db2c1b5687
+check 199 1e995e21 b7f88e39e04f29be

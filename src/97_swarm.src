@@ -1,0 +1,199 @@
+// swarm: many seeded headless runs of the same scene with random-policy bots; invariants checked each tick,
+// aggregate metrics, failing seeds saved as replayable recordings. Parallel = child processes via exec.
+func rand_next(x) (n) { n = (x * 1103515245 + 12345) % 2147483648 }
+
+func policy_bits(r) (b) {
+    k := (r / 65536) % 16
+    b = IN_FWD()
+    if k == 6 { b = IN_FWD() | IN_TURN_L() } else if k == 7 { b = IN_FWD() | IN_TURN_R() } else if k == 8 { b = IN_TURN_L() } else if k == 9 { b = IN_TURN_R() } else if k == 10 { b = IN_STRAFE_L() } else if k == 11 { b = IN_STRAFE_R() } else if k == 12 { b = IN_BACK() } else if k == 13 { b = IN_FWD() | IN_STRAFE_L() } else if k == 14 { b = IN_FWD() | IN_STRAFE_R() } else if k == 15 { b = IN_PITCH_UP() }
+}
+
+func seed_bits(seed, ticks) (bits) {
+    bits = []int{}
+    x := seed * 7919 + 17
+    cur := 0
+    t := 0
+    while t < ticks {
+        if t % 30 == 0 {
+            x = rand_next(x)
+            x = rand_next(x)
+            cur = policy_bits(x)
+        }
+        bits = append(bits, cur)
+        t = t + 1
+    }
+}
+
+// the invariants of this scene; the empty string means the tick is fine
+func violation(al, cs) (v) {
+    v = ""
+    fz := float(cs.z) / 1600.0
+    fx := float(cs.x) / 1600.0
+    if hit_at(al, cs.x, cs.z) >= 0 { v = "camera inside a collider" }
+    if fz > 78.0 { v = "walked through the far tower (no collider)" }
+    if fz < 0.0 - 8.0 { v = "left the lane through the open near end" }
+    if fx > 3.0 || fx < 0.0 - 3.0 { v = "left the lane sideways" }
+}
+
+func near_walker(al, cs, tick) (y) {
+    y = 0
+    cx := float(cs.x) / 1600.0
+    cz := float(cs.z) / 1600.0
+    k := 0
+    while k < len(al.walkers) {
+        w := al.walkers[k]
+        dz := walker_pos(w, tick) - cz
+        dx := w.x - cx
+        if dx * dx + dz * dz < 0.36 { y = 1 }
+        k = k + 1
+    }
+}
+
+func rr_write(ctx, decp, plan, bits, every, botn, out) (ok) {
+    f := fb_new(352, 192)
+    mir := fb_new(352, 192)
+    cs := cam_start(ctx.al)
+    txt := "eng-replay 1\nscene " + text_hash(read_file(decp)) + "\nplan " + text_hash(read_file(plan + "/plan.json")) + "\nticks " + str(len(bits)) + "\nevery " + str(every) + "\nbot " + botn + "\n"
+    cks := ""
+    t := 0
+    while t < len(bits) {
+        cs = step_ev(ctx.al, cs, bits[t]).s
+        if t % every == 0 || t == len(bits) - 1 {
+            cks = cks + "check " + str(t) + " " + hex8(camhash(cs)) + " " + frame_at(ctx, cs, t, f, mir) + "\n"
+        }
+        t = t + 1
+    }
+    ok = write_file(out, txt + "inputs " + rle_of(bits) + "\n" + cks)
+}
+
+// child: seeds A..B sequentially, one JSON line per seed; saves failing seeds into --out
+func swarm_run_cmd(a) {
+    ctx := ctx_load(a[2], a[3])
+    if len(ctx.err) > 0 {
+        println("{\"error\":" + json(ctx.err) + "}")
+        exit(1)
+    }
+    s0 := parse_int(opt(a, "--from", "1"))
+    s1 := parse_int(opt(a, "--to", "1"))
+    ticks := parse_int(opt(a, "--ticks", "1200"))
+    outdir := opt(a, "--out", "")
+    f := fb_new(352, 192)
+    mir := fb_new(352, 192)
+    seed := s0
+    while seed <= s1 {
+        bits := seed_bits(seed, ticks)
+        cs := cam_start(ctx.al)
+        blocked := 0
+        nearw := 0
+        viol := ""
+        vt := 0 - 1
+        dist := 0
+        t := 0
+        while t < ticks {
+            r := step_ev(ctx.al, cs, bits[t])
+            if len(r.ev) > 0 { blocked = blocked + 1 }
+            dx := r.s.x - cs.x
+            dz := r.s.z - cs.z
+            dist = dist + iabs(dx) + iabs(dz)
+            cs = r.s
+            if near_walker(ctx.al, cs, t) == 1 { nearw = nearw + 1 }
+            if len(viol) == 0 {
+                vv := violation(ctx.al, cs)
+                if len(vv) > 0 {
+                    viol = vv
+                    vt = t
+                }
+            }
+            t = t + 1
+        }
+        fh := frame_at(ctx, cs, ticks - 1, f, mir)
+        saved := ""
+        if len(viol) > 0 && len(outdir) > 0 {
+            saved = outdir + "/seed_" + str(seed) + ".rr"
+            rr_write(ctx, a[2], a[3], bits, 300, "swarm:" + str(seed), saved)
+        }
+        println("{\"seed\":" + str(seed) + ",\"ticks\":" + str(ticks) + ",\"distance_m\":" + str(dist / 1600) + ",\"blocked_ticks\":" + str(blocked) + ",\"near_walker_ticks\":" + str(nearw) + ",\"cam\":\"" + hex8(camhash(cs)) + "\",\"frame\":\"" + fh + "\",\"violation\":" + json(viol) + ",\"violation_tick\":" + str(vt) + ",\"recording\":" + json(saved) + "}")
+        seed = seed + 1
+    }
+}
+
+func swarm_job(self, decp, plan, s0, s1, ticks, outdir, ch) {
+    code, out, err := exec(self + " swarm-run " + decp + " " + plan + " --from " + str(s0) + " --to " + str(s1) + " --ticks " + str(ticks) + " --out " + outdir)
+    ch <- str(code) + "\n" + out
+}
+
+func swarm_cmd(a) {
+    decp := a[2]
+    plan := a[3]
+    n := parse_int(opt(a, "--seeds", "16"))
+    ticks := parse_int(opt(a, "--ticks", "1200"))
+    procs := parse_int(opt(a, "--procs", "4"))
+    outdir := opt(a, "--out", "swarm-out")
+    mc, mo, me := exec("mkdir -p " + outdir)
+    self := args()[0]
+    t0 := now_ms()
+    ch := make(chan string)
+    per := (n + procs - 1) / procs
+    jobs := 0
+    s := 1
+    while s <= n {
+        e := s + per - 1
+        if e > n { e = n }
+        go swarm_job(self, decp, plan, s, e, ticks, outdir, ch)
+        jobs = jobs + 1
+        s = e + 1
+    }
+    lines := []string{}
+    crashes := 0
+    j := 0
+    while j < jobs {
+        m := <-ch
+        parts := split(m, "\n")
+        if parts[0] != "0" { crashes = crashes + 1 }
+        k := 1
+        while k < len(parts) {
+            if len(trim(parts[k])) > 0 && trim(parts[k])[0:1] == "{" { lines = append(lines, trim(parts[k])) }
+            k = k + 1
+        }
+        j = j + 1
+    }
+    sumb := 0
+    maxb := 0
+    maxbs := 0
+    minb := 1000000000
+    nviol := 0
+    vs := ""
+    hashes := []string{}
+    k := 0
+    while k < len(lines) {
+        b := int(jf(lines[k], ".blocked_ticks", 0.0))
+        sd := int(jf(lines[k], ".seed", 0.0))
+        sumb = sumb + b
+        if b > maxb { maxb = b
+            maxbs = sd }
+        if b < minb { minb = b }
+        vsr, _ := json_get(lines[k], ".violation")
+        if len(vsr) > 2 {
+            nviol = nviol + 1
+            vrec, _ := json_get(lines[k], ".recording")
+            vtk, _ := json_get(lines[k], ".violation_tick")
+            vs = vs + "{\"seed\":" + str(sd) + ",\"violation\":" + vsr + ",\"tick\":" + vtk + ",\"recording\":" + vrec + "},"
+        }
+        fr, _ := json_get(lines[k], ".frame")
+        seen := false
+        q := 0
+        while q < len(hashes) {
+            if hashes[q] == fr { seen = true }
+            q = q + 1
+        }
+        if !seen { hashes = append(hashes, fr) }
+        k = k + 1
+    }
+    if len(vs) > 0 { vs = vs[0:len(vs) - 1] }
+    ms := now_ms() - t0
+    runs := len(lines)
+    mean := 0
+    if runs > 0 { mean = sumb / runs }
+    println("{\"runs\":" + str(runs) + ",\"ticks_each\":" + str(ticks) + ",\"procs\":" + str(jobs) + ",\"child_crashes\":" + str(crashes) + ",\"wall_ms\":" + str(ms) + ",\"runs_per_s\":" + str(runs * 1000 / (ms + 1)) + ",\"distinct_final_frames\":" + str(len(hashes)) + ",\"blocked_ticks\":{\"min\":" + str(minb) + ",\"mean\":" + str(mean) + ",\"max\":" + str(maxb) + ",\"max_seed\":" + str(maxbs) + "},\"violations\":" + str(nviol) + ",\"failing\":[" + vs + "]}")
+    if nviol > 0 || crashes > 0 { exit(90) }
+}

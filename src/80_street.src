@@ -1,0 +1,390 @@
+// street: the frame pipeline. pure function of (alley, plan state, tick).
+func figure(m, x, z, yawdir, coat, tsec, speed, phase, umb, gm) (r) {
+    r = m
+    // walking: legs swing opposite, body bobs; yawdir +1 away from camera, -1 toward it
+    ph := (tsec * speed * 1.8 + phase) * 6.2832
+    sw := sin(ph) * 0.22
+    bob := absf(sin(ph)) * 0.03
+    d := float(yawdir)
+    cc := pal_coat(coat)
+    trousers := scale3(cc, 55)
+    skin := rgb(150, 110, 96)
+    if gm.ok == 1 {
+        yw := 0.0
+        if yawdir < 0 { yw = 3.14159 }
+        r = glb_inst(r, gm, x, bob, z, yw, 1.72, 150, 1, pal_coat(coat), ph, 0.55)
+    } else {
+    r = box(r, x - 0.1, 0.42 + bob, z + d * sw, 0.065, 0.42, 0.08, 0.0, trousers, 0, 0)
+    r = box(r, x + 0.1, 0.42 + bob, z - d * sw, 0.065, 0.42, 0.08, 0.0, trousers, 0, 0)
+    r = box(r, x, 1.12 + bob, z, 0.22, 0.33, 0.13, 0.0, cc, 0, 0)
+    r = box(r, x, 1.6 + bob, z, 0.1, 0.11, 0.1, 0.0, skin, 0, 0)
+    r = box(r, x - 0.29, 1.1 + bob, z - d * sw * 0.8, 0.05, 0.3, 0.06, 0.0, cc, 0, 0)
+    r = box(r, x + 0.29, 1.1 + bob, z + d * sw * 0.8, 0.05, 0.3, 0.06, 0.0, cc, 0, 0)
+    }
+    if umb >= 0 {
+        uc := pal_umb(umb)
+        r = box(r, x + 0.28, 1.5, z, 0.012, 0.55, 0.012, 0.0, rgb(30, 30, 40), 0, 0)
+        k := 0
+        while k < 8 {
+            a0 := float(k) * 0.7854
+            a1 := float(k + 1) * 0.7854
+            r = tri(r, x + 0.28, 2.18, z, x + 0.28 + cos(a0) * 0.8, 1.98, z + sin(a0) * 0.8, x + 0.28 + cos(a1) * 0.8, 1.98, z + sin(a1) * 0.8, uc, 2, 1)
+            k = k + 1
+        }
+    }
+}
+
+func absf(v) (r) { r = v
+    if v < 0.0 { r = 0.0 - v } }
+
+func wrapz(z0, dz) (r) {
+    span := 46.0
+    t := z0 - 4.0 + dz
+    n := floor(t / span)
+    r = 4.0 + t - n * span
+}
+
+func dyn_mesh(al, tick, camz) (out) {
+    out = mesh_new()
+    tsec := float(tick) / 60.0
+    k := 0
+    while k < len(al.walkers) {
+        w := al.walkers[k]
+        zz := wrapz(w.z, float(w.dir) * w.speed * tsec)
+        gm := al.ped
+        if zz - camz > 15.0 { gm = GModel{[]float{}, []int{}, []int{}, 0.0, 0.0, 0.0, 0.0, 0, "", []float{}, []int{}, []int{}, []Img{}} }
+        out = figure(out, w.x, zz, w.dir, w.coat, tsec, w.speed, w.phase, w.umb, gm)
+        k = k + 1
+    }
+    // the bike (hero): frame, wheels, fork, handlebar, headlight toward bd, rider
+    bd := al.bikedir
+    bz := al.bikez + tsec * al.bikespeed * 0.0 - 0.0
+    if al.bikespeed > 0.0 { bz = al.bikez + tsec * al.bikespeed * bd }
+    bx := al.bikex
+    out = box(out, bx, 0.6, bz, 0.13, 0.18, 0.66, 0.0, rgb(78, 86, 124), 0, 0)
+    out = box(out, bx, 0.34, bz + 0.64 * bd, 0.07, 0.34, 0.34, 0.0, rgb(20, 20, 30), 0, 0)
+    out = box(out, bx, 0.34, bz - 0.64 * bd, 0.07, 0.34, 0.34, 0.0, rgb(20, 20, 30), 0, 0)
+    out = box(out, bx, 0.78, bz + 0.58 * bd, 0.04, 0.3, 0.04, 0.0, rgb(60, 66, 96), 0, 0)
+    out = box(out, bx, 1.05, bz + 0.52 * bd, 0.34, 0.03, 0.04, 0.0, rgb(30, 32, 44), 0, 0)
+    out = box(out, bx, 0.92, bz + 0.7 * bd, 0.13, 0.12, 0.07, 0.0, rgb(255, 250, 225), 0, 1)
+    out = box(out, bx, 0.78, bz - 0.15 * bd, 0.14, 0.06, 0.28, 0.0, rgb(24, 24, 34), 0, 0)
+    out = box(out, bx - 0.1, 0.45, bz - 0.05 * bd, 0.07, 0.4, 0.09, 0.0, rgb(44, 50, 70), 0, 0)
+    out = box(out, bx + 0.1, 0.45, bz - 0.05 * bd, 0.07, 0.4, 0.09, 0.0, rgb(44, 50, 70), 0, 0)
+    out = box(out, bx, 1.2, bz - 0.12 * bd, 0.21, 0.32, 0.14, 0.0, rgb(86, 98, 72), 0, 0)
+    out = box(out, bx - 0.28, 1.08, bz + 0.3 * bd, 0.05, 0.05, 0.3, 0.0, rgb(86, 98, 72), 0, 0)
+    out = box(out, bx + 0.28, 1.08, bz + 0.3 * bd, 0.05, 0.05, 0.3, 0.0, rgb(86, 98, 72), 0, 0)
+    out = box(out, bx, 1.66, bz - 0.1 * bd, 0.12, 0.13, 0.12, 0.0, rgb(30, 34, 50), 0, 0)
+}
+
+func dyn_lights(al, tick) (ls) {
+    ls = []Light{}
+    tsec := float(tick) / 60.0
+    k := 0
+    while k < len(al.walkers) {
+        w := al.walkers[k]
+        if w.umb >= 0 {
+            zz := wrapz(w.z, float(w.dir) * w.speed * tsec)
+            uc := pal_umb(w.umb)
+            ls = append(ls, Light{w.x + 0.28, 1.8, zz, cr(uc), cg(uc), cb(uc), 4.8})
+        }
+        k = k + 1
+    }
+    ls = append(ls, Light{al.bikex, 0.95, al.bikez + 1.4 * al.bikedir, 255, 250, 225, 7.0})
+}
+
+func sky_px(y, h) (c) {
+    t := y * 100 / h
+    c = rgb(18 + (100 - t) * 14 / 100, 34 + (100 - t) * 20 / 100, 54 + (100 - t) * 24 / 100)
+}
+
+func blur_add(f, strength) {
+    w := f.w
+    h := f.h
+    tmp := []int{}
+    i := 0
+    while i < w * h {
+        tmp = append(tmp, 0)
+        i = i + 1
+    }
+    y := 0
+    while y < h {
+        x := 0
+        while x < w {
+            sr := 0
+            sg := 0
+            sb := 0
+            d := 0 - 3
+            while d <= 3 {
+                e := f.e[y * w + clampi(x + d, 0, w - 1)]
+                sr = sr + cr(e)
+                sg = sg + cg(e)
+                sb = sb + cb(e)
+                d = d + 1
+            }
+            tmp[y * w + x] = rgb(sr / 7, sg / 7, sb / 7)
+            x = x + 1
+        }
+        y = y + 1
+    }
+    y = 0
+    while y < h {
+        x := 0
+        while x < w {
+            sr := 0
+            sg := 0
+            sb := 0
+            d := 0 - 3
+            while d <= 3 {
+                e := tmp[clampi(y + d, 0, h - 1) * w + x]
+                sr = sr + cr(e)
+                sg = sg + cg(e)
+                sb = sb + cb(e)
+                d = d + 1
+            }
+            c := f.px[y * w + x]
+            f.px[y * w + x] = rgb(cr(c) + sr / 7 * strength / 100, cg(c) + sg / 7 * strength / 100, cb(c) + sb / 7 * strength / 100)
+            x = x + 1
+        }
+        y = y + 1
+    }
+}
+
+type StreetCtx struct {
+    al Alley
+    cam Cam
+    main FB
+    mir FB
+    rain int
+    vis int
+    dp int
+}
+
+func draw_mesh(f, cam, m, shade, mirror, mir, tick) {
+    n := len(m.col)
+    t := 0
+    while t < n {
+        kind := m.kind[t]
+        if mirror == 1 && kind != 0 { t = t + 1
+            continue }
+        col := shade[t]
+        if mirror == 1 {
+            ymin := m.v[t * 9 + 1]
+            if m.v[t * 9 + 4] < ymin { ymin = m.v[t * 9 + 4] }
+            if m.v[t * 9 + 7] < ymin { ymin = m.v[t * 9 + 7] }
+            if ymin > 4.5 { t = t + 1
+                continue }
+            col = scale3(col, 62)
+        }
+        q0x := m.v[t * 9]
+        q0y := m.v[t * 9 + 1]
+        q0z := m.v[t * 9 + 2]
+        q1x := m.v[t * 9 + 3]
+        q1y := m.v[t * 9 + 4]
+        q1z := m.v[t * 9 + 5]
+        q2x := m.v[t * 9 + 6]
+        q2y := m.v[t * 9 + 7]
+        q2z := m.v[t * 9 + 8]
+        if mirror == 1 {
+            q0y = 0.0 - q0y
+            q1y = 0.0 - q1y
+            q2y = 0.0 - q2y
+        }
+        mode := 0
+        if kind == 1 { mode = 1 }
+        if kind == 2 { mode = 2 }
+        // inline camera transform (no allocations on the fast path)
+        dx0 := q0x - cam.x
+        dy0 := q0y - cam.y
+        dz0 := q0z - cam.z
+        ax := dx0 * cam.cyw - dz0 * cam.syw
+        az1 := dx0 * cam.syw + dz0 * cam.cyw
+        ay := dy0 * cam.cpt - az1 * cam.spt
+        az := dy0 * cam.spt + az1 * cam.cpt
+        dx1 := q1x - cam.x
+        dy1 := q1y - cam.y
+        dz1 := q1z - cam.z
+        bx := dx1 * cam.cyw - dz1 * cam.syw
+        bz1 := dx1 * cam.syw + dz1 * cam.cyw
+        by := dy1 * cam.cpt - bz1 * cam.spt
+        bz := dy1 * cam.spt + bz1 * cam.cpt
+        dx2 := q2x - cam.x
+        dy2 := q2y - cam.y
+        dz2 := q2z - cam.z
+        cx2 := dx2 * cam.cyw - dz2 * cam.syw
+        cz1 := dx2 * cam.syw + dz2 * cam.cyw
+        cy2 := dy2 * cam.cpt - cz1 * cam.spt
+        cz2 := dy2 * cam.spt + cz1 * cam.cpt
+        if az < 0.15 && bz < 0.15 && cz2 < 0.15 { t = t + 1
+            continue }
+        if az >= 0.15 && bz >= 0.15 && cz2 >= 0.15 {
+            txx := tx_off()
+            if m.tex[t] >= 0 && mirror == 0 {
+                txx = Tx{1, int(m.uv[t * 6] * 1024.0), int(m.uv[t * 6 + 1] * 1024.0), int(m.uv[t * 6 + 2] * 1024.0), int(m.uv[t * 6 + 3] * 1024.0), int(m.uv[t * 6 + 4] * 1024.0), int(m.uv[t * 6 + 5] * 1024.0), m.texs[m.tex[t]]}
+            }
+            fill(f, proj_x(cam, ax, az), proj_y(cam, ay, az), int(1048576.0 / az), proj_x(cam, bx, bz), proj_y(cam, by, bz), int(1048576.0 / bz), proj_x(cam, cx2, cz2), proj_y(cam, cy2, cz2), int(1048576.0 / cz2), col, mode, 150, m.em[t], mir, tick, txx)
+        } else {
+            draw_tri(f, cam, []float{ax, ay, az}, []float{bx, by, bz}, []float{cx2, cy2, cz2}, col, mode, 150, m.em[t], mir, tick)
+        }
+        t = t + 1
+    }
+}
+
+func render_street(sc, al, cam, f, mir, tick) {
+    t := game_t(sc, tick)
+    rain := wx_at(sc, sc.wrain, t)
+    vis := wx_at(sc, sc.wvis, t)
+    W := f.w
+    H := f.h
+    q0 := now_ms()
+    dm := dyn_mesh(al, tick, cam.z)
+    q1 := now_ms()
+    lights := []Light{}
+    k := 0
+    while k < len(al.lights) {
+        lights = append(lights, al.lights[k])
+        k = k + 1
+    }
+    dl := dyn_lights(al, tick)
+    k = 0
+    while k < len(dl) {
+        lights = append(lights, dl[k])
+        k = k + 1
+    }
+    dshade := shade_mesh(dm, lights, cam.x, cam.y, cam.z)
+    q2 := now_ms()
+    // pass A: mirror image into mir
+    fb_clear(mir, rgb(14, 22, 34))
+    draw_mesh(mir, cam, al.m, al.shade, 1, mir, tick)
+    draw_mesh(mir, cam, dm, dshade, 1, mir, tick)
+    q3 := now_ms()
+    // pass B: sky, ground and geometry
+    fb_clear(f, 0)
+    y := 0
+    while y < H {
+        x := 0
+        sk := sky_px(y, H)
+        while x < W {
+            f.px[y * W + x] = sk
+            x = x + 1
+        }
+        y = y + 1
+    }
+    draw_mesh(f, cam, al.m, al.shade, 0, mir, tick)
+    draw_mesh(f, cam, dm, dshade, 0, mir, tick)
+    q4 := now_ms()
+    // steam: etincelle flipbook billboards, depth-tested, alpha blended
+    LIFE := 200
+    s := 0
+    while s < len(al.steams) && sc.sheet.w > 0 {
+        st := al.steams[s]
+        j := 0
+        while j < 3 {
+            age := (tick + hh(s, j) % LIFE) % LIFE
+            fr := age * 64 / LIFE
+            cc := to_cam(cam, st.x, st.y + float(age) * 0.012, st.z)
+            if cc[2] > 0.5 {
+                zi := int(1048576.0 / cc[2])
+                sz := int(st.size * 1.6 * (1.0 + float(age) / 100.0) * cam.focal / cc[2])
+                if sz > 2 {
+                    sx0 := int(float(W) / 2.0 + cc[0] / cc[2] * cam.focal)
+                    sy0 := int(float(H) / 2.0 - cc[1] / cc[2] * cam.focal)
+                    ox := (fr % 8) * 64
+                    oy := (fr / 8) * 64
+                    dy := 0
+                    while dy < sz {
+                        dx := 0
+                        while dx < sz {
+                            px := sx0 + dx - sz / 2
+                            py := sy0 + dy - sz
+                            if px >= 0 && py >= 0 && px < W && py < H {
+                                if zi > f.z[py * W + px] - 4000 {
+                                    sp := sc.sheet.px[(oy + dy * 64 / sz) * sc.sheet.w + ox + dx * 64 / sz]
+                                    a := sp / 16777216
+                                    if a > 0 {
+                                        tint := steam_tint(al, st)
+                                        putmix(f, px, py, tint, a * 175 / 255)
+                                    }
+                                }
+                            }
+                            dx = dx + 1
+                        }
+                        dy = dy + 1
+                    }
+                }
+            }
+            j = j + 1
+        }
+        s = s + 1
+    }
+    q5 := now_ms()
+    // depth fog toward the haze colour (visibility in metres)
+    fogc := rgb(38, 32, 74)
+    i := 0
+    while i < W * H {
+        zi2 := f.z[i]
+        if zi2 > 0 {
+            dist := 1048576 / zi2
+            fa := clampi(dist * 255 / (vis / 2 + 60), 0, 175)
+            f.px[i] = mix(f.px[i], fogc, fa)
+        }
+        i = i + 1
+    }
+    q6 := now_ms()
+    blur_add(f, 70)
+    q7 := now_ms()
+    // rain streaks
+    n := 320 * rain / 1000
+    q := 0
+    while q < n {
+        h1 := hh(q, sc.seed + 5)
+        sp := 6 + h1 % 4
+        rx := (h1 / 7 % W + tick * sp / 7) % W
+        ry := (h1 / 11 % H + tick * sp) % H
+        d := 0
+        while d < 4 {
+            putmix(f, rx - d / 2, ry - d * 2, rgb(190, 220, 245), 140 - d * 30)
+            d = d + 1
+        }
+        q = q + 1
+    }
+    q8 := now_ms()
+    // CRT: dim alternate rows, darken the edges
+    y = 0
+    while y < H {
+        x := 0
+        while x < W {
+            v := 100
+            if y % 2 == 1 { v = 90 }
+            ex := iabs(x * 2 - W) * 100 / W
+            ey := iabs(y * 2 - H) * 100 / H
+            v = v - (ex * ex + ey * ey) / 400
+            f.px[y * W + x] = scale3(f.px[y * W + x], clampi(v, 60, 100))
+            x = x + 1
+        }
+        y = y + 1
+    }
+    q9 := now_ms()
+    sc.prof[0] = q1 - q0
+    sc.prof[1] = q2 - q1
+    sc.prof[2] = q3 - q2
+    sc.prof[3] = q4 - q3
+    sc.prof[4] = q5 - q4
+    sc.prof[5] = q6 - q5
+    sc.prof[6] = q7 - q6
+    sc.prof[7] = q9 - q8 + 0
+}
+
+func steam_tint(al, st) (c) {
+    best := 1000000.0
+    c = rgb(150, 150, 170)
+    k := 0
+    while k < len(al.lights) {
+        l := al.lights[k]
+        dd := (l.x - st.x) * (l.x - st.x) + (l.y - st.y) * (l.y - st.y) + (l.z - st.z) * (l.z - st.z)
+        if dd < best {
+            best = dd
+            c = mix(rgb(160, 160, 180), rgb(l.r, l.g, l.b), 150)
+        }
+        k = k + 1
+    }
+}

@@ -1,0 +1,42 @@
+#!/bin/sh
+# eng-read replay/verify/golden test. usage: tests/run.sh [path-to-eng-read]
+# needs: ./data -> a dir with world/ fx/ glb/ (see README); alley/out = `decor compose alley/alley.dec -o alley/out`
+cd "$(dirname "$0")/.."
+E="${1:-./eng-read}"
+DEC=alley/alley.dec; PLAN=alley/out
+T=$(mktemp -d); pass=0; fail=0
+ok(){ pass=$((pass+1)); echo "ok   $1"; }
+bad(){ fail=$((fail+1)); echo "FAIL $1"; }
+rm -f /tmp/eng-walk.rr
+$E record $DEC $PLAN -o $T/walk.rr --ticks 600 --every 60 >/dev/null && ok "record" || bad "record"
+$E verify $T/walk.rr $DEC $PLAN >/dev/null && ok "verify of an untouched recording exits 0" || bad "verify"
+# committed recording must still verify (catches silent renderer/sim changes)
+$E verify tests/walk.rr $DEC $PLAN >/dev/null && ok "committed tests/walk.rr still verifies" || bad "committed recording diverged"
+# tamper: one input changed at tick 100
+sed 's/^inputs 1:200/inputs 1:100 2:1 1:99/' $T/walk.rr > $T/tamper.rr
+out=$($E verify $T/tamper.rr $DEC $PLAN); rc=$?
+[ $rc -eq 90 ] && echo "$out" | grep -q first_divergent_tick && ok "tampered input detected: $out" || bad "tamper not detected ($rc)"
+# tamper: scene source changed
+sed 's/lantern/lantern /' $DEC > $T/alley2.dec; cp -r $(dirname $DEC)/../data $T/ 2>/dev/null; 
+$E verify $T/walk.rr $T/alley2.dec $PLAN >/dev/null; [ $? -eq 90 ] && ok "scene change detected" || bad "scene change not detected"
+# golden images
+$E golden check tests/golden $DEC $PLAN >/dev/null && ok "golden frames match" || bad "golden mismatch"
+cp -r tests/golden $T/g; sed -i 's/^150 .*/150 0000000000000000/' $T/g/golden.txt
+out=$($E golden check $T/g $DEC $PLAN); rc=$?
+[ $rc -eq 90 ] && echo "$out" | grep -q pixels_differing && ok "golden mismatch is reported with a diff image" || bad "golden failure not reported"
+# introspection: why did STRAFE_L not happen? (the demo: an input the world refused)
+out=$($E explain tests/wall.rr $DEC $PLAN --tick 150 --window 2 --why STRAFE_L)
+echo "$out" | grep -q '"applied":false' && echo "$out" | grep -q 'blocked by house' && echo "$out" | grep -q refused_since_tick && ok "explain --why names the blocker and since when" || bad "explain --why"
+out=$($E explain tests/walk.rr $DEC $PLAN --tick 120 --window 0 --why FWD)
+echo "$out" | grep -q '"applied":true' && ok "explain --why reports an applied input" || bad "explain applied"
+$E snapshot tests/walk.rr $DEC $PLAN --tick 250 -o $T/snap.txt >/dev/null; out=$($E resume $T/snap.txt tests/walk.rr $DEC $PLAN)
+echo "$out" | grep -q '"consistent":true' && ok "snapshot at 250 resumes to the same checkpoints" || bad "resume"
+$E shot-at tests/walk.rr $DEC $PLAN --tick 300 -o $T/s.png | grep -q hash && ok "screenshot at a replay point" || bad "shot-at"
+$E profile tests/walk.rr $DEC $PLAN --tick 300 | grep -q stages_ms && ok "per-stage profile" || bad "profile"
+# swarm: 16 seeded random-policy runs in parallel, invariants clean, results identical for a seed
+out=$($E swarm $DEC $PLAN --seeds 16 --ticks 600 --procs 4 --out $T/sw); rc=$?
+[ $rc -eq 0 ] && echo "$out" | grep -q '"violations":0' && ok "swarm of 16 runs is clean" || bad "swarm: $out"
+a=$($E swarm-run $DEC $PLAN --from 5 --to 5 --ticks 600); b=$($E swarm-run $DEC $PLAN --from 5 --to 5 --ticks 600)
+[ "$a" = "$b" ] && ok "a seed reproduces exactly" || bad "seed not reproducible"
+echo "$a" | sed 's/.*"cam"/cam/' > $T/seed5.txt; [ -f tests/seed5.txt ] && { cmp -s $T/seed5.txt tests/seed5.txt && ok "seed 5 matches the committed result (cross-machine)" || bad "seed 5 differs from committed"; }
+rm -rf $T; echo "$pass passed, $fail failed"; [ $fail -eq 0 ]

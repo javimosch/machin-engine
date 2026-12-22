@@ -1,0 +1,417 @@
+// alley: build the 3D scene from a decor source (.dec `place prop ...` lines) + the composed plan.
+type Walker struct {
+    x float
+    z float
+    dir int
+    speed float
+    phase float
+    coat int
+    umb int
+}
+type Steam struct {
+    x float
+    y float
+    z float
+    size float
+}
+type Alley struct {
+    m Mesh
+    shade []int
+    lights []Light
+    walkers []Walker
+    steams []Steam
+    bikez float
+    bikex float
+    bikedir float
+    bikespeed float
+    cx0 []float
+    cx1 []float
+    cz0 []float
+    cz1 []float
+    cname []string
+    camx float
+    camy float
+    camz float
+    camyaw float
+    campit float
+    hascam int
+    ped GModel
+    shopa GModel
+    shopb GModel
+    err string
+}
+
+func kvs(parts, key) (v) {
+    v = ""
+    pre := key + "="
+    k := 0
+    while k < len(parts) {
+        if len(parts[k]) > len(pre) && parts[k][0:len(pre)] == pre { v = parts[k][len(pre):len(parts[k])] }
+        k = k + 1
+    }
+}
+func kvf(parts, key, d) (v) {
+    s := kvs(parts, key)
+    v = d
+    if len(s) > 0 { v = parse_float(s) }
+}
+func kvi(parts, key, d) (v) {
+    s := kvs(parts, key)
+    v = d
+    if len(s) > 0 { v = parse_int(s) }
+}
+func kv3(parts, key, i, d) (v) {
+    s := kvs(parts, key)
+    v = d
+    if len(s) > 0 {
+        q := split(s, ",")
+        if i < len(q) { v = parse_float(q[i]) }
+    }
+}
+
+func pal_wall(t) (c) {
+    a := []int{rgb(86, 62, 84), rgb(58, 74, 92), rgb(96, 70, 62), rgb(60, 84, 84), rgb(78, 66, 104), rgb(104, 78, 70)}
+    c = a[t % 6]
+}
+func pal_neon(t) (c) {
+    a := []int{rgb(40, 235, 255), rgb(255, 60, 200), rgb(255, 150, 40), rgb(120, 255, 140), rgb(160, 110, 255)}
+    c = a[t % 5]
+}
+func pal_umb(t) (c) {
+    a := []int{rgb(70, 220, 255), rgb(255, 90, 200), rgb(255, 190, 70), rgb(90, 130, 255), rgb(255, 120, 160), rgb(150, 255, 230)}
+    c = a[t % 6]
+}
+func pal_canopy(t) (c) {
+    a := []int{rgb(40, 120, 130), rgb(56, 78, 160), rgb(140, 72, 120), rgb(36, 100, 150), rgb(96, 60, 150), rgb(60, 130, 110)}
+    c = a[t % 6]
+}
+func pal_coat(t) (c) {
+    a := []int{rgb(66, 56, 92), rgb(110, 58, 84), rgb(48, 78, 108), rgb(84, 90, 70), rgb(104, 84, 140), rgb(140, 100, 84)}
+    c = a[t % 6]
+}
+
+func add_light(al, x, y, z, col, rad) (r) {
+    r = al
+    r.lights = append(r.lights, Light{x, y, z, cr(col), cg(col), cb(col), rad})
+}
+
+// wire: dark strip with sag between the facades
+func add_wire(m, y, z, sag) (r) {
+    r = m
+    n := 10
+    k := 0
+    while k < n {
+        t0 := float(k) / float(n)
+        t1 := float(k + 1) / float(n)
+        x0 := 0.0 - 2.45 + 4.9 * t0
+        x1 := 0.0 - 2.45 + 4.9 * t1
+        y0 := y - sag * 4.0 * t0 * (1.0 - t0)
+        y1 := y - sag * 4.0 * t1 * (1.0 - t1)
+        r = quad(r, x0, y0, z, x1, y1, z, x1, y1 + 0.05, z, x0, y0 + 0.05, z, rgb(12, 14, 22), 0, 0)
+        if k % 3 == 1 {
+            cl := pal_canopy(hh(k, int(z * 10.0)))
+            m2 := (x0 + x1) / 2.0
+            r = quad(r, m2 - 0.25, y0 - 0.02, z, m2 + 0.25, y1 - 0.02, z, m2 + 0.25, y1 - 0.9, z, m2 - 0.25, y0 - 0.8, z, scale3(cl, 140), 0, 0)
+        }
+        k = k + 1
+    }
+}
+
+func load_alley(decpath) (al) {
+    al = Alley{mesh_new(), []int{}, []Light{}, []Walker{}, []Steam{}, 10.5, 0.35, 1.0, 0.35, []float{}, []float{}, []float{}, []float{}, []string{}, 0.0, 1.5, 0.0, 0.0, 0.0 - 1.2, 0, GModel{[]float{}, []int{}, []int{}, 0.0, 0.0, 0.0, 0.0, 0, "", []float{}, []int{}, []int{}, []Img{}}, GModel{[]float{}, []int{}, []int{}, 0.0, 0.0, 0.0, 0.0, 0, "", []float{}, []int{}, []int{}, []Img{}}, GModel{[]float{}, []int{}, []int{}, 0.0, 0.0, 0.0, 0.0, 0, "", []float{}, []int{}, []int{}, []Img{}}, ""}
+    txt := read_file(decpath)
+    if len(txt) == 0 {
+        al.err = "cannot read " + decpath
+        return al
+    }
+    lines := split(txt, "\n")
+    m := mesh_new()
+    li := 0
+    while li < len(lines) {
+        ln := lines[li]
+        li = li + 1
+        parts := split(trim(ln), " ")
+        if len(parts) >= 4 && parts[0] == "asset" && parts[2] == "model" {
+            mpath := dir_of(decpath) + parts[3]
+            if parts[1] == "ped" { al.ped = glb_load(mpath) }
+            if parts[1] == "shop_a" { al.shopa = glb_load(mpath) }
+            if parts[1] == "shop_b" { al.shopb = glb_load(mpath) }
+        }
+        if len(parts) < 4 || parts[0] != "place" || parts[1] != "prop" { continue }
+        kind := parts[2]
+        wxs := kv3(parts, "at", 0, 2000.0)
+        wys := kv3(parts, "at", 1, 2000.0)
+        px := wxs - 2000.0
+        pz := 2000.0 - wys
+        sgn := 1.0
+        if px < 0.0 { sgn = 0.0 - 1.0 }
+        if kind == "house" {
+            w := kv3(parts, "size", 0, 6.0)
+            h := kv3(parts, "size", 1, 12.0)
+            d := kv3(parts, "size", 2, 6.0)
+            tone := kvi(parts, "tone", 0)
+            m = box(m, px, h / 2.0, pz, d / 2.0, h / 2.0, w / 2.0, 0.0, pal_wall(tone), 0, 0)
+            al = add_coll(al, px - d / 2.0, px + d / 2.0, pz - w / 2.0, pz + w / 2.0, "house@" + str(int(pz)) + sidename(sgn))
+            fx := px - sgn * d / 2.0 - sgn * 0.03
+            fc := px - sgn * d / 2.0 - sgn * 0.015
+            cyy := 0.0
+            while cyy < h {
+                czz := pz - w / 2.0
+                while czz < pz + w / 2.0 - 0.01 {
+                    cz2 := czz + 1.5
+                    if cz2 > pz + w / 2.0 { cz2 = pz + w / 2.0 }
+                    cy2 := cyy + 1.8
+                    if cy2 > h { cy2 = h }
+                    vv := 88 + hh(int(czz * 7.0) + int(cyy), int(px * 10.0)) % 28
+                    m = quad(m, fc, cyy, czz, fc, cyy, cz2, fc, cy2, cz2, fc, cy2, czz, scale3(pal_wall(tone), vv), 0, 0)
+                    czz = cz2
+                }
+                cyy = cyy + 1.8
+            }
+            fl := 0
+            while float(fl) * 3.0 + 3.4 < h - 1.0 {
+                wy0 := float(fl) * 3.0 + 3.4
+                wi := 0
+                while float(wi) * 1.5 + 0.9 < w - 0.4 {
+                    wz := pz - w / 2.0 + float(wi) * 1.5 + 0.9
+                    hv := hh(int(px * 10.0) + fl * 7 + wi, int(pz * 10.0))
+                    wc := rgb(26, 32, 46)
+                    wem := 0
+                    if hv % 100 < 52 { wc = rgb(255, 196, 112)
+                        wem = 1 }
+                    if hv % 100 > 90 { wc = pal_neon(hv / 100)
+                        wem = 1 }
+                    m = quad(m, fx, wy0, wz - 0.4, fx, wy0, wz + 0.4, fx, wy0 + 1.1, wz + 0.4, fx, wy0 + 1.1, wz - 0.4, wc, 0, wem)
+                    wi = wi + 1
+                }
+                fl = fl + 1
+            }
+            // street-level shutters: alternating slats
+            sl := 0
+            while sl < 7 {
+                sc2 := rgb(60, 54, 78)
+                if sl % 2 == 1 { sc2 = rgb(38, 36, 56) }
+                m = quad(m, fx, float(sl) * 0.32, pz - w / 2.0 + 0.3, fx, float(sl) * 0.32, pz + w / 2.0 - 0.3, fx, float(sl) * 0.32 + 0.32, pz + w / 2.0 - 0.3, fx, float(sl) * 0.32 + 0.32, pz - w / 2.0 + 0.3, sc2, 0, 0)
+                sl = sl + 1
+            }
+        } else if kind == "stall" {
+            w := kv3(parts, "size", 0, 3.0)
+            tone := kvi(parts, "tone", 0)
+            m = box(m, px, 0.45, pz, 0.4, 0.45, w / 2.0, 0.0, rgb(70, 56, 64), 0, 0)
+            al = add_coll(al, px - 0.4, px + 0.4, pz - w / 2.0, pz + w / 2.0, "stall@" + str(int(pz)) + sidename(sgn))
+            // goods on the counter: small lit blocks
+            g := 0
+            while g < 5 {
+                gz := pz - w / 2.0 + 0.4 + float(g) * (w - 0.8) / 4.0
+                gc := pal_neon(hh(g, int(pz * 10.0)))
+                m = box(m, px, 1.0, gz, 0.2, 0.1, 0.18, 0.0, scale3(gc, 55), 0, 0)
+                g = g + 1
+            }
+            // canopy: slanted cloth from the facade down toward the lane, two poles
+            cy1 := 2.7
+            cy2 := 2.15
+            cxa := px + sgn * 0.9
+            cxb := px - sgn * 0.9
+            m = quad(m, cxa, cy1, pz - w / 2.0, cxa, cy1, pz + w / 2.0, cxb, cy2, pz + w / 2.0, cxb, cy2, pz - w / 2.0, pal_canopy(tone), 0, 0)
+            m = box(m, cxb, 1.1, pz - w / 2.0 + 0.1, 0.03, 1.1, 0.03, 0.0, rgb(20, 20, 28), 0, 0)
+            m = box(m, cxb, 1.1, pz + w / 2.0 - 0.1, 0.03, 1.1, 0.03, 0.0, rgb(20, 20, 28), 0, 0)
+            al = add_light(al, px, 1.6, pz, rgb(255, 170, 90), 7.5)
+        } else if kind == "crate" {
+            tone := kvi(parts, "tone", 0)
+            al = add_coll(al, px - 0.25, px + 0.25, pz - 0.25, pz + 0.25, "crate@" + str(int(pz * 10.0) / 10) + sidename(sgn))
+            m = box(m, px, 0.25, pz, 0.25, 0.25, 0.25, kvf(parts, "yaw", 0.0) * 0.01745, scale3(pal_wall(tone), 120), 0, 0)
+        } else if kind == "stool" {
+            m = box(m, px, 0.3, pz, 0.04, 0.3, 0.04, 0.0, rgb(20, 20, 28), 0, 0)
+            m = box(m, px, 0.62, pz, 0.17, 0.03, 0.17, 0.0, rgb(150, 54, 96), 0, 0)
+        } else if kind == "lantern" {
+            lc := pal_neon(kvi(parts, "col", 0) * 2 + 1)
+            if kvi(parts, "col", 0) % 2 == 0 { lc = rgb(255, 140, 60) }
+            y := kvf(parts, "y", 2.5)
+            m = box(m, px, y, pz, 0.16, 0.22, 0.16, 0.0, lc, 0, 1)
+            al = add_light(al, px, y, pz, lc, 7.5)
+        } else if kind == "sign" {
+            sw := kv3(parts, "size", 0, 1.2)
+            sh := kv3(parts, "size", 1, 0.7)
+            y := kvf(parts, "y", 5.0)
+            scn := kvi(parts, "col", 0)
+            sc := pal_neon(scn)
+            hang := 0
+            if kvs(parts, "face") == "z" { hang = 1 }
+            // icon: a 6 x 4 pixel grid, dark cells punch the glyph out of the lit panel
+            gc := 0
+            while gc < 6 {
+                gr := 0
+                while gr < 4 {
+                    cellc := sc
+                    if hh((iabs(2 * gc - 5)) * 31 + scn * 7 + int(pz * 3.0), gr * 17 + int(px * 3.0)) % 100 < 46 { cellc = scale3(sc, 28) }
+                    u0 := float(gc) / 6.0
+                    u1 := float(gc + 1) / 6.0
+                    v0 := float(gr) / 4.0
+                    v1 := float(gr + 1) / 4.0
+                    if hang == 1 {
+                        m = quad(m, px - sw / 2.0 + sw * u0, y - sh / 2.0 + sh * v0, pz, px - sw / 2.0 + sw * u1, y - sh / 2.0 + sh * v0, pz, px - sw / 2.0 + sw * u1, y - sh / 2.0 + sh * v1, pz, px - sw / 2.0 + sw * u0, y - sh / 2.0 + sh * v1, pz, cellc, 0, 1)
+                    } else {
+                        sx := px - sgn * 0.05
+                        m = quad(m, sx, y - sh / 2.0 + sh * v0, pz - sw / 2.0 + sw * u0, sx, y - sh / 2.0 + sh * v0, pz - sw / 2.0 + sw * u1, sx, y - sh / 2.0 + sh * v1, pz - sw / 2.0 + sw * u1, sx, y - sh / 2.0 + sh * v1, pz - sw / 2.0 + sw * u0, cellc, 0, 1)
+                    }
+                    gr = gr + 1
+                }
+                gc = gc + 1
+            }
+            if hang == 1 { m = box(m, px, y + sh / 2.0 + 0.2, pz, 0.015, 0.2, 0.015, 0.0, rgb(14, 14, 20), 0, 0) }
+            lxp := px - sgn * 0.5
+            if hang == 1 { lxp = px }
+            al = add_light(al, lxp, y, pz - 0.8, scale3(sc, 75), 7.0)
+        } else if kind == "wire" {
+            m = add_wire(m, kvf(parts, "y", 7.0), pz, kvf(parts, "sag", 0.5))
+        } else if kind == "steam" {
+            al.steams = append(al.steams, Steam{px, kvf(parts, "y", 1.2), pz, kvf(parts, "size", 1.5)})
+        } else if kind == "walker" {
+            wdir := 1
+            if kvi(parts, "yaw", 0) == 180 { wdir = 0 - 1 }
+            al.walkers = append(al.walkers, Walker{px, pz, wdir, kvf(parts, "speed", 0.9), kvf(parts, "phase", 0.0), kvi(parts, "coat", 0), kvi(parts, "umbrella", 0 - 1)})
+        } else if kind == "bike" {
+            al.bikex = px
+            al.bikez = pz
+            al.bikespeed = kvf(parts, "speed", 0.35)
+            al = add_coll(al, px - 0.2, px + 0.2, pz - 0.7, pz + 0.7, "motorbike")
+            if kvi(parts, "yaw", 0) == 180 { al.bikedir = 0.0 - 1.0 }
+        } else if kind == "camera" {
+            al.camx = px
+            al.camz = pz
+            al.camy = kvf(parts, "h", 1.5)
+            al.camyaw = kvf(parts, "yaw", 0.0)
+            al.campit = kvf(parts, "pitch", 0.0 - 1.2)
+            al.hascam = 1
+        } else if kind == "glb" {
+            gm := al.shopa
+            if kvs(parts, "model") == "shop_b" { gm = al.shopb }
+            m = glb_inst(m, gm, px, 0.0, pz, kvf(parts, "yaw", 0.0) * 0.0174533, kvf(parts, "height", 20.0), 160, 0, 0 - 1, 0.0, 0.0)
+        } else if kind == "tarp" {
+            tw := kvf(parts, "w", 3.0)
+            ty1 := kvf(parts, "y1", 3.4)
+            ty2 := kvf(parts, "y2", 2.1)
+            tt := kvi(parts, "tone", 0)
+            xa := sgn * 2.4
+            xb := sgn * 0.75
+            m = quad(m, xa, ty1, pz - tw / 2.0, xa, ty1, pz + tw / 2.0, xb, ty2, pz + tw / 2.0, xb, ty2, pz - tw / 2.0, pal_canopy(tt), 0, 0)
+            // angular fold: a second panel hanging off the edge, differently lit
+            m = quad(m, xb, ty2, pz - tw / 2.0, xb, ty2, pz + tw / 2.0, xb - sgn * 0.1, ty2 - 0.7, pz + tw / 2.0 - 0.4, xb - sgn * 0.1, ty2 - 0.7, pz - tw / 2.0 + 0.4, scale3(pal_canopy(tt + 3), 85), 0, 0)
+            m = box(m, xb, 1.05, pz - tw / 2.0 + 0.1, 0.03, 1.05, 0.03, 0.0, rgb(24, 24, 32), 0, 0)
+            m = box(m, xb, 1.05, pz + tw / 2.0 - 0.1, 0.03, 1.05, 0.03, 0.0, rgb(24, 24, 32), 0, 0)
+        } else if kind == "ac" {
+            ay := kvf(parts, "y", 5.0)
+            m = box(m, px - sgn * 0.0, ay, pz, 0.32, 0.28, 0.5, 0.0, rgb(150, 150, 168), 0, 0)
+            m = box(m, px + sgn * (0.0 - 0.33), ay, pz, 0.02, 0.2, 0.34, 0.0, rgb(40, 44, 58), 0, 0)
+        } else if kind == "pipe" {
+            ph := kvf(parts, "h", 8.0)
+            m = box(m, px, ph / 2.0, pz, 0.05, ph / 2.0, 0.05, 0.0, rgb(30, 34, 46), 0, 0)
+        }
+    }
+    // far tower closing the lane, ground in lit cells (flat shading per cell = light pools)
+    m = box(m, 0.8, 30.0, 82.0, 8.0, 30.0, 4.0, 0.0, rgb(24, 36, 56), 0, 0)
+    ci := 0
+    while ci < 6 {
+        m = quad(m, 0.8 - 4.0 + float(ci) * 1.4, 18.0 + float(ci) * 6.0, 77.9, 0.8 - 2.9 + float(ci) * 1.4, 18.0 + float(ci) * 6.0, 77.9, 0.8 - 2.9 + float(ci) * 1.4, 22.0 + float(ci) * 6.0, 77.9, 0.8 - 4.0 + float(ci) * 1.4, 22.0 + float(ci) * 6.0, 77.9, pal_neon(ci), 0, 1)
+        ci = ci + 1
+    }
+    gz := 0 - 6.0
+    while gz < 80.0 {
+        gx := 0 - 2.5
+        while gx < 2.5 {
+            m = quad(m, gx, 0.0, gz, gx + 0.7, 0.0, gz, gx + 0.7, 0.0, gz + 0.8, gx, 0.0, gz + 0.8, rgb(46, 50, 68), 1, 0)
+            gx = gx + 0.7
+        }
+        gz = gz + 0.8
+    }
+    // closing the world (found by the swarm: the lane ends were open)
+    al = add_coll(al, 0.0 - 4.0, 0.0 - 2.45, 0.0 - 8.0, 0.0 - 3.0, "near_end_wall_L")
+    al = add_coll(al, 2.45, 4.0, 0.0 - 8.0, 0.0 - 3.0, "near_end_wall_R")
+    al = add_coll(al, 0.0 - 4.0, 4.0, 0.0 - 8.5, 0.0 - 6.5, "near_end_cap")
+    al = add_coll(al, 0.0 - 8.0, 9.0, 77.0, 87.0, "far_tower")
+    al.m = m
+    al.shade = shade_mesh(m, al.lights, 0.0, 1.65, 0.0 - 3.0)
+}
+
+func shade_mesh(m, lights, cx, cy, cz) (out) {
+    out = []int{}
+    n := len(m.col)
+    t := 0
+    while t < n {
+        base := m.col[t]
+        if m.em[t] == 1 { out = append(out, base)
+            t = t + 1
+            continue }
+        ax := m.v[t * 9]
+        ay := m.v[t * 9 + 1]
+        az := m.v[t * 9 + 2]
+        ux := m.v[t * 9 + 3] - ax
+        uy := m.v[t * 9 + 4] - ay
+        uz := m.v[t * 9 + 5] - az
+        vx := m.v[t * 9 + 6] - ax
+        vy := m.v[t * 9 + 7] - ay
+        vz := m.v[t * 9 + 8] - az
+        nx := uy * vz - uz * vy
+        ny := uz * vx - ux * vz
+        nz := ux * vy - uy * vx
+        nl := sqrt(nx * nx + ny * ny + nz * nz)
+        if nl < 0.000001 { nl = 1.0 }
+        nx = nx / nl
+        ny = ny / nl
+        nz = nz / nl
+        gx := (ax + m.v[t * 9 + 3] + m.v[t * 9 + 6]) / 3.0
+        gy := (ay + m.v[t * 9 + 4] + m.v[t * 9 + 7]) / 3.0
+        gz := (az + m.v[t * 9 + 5] + m.v[t * 9 + 8]) / 3.0
+        if nx * (cx - gx) + ny * (cy - gy) + nz * (cz - gz) < 0.0 {
+            nx = 0.0 - nx
+            ny = 0.0 - ny
+            nz = 0.0 - nz
+        }
+        // cold ambient plus a faint top-down sky term
+        rr := 50.0 + 16.0 * ny
+        gg := 60.0 + 18.0 * ny
+        bb := 96.0 + 22.0 * ny
+        k := 0
+        while k < len(lights) {
+            l := lights[k]
+            dx := l.x - gx
+            dy := l.y - gy
+            dz := l.z - gz
+            dd := sqrt(dx * dx + dy * dy + dz * dz)
+            if dd < l.rad && dd > 0.001 {
+                lam := (nx * dx + ny * dy + nz * dz) / dd
+                if lam > 0.0 {
+                    at := 1.0 - dd / l.rad
+                    at = at * at * lam * 0.8
+                    rr = rr + float(l.r) * at
+                    gg = gg + float(l.g) * at
+                    bb = bb + float(l.b) * at
+                }
+            }
+            k = k + 1
+        }
+        out = append(out, rgb(int(float(cr(base)) * rr / 255.0 * 1.7), int(float(cg(base)) * gg / 255.0 * 1.7), int(float(cb(base)) * bb / 255.0 * 1.7)))
+        t = t + 1
+    }
+}
+
+func dir_of(path) (d) {
+    i := len(path) - 1
+    while i >= 0 && path[i:i + 1] != "/" { i = i - 1 }
+    d = ""
+    if i >= 0 { d = path[0:i + 1] }
+}
+
+func sidename(sgn) (s) {
+    s = "R"
+    if sgn < 0.0 { s = "L" }
+}
+
+func add_coll(al, x0, x1, z0, z1, name) (r) {
+    r = al
+    r.cx0 = append(r.cx0, x0)
+    r.cx1 = append(r.cx1, x1)
+    r.cz0 = append(r.cz0, z0)
+    r.cz1 = append(r.cz1, z1)
+    r.cname = append(r.cname, name)
+}

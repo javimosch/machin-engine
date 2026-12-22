@@ -1,0 +1,231 @@
+// scene: a decor plan + its world, reduced to what the soft renderer draws
+type PW struct {
+    minute int
+    clouds float
+    rain float
+    visibility float
+}
+type PlanDoc struct {
+    seed int
+    weather []PW
+}
+type VLotSet struct {
+    lots [][]int
+}
+type VLotFile struct { settlements []VLotSet }
+type VRoad struct {
+    class string
+    w float
+    pts [][]float
+}
+type VRoadFile struct { roads []VRoad }
+
+type Lot struct {
+    x float
+    y float
+    hw float
+    hd float
+    cs float
+    sn float
+    prog int
+    id int
+}
+type Road struct {
+    w float
+    cls int
+    xs []float
+    ys []float
+}
+type Scene struct {
+    seed int
+    start_min int
+    clock int
+    flicker int
+    wm []int
+    wrain []int
+    wvis []int
+    lots []Lot
+    roads []Road
+    ex []float
+    ey []float
+    erate []float
+    esize []float
+    sheet Img
+    rx float
+    ry float
+    rw float
+    rh float
+    err string
+    prof []int
+}
+
+func u32at(p, at) (v) { v = peek_u8(p, at) + peek_u8(p, at + 1) * 256 + peek_u8(p, at + 2) * 65536 + peek_u8(p, at + 3) * 16777216 }
+
+func jf(js, path, dflt) (v) {
+    s, e := json_get(js, path)
+    v = dflt
+    if len(e) == 0 && len(s) > 0 { v = parse_float(s) }
+}
+
+func hhmm(s) (m) {
+    m = parse_int(s[0:2]) * 60 + parse_int(s[3:5])
+}
+
+func class_ix(c) (k) {
+    k = 0
+    if c == "secondary" { k = 1 }
+    if c == "main" { k = 2 }
+    if c == "primary" { k = 2 }
+}
+
+func load_scene(dir, region) (sc) {
+    sc = Scene{0, 0, 60, 25, []int{}, []int{}, []int{}, []Lot{}, []Road{}, []float{}, []float{}, []float{}, []float{}, Img{0, 0, []int{}}, 0.0, 0.0, 0.0, 0.0, "", []int{0, 0, 0, 0, 0, 0, 0, 0}}
+    pj := read_file(dir + "/plan.json")
+    if len(pj) == 0 || !json_valid(pj) {
+        sc.err = "no plan.json in " + dir
+        return sc
+    }
+    f, _ := json_get(pj, ".format")
+    if f != "\"decor-0\"" {
+        sc.err = "unknown plan format " + f
+        return sc
+    }
+    sc.seed = int(jf(pj, ".seed", 0.0))
+    sc.start_min = int(jf(pj, ".time.minute", 1200.0))
+    sc.clock = int(jf(pj, ".time.clock", 60.0))
+    sc.flicker = int(jf(pj, ".style.neon_flicker", 0.25) * 100.0)
+    doc := parse(pj, PlanDoc{})
+    k := 0
+    while k < len(doc.weather) {
+        w := doc.weather[k]
+        sc.wm = append(sc.wm, w.minute)
+        sc.wrain = append(sc.wrain, int(w.rain * 1000.0))
+        sc.wvis = append(sc.wvis, int(w.visibility))
+        k = k + 1
+    }
+    // emitters.bin (DECB): sections x y z asset rate size rise rule
+    raw := read_file_bytes(dir + "/emitters.bin")
+    if len(raw) < 16 { return sc }
+    p := alloc(len(raw))
+    poke_bytes(p, 0, raw)
+    if peek_u8(p, 0) != 68 || peek_u8(p, 1) != 69 || peek_u8(p, 2) != 67 || peek_u8(p, 3) != 66 {
+        sc.err = "emitters.bin is not DECB"
+        return sc
+    }
+    nsec := u32at(p, 8)
+    xo := 0
+    yo := 0
+    ro := 0
+    so := 0
+    cnt := 0
+    s := 0
+    while s < nsec {
+        at := 16 + s * 32
+        c0 := peek_u8(p, at)
+        c1 := peek_u8(p, at + 1)
+        off := u32at(p, at + 24)
+        if c0 == 120 && c1 == 0 { xo = off
+            cnt = u32at(p, at + 20) }
+        if c0 == 121 && c1 == 0 { yo = off }
+        if c0 == 114 && c1 == 97 { ro = off }
+        if c0 == 115 && c1 == 105 { so = off }
+        s = s + 1
+    }
+    i := 0
+    sx := 0.0
+    sy := 0.0
+    while i < cnt {
+        x := peek_f32(p, xo + i * 4)
+        y := peek_f32(p, yo + i * 4)
+        sc.ex = append(sc.ex, x)
+        sc.ey = append(sc.ey, y)
+        er := 1.0
+        if ro != 0 { er = peek_f32(p, ro + i * 4) }
+        ez := 6.0
+        if so != 0 { ez = peek_f32(p, so + i * 4) }
+        sc.erate = append(sc.erate, er)
+        sc.esize = append(sc.esize, ez)
+        sx = sx + x
+        sy = sy + y
+        i = i + 1
+    }
+    free(p)
+    // region: default 1280 x 720 m centred on the emitters' centroid
+    sc.rw = region[2]
+    sc.rh = region[3]
+    sc.rx = region[0]
+    sc.ry = region[1]
+    if sc.rw <= 0.0 && cnt > 0 {
+        sc.rw = 1280.0
+        sc.rh = 720.0
+        sc.rx = sx / float(cnt) - 640.0
+        sc.ry = sy / float(cnt) - 360.0
+    }
+    // roads
+    rf := parse(read_file(dir + "/vectors/roads.json"), VRoadFile{})
+    q := 0
+    while q < len(rf.roads) {
+        r := rf.roads[q]
+        q = q + 1
+        n := len(r.pts)
+        j := 0
+        inside := 0
+        xs := []float{}
+        ys := []float{}
+        while j < n {
+            xs = append(xs, r.pts[j][0])
+            ys = append(ys, r.pts[j][1])
+            if in_reg(sc, r.pts[j][0], r.pts[j][1], 200.0) { inside = 1 }
+            j = j + 1
+        }
+        if inside == 1 { sc.roads = append(sc.roads, Road{r.w, class_ix(r.class), xs, ys}) }
+    }
+    // lots
+    lf := parse(read_file(dir + "/vectors/lots.json"), VLotFile{})
+    q = 0
+    id := 0
+    while q < len(lf.settlements) {
+        lots := lf.settlements[q].lots
+        z := 0
+        while z < len(lots) {
+            l := lots[z]
+            z = z + 1
+            id = id + 1
+            if len(l) < 7 { continue }
+            x := float(l[0]) / 10.0
+            y := float(l[1]) / 10.0
+            if !in_reg(sc, x, y, 40.0) { continue }
+            th := 0.0 - float(l[4]) * 3.14159265 / 180.0
+            sc.lots = append(sc.lots, Lot{x, y, float(l[2]) / 20.0, float(l[3]) / 20.0, cos(th), sin(th), clampi(l[6], 0, 9), id})
+        }
+        q = q + 1
+    }
+    sc.sheet = png_decode(read_file_bytes(dir + "/../fx/smoke_a.png"))
+}
+
+func in_reg(sc, x, y, pad) (yes) {
+    yes = x >= sc.rx - pad && y >= sc.ry - pad && x <= sc.rx + sc.rw + pad && y <= sc.ry + sc.rh + pad
+}
+
+// piecewise-linear lookup over keyframes (minute-of-day, wraps midnight); value in milli-units
+func wx_at(sc, vals, minute_x1000) (v) {
+    n := len(sc.wm)
+    v = 0
+    if n == 0 { return v }
+    t := minute_x1000 % 1440000
+    // find the last keyframe at or before t, else wrap to the last
+    a := n - 1
+    k := 0
+    while k < n {
+        if sc.wm[k] * 1000 <= t { a = k }
+        k = k + 1
+    }
+    b := (a + 1) % n
+    ta := sc.wm[a] * 1000
+    tb := sc.wm[b] * 1000
+    if ta > t { ta = ta - 1440000 }
+    if tb <= ta { tb = tb + 1440000 }
+    tt := t
+    if tt < ta { tt = tt + 1440000 }
+    v = vals[a] + (vals[b] - vals[a]) * (tt - ta) / (tb - ta)
+}

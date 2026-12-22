@@ -1,0 +1,105 @@
+// soft: integer framebuffer, blending, hashing. No floats in the pixel path except world->pixel setup.
+type Canvas struct {
+    w int
+    h int
+    px []int
+}
+
+func rgb(r, g, b) (v) { v = clampi(r, 0, 255) * 65536 + clampi(g, 0, 255) * 256 + clampi(b, 0, 255) }
+func cr(c) (v) { v = (c / 65536) % 256 }
+func cg(c) (v) { v = (c / 256) % 256 }
+func cb(c) (v) { v = c % 256 }
+func scale3(c, pct) (v) { v = rgb(cr(c) * pct / 100, cg(c) * pct / 100, cb(c) * pct / 100) }
+
+func clampi(v, lo, hi) (r) {
+    r = v
+    if r < lo { r = lo }
+    if r > hi { r = hi }
+}
+
+func mix(d, s, a) (v) {
+    v = rgb((cr(d) * (255 - a) + cr(s) * a) / 255, (cg(d) * (255 - a) + cg(s) * a) / 255, (cb(d) * (255 - a) + cb(s) * a) / 255)
+}
+
+func put(c, x, y, col) {
+    if x >= 0 && y >= 0 && x < c.w && y < c.h { c.px[y * c.w + x] = col }
+}
+
+func putmix(c, x, y, col, a) {
+    if x >= 0 && y >= 0 && x < c.w && y < c.h { c.px[y * c.w + x] = mix(c.px[y * c.w + x], col, a) }
+}
+
+func canvas_new(w, h) (c) {
+    px := []int{}
+    i := 0
+    while i < w * h {
+        px = append(px, 0)
+        i = i + 1
+    }
+    c = Canvas{w, h, px}
+}
+
+// two small integer hashes; every product stays below 2^62
+func hh(a, b) (v) {
+    v = (iabs(a) * 73856093 + iabs(b) * 19349663 + 12345) % 2147483647
+    v = (v * 48271) % 2147483647
+    v = ((v + v / 65536) * 69621) % 2147483647
+}
+
+// 64-bit frame digest from two 32-bit lanes (FNV-style; no op leaves int64)
+func frame_hash(c) (s) {
+    h1 := 2166136261
+    h2 := 84696351
+    i := 0
+    n := c.w * c.h
+    while i < n {
+        v := c.px[i]
+        h1 = ((h1 ^ (v % 65536)) * 16777619) % 4294967296
+        h1 = ((h1 ^ (v / 65536)) * 16777619) % 4294967296
+        h2 = ((h2 ^ (v % 4096 + i % 251)) * 40503) % 4294967296
+        h2 = ((h2 ^ (v / 4096)) * 40503) % 4294967296
+        i = i + 1
+    }
+    s = hex8(h1) + hex8(h2)
+}
+
+func hex8(v) (s) {
+    d := "0123456789abcdef"
+    s = ""
+    k := 0
+    while k < 8 {
+        s = substr(d, (v / 268435456) % 16, (v / 268435456) % 16 + 1) + s
+        v = (v % 268435456) * 16
+        k = k + 1
+    }
+}
+
+func thickline(c, x0, y0, x1, y1, th, col, a, seed, tick, glint) {
+    dx := iabs(x1 - x0)
+    dy := iabs(y1 - y0)
+    n := dx
+    if dy > n { n = dy }
+    if n == 0 { n = 1 }
+    i := 0
+    while i <= n {
+        x := x0 + (x1 - x0) * i / n
+        y := y0 + (y1 - y0) * i / n
+        t := 0
+        while t < th {
+            u := 0
+            while u < th {
+                putmix(c, x + u - th / 2, y + t - th / 2, col, a)
+                u = u + 1
+            }
+            t = t + 1
+        }
+        if glint > 0 && hh(seed * 977 + i, tick / 12) % 19 == 0 {
+            gc := rgb(255, 60, 200)
+            k := hh(seed, i) % 3
+            if k == 1 { gc = rgb(40, 230, 255) }
+            if k == 2 { gc = rgb(255, 170, 60) }
+            putmix(c, x, y, gc, glint)
+        }
+        i = i + 1
+    }
+}

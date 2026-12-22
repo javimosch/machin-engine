@@ -1,0 +1,26 @@
+# eng-read — machin engine seed (headless, deterministic, software 3D)
+A decor-plan reader and software renderer written in machin (MFL, >= 0.153). 352x192, integer pixel path, no GPU.
+Scene source of truth: `alley/alley.dec` (decor source; `place prop ...` lines, composed plan in `alley/out`).
+
+    ./build.sh                                   # -> ./eng-read (about 1 s)
+    eng-read street alley/alley.dec alley/out [--tick N] [--cam x,y,z,yaw,pitch] [--scale 4] -o out.png
+    eng-read street ... run --ticks N --hash-every K      # headless, frame hash every K ticks
+    eng-read record alley/alley.dec alley/out -o run.rr [--ticks N] [--every K]   # scripted bot -> input journal + checkpoints
+    eng-read verify run.rr alley/alley.dec alley/out       # exit 0 verified / 90 diverged (first_divergent_tick, what)
+    eng-read golden update|check tests/golden alley/alley.dec alley/out   # golden PNGs + hashes; exit 90 + diff_*.png on mismatch
+    tests/run.sh ./eng-read                                # 7 checks: record, verify, committed recording, tamper input, tamper scene, golden ok, golden failure report
+
+    eng-read explain run.rr ALLEY PLAN --tick N [--window W] [--why FWD|STRAFE_L|...] [--entities 1]   # state, refusals, causal log
+    eng-read diff run.rr ALLEY PLAN --from A --to B     # camera and entity deltas
+    eng-read snapshot run.rr ALLEY PLAN --tick N -o s.txt; eng-read resume s.txt run.rr ALLEY PLAN   # rewind point, checked against checkpoints
+    eng-read shot-at run.rr ALLEY PLAN --tick N -o out.png   # screenshot at a replay point
+    eng-read profile run.rr ALLEY PLAN --tick N           # per-stage ms
+    eng-read swarm ALLEY PLAN --seeds N --ticks T --procs P --out DIR   # parallel seeded runs, invariants, failing seeds saved as .rr (exit 90 on violation)
+
+The agent loop in one go: `swarm` reports seed 28 walked out of the lane at tick 1057 and saves seed_28.rr -> `explain` shows the
+camera and that no collider was near -> fix the scene (end caps) -> `swarm` is clean (this is how the lane's open ends were found and closed).
+
+A run is a pure function of (scene text, plan text, input bitmasks): camera state is integers, frames render only at checkpoints.
+Replay file: text, run-length input bitmasks, scene/plan text hashes, a camera-state hash and a 64-bit frame hash per checkpoint.
+Determinism: same results on rbm4 and p22 (goldens recorded on rbm4 pass on p22).
+Needs `./data` -> a dir containing world/ (terroir world), fx/smoke_a.png(+json), glb/{ped_coat,shop_a,shop_b}.glb (not committed; MT-tool outputs, noncommercial licences).

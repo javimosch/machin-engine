@@ -1,0 +1,367 @@
+// glb: a small glTF 2.0 binary loader (rest pose, flat colours). Skinned meshes are drawn in bind pose.
+type GAcc struct {
+    bufferView int
+    byteOffset int
+    componentType int
+    count int
+}
+type GView struct {
+    byteOffset int
+    byteLength int
+    byteStride int
+}
+type GPrimS struct { material int }
+type GMeshS struct { primitives []GPrimS }
+type GDoc struct {
+    accessors []GAcc
+    bufferViews []GView
+    meshes []GMeshS
+}
+type GModel struct {
+    v []float
+    col []int
+    em []int
+    miny float
+    maxy float
+    cx float
+    cz float
+    ok int
+    err string
+    uv []float
+    tex []int
+    srcs []int
+    imgs []Img
+}
+
+func lin2srgb(v) (c) {
+    x := v
+    if x < 0.0 { x = 0.0 }
+    if x > 1.0 { x = 1.0 }
+    c = int(pow(x, 0.4545) * 255.0)
+}
+
+func gnum(js, path, d) (v) {
+    s, e := json_get(js, path)
+    v = d
+    if len(e) == 0 && len(s) > 0 { v = parse_float(s) }
+}
+func ghas(js, path) (y) {
+    s, e := json_get(js, path)
+    y = len(e) == 0 && len(s) > 0
+}
+
+// average colour of an embedded PNG image (sampled)
+func glb_img_avg(p, binoff, doc, js, img) (c) {
+    c = rgb(60, 60, 70)
+    bv := int(gnum(js, ".images[" + str(img) + "].bufferView", 0.0 - 1.0))
+    if bv < 0 { return c }
+    v := doc.bufferViews[bv]
+    im := png_decode(ptr_bytes(p + binoff + v.byteOffset, v.byteLength))
+    if im.w == 0 { return c }
+    sr := 0
+    sg := 0
+    sb := 0
+    n := 0
+    i := 0
+    while i < len(im.px) {
+        q := im.px[i]
+        sr = sr + cr(q)
+        sg = sg + cg(q)
+        sb = sb + cb(q)
+        n = n + 1
+        i = i + 37
+    }
+    c = rgb(sr / n, sg / n, sb / n)
+}
+
+func img_shrink(im, f) (o) {
+    nw := im.w / f
+    nh := im.h / f
+    px := []int{}
+    y := 0
+    while y < nh {
+        x := 0
+        while x < nw {
+            px = append(px, im.px[(y * f) * im.w + x * f])
+            x = x + 1
+        }
+        y = y + 1
+    }
+    o = Img{nw, nh, px}
+}
+
+func glb_tex_src(js, base) (src) {
+    src = 0 - 1
+    if ghas(js, base + ".emissiveTexture.index") {
+        src = int(gnum(js, ".textures[" + str(int(gnum(js, base + ".emissiveTexture.index", 0.0))) + "].source", 0.0 - 1.0))
+    } else if ghas(js, base + ".pbrMetallicRoughness.baseColorTexture.index") {
+        src = int(gnum(js, ".textures[" + str(int(gnum(js, base + ".pbrMetallicRoughness.baseColorTexture.index", 0.0))) + "].source", 0.0 - 1.0))
+    }
+}
+
+func glb_decode(p, binoff, doc, js, src) (o) {
+    o = Img{0, 0, []int{}}
+    bv := int(gnum(js, ".images[" + str(src) + "].bufferView", 0.0 - 1.0))
+    if bv < 0 { return o }
+    v := doc.bufferViews[bv]
+    im := png_decode(ptr_bytes(p + binoff + v.byteOffset, v.byteLength))
+    if im.w == 0 { return o }
+    f := im.w / 128
+    if f < 1 { f = 1 }
+    o = img_shrink(im, f)
+}
+
+func glb_mats(p, binoff, doc, js, nmat, cols, ems) {
+    k := 0
+    while k < nmat {
+        base := ".materials[" + str(k) + "]"
+        col := rgb(90, 90, 100)
+        em := 0
+        if ghas(js, base + ".pbrMetallicRoughness.baseColorTexture.index") {
+            ti := int(gnum(js, base + ".pbrMetallicRoughness.baseColorTexture.index", 0.0))
+            src := int(gnum(js, ".textures[" + str(ti) + "].source", 0.0))
+            col = glb_img_avg(p, binoff, doc, js, src)
+        } else if ghas(js, base + ".pbrMetallicRoughness.baseColorFactor[0]") {
+            col = rgb(lin2srgb(gnum(js, base + ".pbrMetallicRoughness.baseColorFactor[0]", 0.3)), lin2srgb(gnum(js, base + ".pbrMetallicRoughness.baseColorFactor[1]", 0.3)), lin2srgb(gnum(js, base + ".pbrMetallicRoughness.baseColorFactor[2]", 0.3)))
+        }
+        if ghas(js, base + ".emissiveTexture.index") { em = 1 }
+        if ghas(js, base + ".emissiveFactor[0]") {
+            er := gnum(js, base + ".emissiveFactor[0]", 0.0)
+            eg := gnum(js, base + ".emissiveFactor[1]", 0.0)
+            eb := gnum(js, base + ".emissiveFactor[2]", 0.0)
+            if er + eg + eb > 0.05 {
+                col = rgb(lin2srgb(er), lin2srgb(eg), lin2srgb(eb))
+                em = 1
+            }
+        }
+        cols[k] = col
+        ems[k] = em
+        k = k + 1
+    }
+}
+
+func glb_load(path) (g) {
+    g = GModel{[]float{}, []int{}, []int{}, 1000000.0, 0.0 - 1000000.0, 0.0, 0.0, 0, "", []float{}, []int{}, []int{}, []Img{}}
+    raw := read_file_bytes(path)
+    n := len(raw)
+    if n < 28 {
+        g.err = "cannot read " + path
+        return g
+    }
+    p := alloc(n)
+    poke_bytes(p, 0, raw)
+    if peek_u8(p, 0) != 103 || peek_u8(p, 1) != 108 || peek_u8(p, 2) != 84 || peek_u8(p, 3) != 70 {
+        g.err = "not a glb"
+        return g
+    }
+    jl := u32at(p, 12)
+    js := bytes_str(ptr_bytes(p + 20, jl))
+    binoff := 20 + jl + 8
+    doc := parse(js, GDoc{})
+    nmat := 0
+    while ghas(js, ".materials[" + str(nmat) + "]") { nmat = nmat + 1 }
+    cols := []int{}
+    ems := []int{}
+    k := 0
+    while k < nmat + 1 {
+        cols = append(cols, rgb(90, 90, 100))
+        ems = append(ems, 0)
+        k = k + 1
+    }
+    glb_mats(p, binoff, doc, js, nmat, cols, ems)
+    sx := 0.0
+    sz := 0.0
+    cnt := 0
+    mi := 0
+    while mi < len(doc.meshes) {
+        pj := 0
+        while pj < len(doc.meshes[mi].primitives) {
+            pb := ".meshes[" + str(mi) + "].primitives[" + str(pj) + "]"
+            pa := int(gnum(js, pb + ".attributes.POSITION", 0.0 - 1.0))
+            if pa < 0 { pj = pj + 1
+                continue }
+            mat := doc.meshes[mi].primitives[pj].material
+            if !ghas(js, pb + ".material") { mat = nmat }
+            acc := doc.accessors[pa]
+            vw := doc.bufferViews[acc.bufferView]
+            stride := vw.byteStride
+            if stride == 0 { stride = 12 }
+            base := binoff + vw.byteOffset + acc.byteOffset
+            vx := []float{}
+            i := 0
+            while i < acc.count {
+                vx = append(vx, peek_f32(p, base + i * stride))
+                vx = append(vx, peek_f32(p, base + i * stride + 4))
+                vx = append(vx, peek_f32(p, base + i * stride + 8))
+                i = i + 1
+            }
+            nidx := acc.count
+            hasidx := ghas(js, pb + ".indices")
+            iacc := GAcc{0, 0, 5123, 0}
+            ivw := GView{0, 0, 0}
+            if hasidx {
+                iacc = doc.accessors[int(gnum(js, pb + ".indices", 0.0))]
+                ivw = doc.bufferViews[iacc.bufferView]
+                nidx = iacc.count
+            }
+            uvs := []float{}
+            tslot := 0 - 1
+            ta := int(gnum(js, pb + ".attributes.TEXCOORD_0", 0.0 - 1.0))
+            if ta >= 0 && mat < nmat {
+                tsrc := glb_tex_src(js, ".materials[" + str(mat) + "]")
+                k := 0
+                while k < len(g.srcs) {
+                    if g.srcs[k] == tsrc { tslot = k }
+                    k = k + 1
+                }
+                if tslot < 0 && tsrc >= 0 {
+                    dimg := glb_decode(p, binoff, doc, js, tsrc)
+                    if dimg.w > 0 {
+                        g.srcs = append(g.srcs, tsrc)
+                        g.imgs = append(g.imgs, dimg)
+                        tslot = len(g.imgs) - 1
+                    }
+                }
+            }
+            if tslot >= 0 {
+                tacc := doc.accessors[ta]
+                tvw := doc.bufferViews[tacc.bufferView]
+                tstride := tvw.byteStride
+                if tstride == 0 { tstride = 8 }
+                tb := binoff + tvw.byteOffset + tacc.byteOffset
+                ui := 0
+                while ui < tacc.count {
+                    uvs = append(uvs, peek_f32(p, tb + ui * tstride))
+                    uvs = append(uvs, peek_f32(p, tb + ui * tstride + 4))
+                    ui = ui + 1
+                }
+            }
+            t := 0
+            while t + 2 < nidx {
+                a := t
+                b := t + 1
+                c := t + 2
+                if hasidx {
+                    ib := binoff + ivw.byteOffset + iacc.byteOffset
+                    if iacc.componentType == 5125 {
+                        a = u32at(p, ib + t * 4)
+                        b = u32at(p, ib + (t + 1) * 4)
+                        c = u32at(p, ib + (t + 2) * 4)
+                    } else {
+                        a = peek_u16(p, ib + t * 2)
+                        b = peek_u16(p, ib + (t + 1) * 2)
+                        c = peek_u16(p, ib + (t + 2) * 2)
+                    }
+                }
+                q := 0
+                while q < 3 {
+                    vi := a
+                    if q == 1 { vi = b }
+                    if q == 2 { vi = c }
+                    x := vx[vi * 3]
+                    y := vx[vi * 3 + 1]
+                    z := vx[vi * 3 + 2]
+                    g.v = append(g.v, x)
+                    g.v = append(g.v, y)
+                    g.v = append(g.v, z)
+                    if tslot >= 0 {
+                        g.uv = append(g.uv, uvs[vi * 2])
+                        g.uv = append(g.uv, uvs[vi * 2 + 1])
+                    } else {
+                        g.uv = append(g.uv, 0.0)
+                        g.uv = append(g.uv, 0.0)
+                    }
+                    if y < g.miny { g.miny = y }
+                    if y > g.maxy { g.maxy = y }
+                    sx = sx + x
+                    sz = sz + z
+                    cnt = cnt + 1
+                    q = q + 1
+                }
+                g.tex = append(g.tex, tslot)
+                if tslot >= 0 { g.col = append(g.col, rgb(255, 255, 255)) } else { g.col = append(g.col, cols[mat]) }
+                g.em = append(g.em, ems[mat])
+                t = t + 3
+            }
+            pj = pj + 1
+        }
+        mi = mi + 1
+    }
+    free(p)
+    if cnt > 0 {
+        g.cx = sx / float(cnt)
+        g.cz = sz / float(cnt)
+        g.ok = 1
+    }
+}
+
+// instance a model: uniform scale to `height`, base on y0, centred on (x,z), rotated by yaw about Y
+func glb_inst(m, g, x, y0, z, yaw, height, bright, armdown, tint, ph, amp) (r) {
+    r = m
+    if g.ok == 0 { return r }
+    sc := height / (g.maxy - g.miny)
+    cs := cos(yaw)
+    sn := sin(yaw)
+    nt := len(g.col)
+    toff := len(r.texs)
+    ti := 0
+    while ti < len(g.imgs) {
+        r.texs = append(r.texs, g.imgs[ti])
+        ti = ti + 1
+    }
+    t := 0
+    while t < nt {
+        pv := []float{}
+        q := 0
+        while q < 3 {
+            ax := (g.v[t * 9 + q * 3] - g.cx) * sc
+            ay := (g.v[t * 9 + q * 3 + 1] - g.miny) * sc
+            az := (g.v[t * 9 + q * 3 + 2] - g.cz) * sc
+            if armdown == 1 && ay > 1.0 {
+                sgx := 1.0
+                if ax < 0.0 { sgx = 0.0 - 1.0 }
+                rx := absf(ax) - 0.17
+                if rx > 0.0 {
+                    ry := ay - 1.38
+                    nx := rx * cos(1.25) + ry * sin(1.25)
+                    ny := 0.0 - rx * sin(1.25) + ry * cos(1.25)
+                    ax = sgx * (0.17 + nx)
+                    ay = 1.38 + ny
+                }
+            }
+            if amp > 0.0 {
+                sphs := sin(ph) * amp
+                if ay < 0.92 {
+                    lsg := 1.0
+                    if ax < 0.0 { lsg = 0.0 - 1.0 }
+                    th := sphs * lsg
+                    rel := ay - 0.92
+                    az = az - rel * sin(th)
+                    ay = 0.92 + rel * cos(th)
+                } else if ay > 0.95 && absf(ax) > 0.15 {
+                    asg := 1.0
+                    if ax < 0.0 { asg = 0.0 - 1.0 }
+                    az = az + (1.38 - ay) * sin(sphs * 0.0 - sphs * asg) * 0.7
+                }
+            }
+            pv = append(pv, x + ax * cs + az * sn)
+            pv = append(pv, y0 + ay)
+            pv = append(pv, z - ax * sn + az * cs)
+            q = q + 1
+        }
+        c := g.col[t]
+        if bright != 100 && g.em[t] == 0 { c = scale3(c, bright) }
+        if tint >= 0 && g.em[t] == 0 { c = mix(c, tint, 70) }
+        r = tri(r, pv[0], pv[1], pv[2], pv[3], pv[4], pv[5], pv[6], pv[7], pv[8], c, 0, g.em[t])
+        if g.tex[t] >= 0 {
+            nn := len(r.tex) - 1
+            r.tex[nn] = g.tex[t] + toff
+            k6 := 0
+            while k6 < 6 {
+                r.uv[nn * 6 + k6] = g.uv[t * 6 + k6]
+                k6 = k6 + 1
+            }
+        }
+        t = t + 1
+    }
+}

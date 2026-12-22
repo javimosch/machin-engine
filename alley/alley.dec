@@ -1,0 +1,221 @@
+# alley: a market lane in the neon-rain district. Local frame: x east, z north (from world 2000,2000); lane half-width 2.4 m.
+world ../data/world
+seed 7
+style cyberpunk-night
+time 22:30 day 12 season autumn
+clock 60
+
+asset smoke_a flipbook ../data/fx/smoke_a
+asset ped model ../data/glb/ped_coat.glb
+asset shop_a model ../data/glb/shop_a.glb
+asset shop_b model ../data/glb/shop_b.glb
+
+weather
+  at 19:30 clouds=0.8 rain=0.3 visibility=900
+  at 22:00 clouds=0.9 rain=0.6 visibility=450
+  at 02:00 clouds=0.7 rain=0.4 visibility=700
+
+preset pixel render_scale=0.25 filter=nearest budget.emitters=40 budget.crowd=40
+
+# hero camera: decor has no camera statement, so it is a prop (place is accepted by compose)
+place prop camera at=2000.10,2001.80 yaw=0 pitch=-1.2 h=1.5
+# explicit instances (decor spec section 4: place). compose lists them in skipped[] until decor implements place; eng-read reads them from this source.
+place prop house at=1994.55,1999.39 yaw=0 size=7.2,14.5,6.0 tone=1 side=L
+place prop sign at=1997.62,1997.08 y=4.9 size=1.5,0.8 col=1 side=L
+place prop house at=1994.55,1993.29 yaw=0 size=4.6,12.3,6.0 tone=0 side=L
+place prop sign at=1998.55,1991.68 y=4.7 size=0.6,2.2 col=2 face=z
+place prop sign at=1997.62,1992.84 y=5.2 size=1.5,0.8 col=2 side=L
+place prop house at=1994.55,1987.91 yaw=0 size=5.8,14.0,6.0 tone=3 side=L
+place prop sign at=1998.80,1989.14 y=4.4 size=0.6,2.2 col=2 face=z
+place prop sign at=1997.62,1986.99 y=4.1 size=1.5,0.8 col=2 side=L
+place prop house at=1994.55,1982.33 yaw=0 size=5.0,9.9,6.0 tone=0 side=L
+place prop stall at=1998.45,1982.33 yaw=0 size=3.6,2.3,1.6 tone=1 side=L
+place prop crate at=1998.10,1984.42 yaw=28 size=0.5,0.45,0.5 tone=4
+place prop stool at=1999.05,1982.69
+place prop lantern at=1999.10,1982.33 y=2.55 col=0
+place prop sign at=1998.72,1981.86 y=5.0 size=1.8,0.9 col=2 face=z
+place prop sign at=1997.62,1981.93 y=4.5 size=1.5,0.8 col=1 side=L
+place prop house at=1994.55,1976.00 yaw=0 size=7.3,11.2,6.0 tone=3 side=L
+place prop stall at=1998.45,1976.00 yaw=0 size=3.6,2.3,1.6 tone=3 side=L
+place prop crate at=1998.10,1979.23 yaw=15 size=0.5,0.45,0.5 tone=5
+place prop stool at=1999.05,1976.52
+place prop lantern at=1999.10,1976.00 y=2.55 col=3
+place prop sign at=1998.39,1978.40 y=5.3 size=0.6,2.2 col=3 face=z
+place prop sign at=1997.62,1978.05 y=3.7 size=1.5,0.8 col=0 side=L
+place prop house at=1994.55,1969.74 yaw=0 size=4.8,16.1,6.0 tone=0 side=L
+place prop sign at=1998.60,1969.08 y=4.5 size=1.8,0.9 col=0 face=z
+place prop sign at=1997.62,1968.45 y=3.7 size=1.5,0.8 col=3 side=L
+place prop house at=1994.55,1964.03 yaw=0 size=6.2,9.1,6.0 tone=4 side=L
+place prop stall at=1998.45,1964.03 yaw=0 size=3.6,2.3,1.6 tone=0 side=L
+place prop steam at=1998.55,1964.03 y=1.2 size=1.7
+place prop crate at=1998.10,1966.72 yaw=84 size=0.5,0.45,0.5 tone=2
+place prop stool at=1999.05,1963.80
+place prop lantern at=1999.10,1964.03 y=2.55 col=0
+place prop sign at=1998.30,1963.96 y=4.5 size=0.6,2.2 col=4 face=z
+place prop sign at=1997.62,1961.98 y=5.9 size=1.5,0.8 col=1 side=L
+place prop house at=1994.55,1957.87 yaw=0 size=5.8,9.9,6.0 tone=0 side=L
+place prop stall at=1998.45,1957.87 yaw=0 size=3.6,2.3,1.6 tone=1 side=L
+place prop crate at=1998.10,1960.35 yaw=12 size=0.5,0.45,0.5 tone=2
+place prop stool at=1999.05,1958.39
+place prop lantern at=1999.10,1957.87 y=2.55 col=3
+place prop sign at=1998.55,1957.16 y=3.6 size=1.8,0.9 col=1 face=z
+place prop sign at=1997.62,1956.37 y=4.1 size=1.5,0.8 col=0 side=L
+place prop house at=1994.55,1951.18 yaw=0 size=7.2,11.4,6.0 tone=2 side=L
+place prop stall at=1998.45,1951.18 yaw=0 size=3.6,2.3,1.6 tone=1 side=L
+place prop steam at=1998.55,1951.18 y=1.2 size=1.3
+place prop crate at=1998.10,1954.39 yaw=35 size=0.5,0.45,0.5 tone=0
+place prop stool at=1999.05,1950.65
+place prop lantern at=1999.10,1951.18 y=2.55 col=2
+place prop sign at=1998.02,1952.53 y=5.4 size=1.8,0.9 col=0 face=z
+place prop sign at=1997.62,1953.87 y=4.6 size=1.5,0.8 col=0 side=L
+place prop house at=1994.55,1944.06 yaw=0 size=6.6,13.2,6.0 tone=4 side=L
+place prop stall at=1998.45,1944.06 yaw=0 size=3.6,2.3,1.6 tone=2 side=L
+place prop crate at=1998.10,1946.96 yaw=22 size=0.5,0.45,0.5 tone=2
+place prop stool at=1999.05,1944.35
+place prop lantern at=1999.10,1944.06 y=2.55 col=0
+place prop sign at=1998.79,1941.35 y=4.7 size=0.6,2.2 col=3 face=z
+place prop sign at=1997.62,1943.00 y=3.4 size=1.5,0.8 col=2 side=L
+place prop house at=1994.55,1937.13 yaw=0 size=6.9,12.5,6.0 tone=5 side=L
+place prop stall at=1998.45,1937.13 yaw=0 size=3.6,2.3,1.6 tone=4 side=L
+place prop steam at=1998.55,1937.13 y=1.2 size=1.9
+place prop crate at=1998.10,1940.16 yaw=50 size=0.5,0.45,0.5 tone=3
+place prop stool at=1999.05,1937.47
+place prop lantern at=1999.10,1937.13 y=2.55 col=3
+place prop sign at=1998.68,1934.95 y=5.9 size=0.6,2.2 col=2 face=z
+place prop sign at=1997.62,1937.42 y=5.9 size=1.5,0.8 col=3 side=L
+place prop house at=2005.45,2000.44 yaw=0 size=5.1,9.4,6.0 tone=1 side=R
+place prop sign at=2002.38,1999.37 y=4.6 size=1.5,0.8 col=4 side=R
+place prop house at=2005.45,1995.22 yaw=0 size=4.9,15.2,6.0 tone=0 side=R
+place prop sign at=2002.38,1997.11 y=4.5 size=1.5,0.8 col=3 side=R
+place prop house at=2005.45,1989.93 yaw=0 size=5.2,12.1,6.0 tone=3 side=R
+place prop sign at=2001.51,1988.20 y=4.9 size=1.8,0.9 col=2 face=z
+place prop sign at=2002.38,1989.42 y=5.5 size=1.5,0.8 col=3 side=R
+place prop house at=2005.45,1984.46 yaw=0 size=5.3,14.9,6.0 tone=3 side=R
+place prop sign at=2001.35,1984.53 y=5.4 size=1.8,0.9 col=4 face=z
+place prop sign at=2002.38,1986.00 y=5.4 size=1.5,0.8 col=4 side=R
+place prop house at=2005.45,1977.98 yaw=0 size=7.3,10.0,6.0 tone=2 side=R
+place prop stall at=2001.55,1977.98 yaw=0 size=3.6,2.3,1.6 tone=4 side=R
+place prop steam at=2001.45,1977.98 y=1.2 size=1.5
+place prop crate at=2001.90,1981.21 yaw=69 size=0.5,0.45,0.5 tone=4
+place prop stool at=2000.95,1977.70
+place prop lantern at=2000.90,1977.98 y=2.55 col=3
+place prop sign at=2001.14,1975.25 y=4.1 size=1.8,0.9 col=0 face=z
+place prop sign at=2002.38,1977.57 y=5.9 size=1.5,0.8 col=1 side=R
+place prop house at=2005.45,1971.40 yaw=0 size=5.5,11.0,6.0 tone=5 side=R
+place prop stall at=2001.55,1971.40 yaw=0 size=3.6,2.3,1.6 tone=1 side=R
+place prop steam at=2001.45,1971.40 y=1.2 size=1.3
+place prop crate at=2001.90,1973.76 yaw=38 size=0.5,0.45,0.5 tone=0
+place prop stool at=2000.95,1971.40
+place prop lantern at=2000.90,1971.40 y=2.55 col=0
+place prop sign at=2001.87,1971.89 y=5.1 size=1.8,0.9 col=0 face=z
+place prop sign at=2002.38,1970.70 y=3.6 size=1.5,0.8 col=2 side=R
+place prop house at=2005.45,1965.43 yaw=0 size=6.0,12.4,6.0 tone=1 side=R
+place prop stall at=2001.55,1965.43 yaw=0 size=3.6,2.3,1.6 tone=5 side=R
+place prop crate at=2001.90,1968.04 yaw=66 size=0.5,0.45,0.5 tone=3
+place prop stool at=2000.95,1964.97
+place prop lantern at=2000.90,1965.43 y=2.55 col=1
+place prop sign at=2001.19,1966.49 y=5.1 size=0.6,2.2 col=0 face=z
+place prop sign at=2002.38,1963.68 y=5.8 size=1.5,0.8 col=2 side=R
+place prop house at=2005.45,1959.03 yaw=0 size=6.4,9.9,6.0 tone=1 side=R
+place prop stall at=2001.55,1959.03 yaw=0 size=3.6,2.3,1.6 tone=1 side=R
+place prop crate at=2001.90,1961.83 yaw=26 size=0.5,0.45,0.5 tone=4
+place prop stool at=2000.95,1959.32
+place prop lantern at=2000.90,1959.03 y=2.55 col=3
+place prop sign at=2001.52,1961.22 y=5.1 size=1.8,0.9 col=1 face=z
+place prop sign at=2002.38,1958.70 y=4.3 size=1.5,0.8 col=2 side=R
+place prop house at=2005.45,1953.15 yaw=0 size=5.0,11.7,6.0 tone=3 side=R
+place prop stall at=2001.55,1953.15 yaw=0 size=3.6,2.3,1.6 tone=4 side=R
+place prop crate at=2001.90,1955.22 yaw=16 size=0.5,0.45,0.5 tone=4
+place prop stool at=2000.95,1953.75
+place prop lantern at=2000.90,1953.15 y=2.55 col=0
+place prop sign at=2001.42,1954.02 y=6.2 size=0.6,2.2 col=4 face=z
+place prop sign at=2002.38,1954.36 y=5.7 size=1.5,0.8 col=3 side=R
+place prop house at=2005.45,1947.55 yaw=0 size=5.8,16.5,6.0 tone=0 side=R
+place prop stall at=2001.55,1947.55 yaw=0 size=3.6,2.3,1.6 tone=1 side=R
+place prop crate at=2001.90,1950.07 yaw=12 size=0.5,0.45,0.5 tone=3
+place prop stool at=2000.95,1947.27
+place prop lantern at=2000.90,1947.55 y=2.55 col=2
+place prop sign at=2001.97,1945.31 y=4.5 size=0.6,2.2 col=4 face=z
+place prop sign at=2002.38,1946.62 y=5.0 size=1.5,0.8 col=3 side=R
+place prop house at=2005.45,1941.68 yaw=0 size=5.5,10.9,6.0 tone=5 side=R
+place prop stall at=2001.55,1941.68 yaw=0 size=3.6,2.3,1.6 tone=0 side=R
+place prop steam at=2001.45,1941.68 y=1.2 size=1.6
+place prop crate at=2001.90,1944.04 yaw=36 size=0.5,0.45,0.5 tone=0
+place prop stool at=2000.95,1941.12
+place prop lantern at=2000.90,1941.68 y=2.55 col=2
+place prop sign at=2001.53,1942.55 y=5.6 size=0.6,2.2 col=0 face=z
+place prop sign at=2002.38,1940.89 y=4.3 size=1.5,0.8 col=0 side=R
+place prop house at=2005.45,1935.61 yaw=0 size=6.2,15.2,6.0 tone=1 side=R
+place prop stall at=2001.55,1935.61 yaw=0 size=3.6,2.3,1.6 tone=5 side=R
+place prop steam at=2001.45,1935.61 y=1.2 size=1.6
+place prop crate at=2001.90,1938.33 yaw=5 size=0.5,0.45,0.5 tone=0
+place prop stool at=2000.95,1935.47
+place prop lantern at=2000.90,1935.61 y=2.55 col=1
+place prop sign at=2001.56,1933.33 y=5.2 size=0.6,2.2 col=2 face=z
+place prop sign at=2002.38,1934.24 y=5.8 size=1.5,0.8 col=4 side=R
+# hero set: left stall + tarp + crates, right noodle counter, bike with rider facing the camera, umbrella walkers
+place prop stall at=1998.45,1995.40 yaw=0 size=3.0,2.3,1.6 tone=1 side=L
+place prop tarp at=1998.40,1995.40 side=L w=3.6 y1=3.5 y2=2.1 tone=0
+place prop walker at=1997.95,1995.40 yaw=0 coat=1 umbrella=-1 speed=0.0 phase=0.0
+place prop crate at=1998.05,1997.10 yaw=20 size=0.5,0.45,0.5 tone=2
+place prop crate at=1998.10,1996.50 yaw=-10 size=0.5,0.45,0.5 tone=3
+place prop crate at=1998.05,1996.85 yaw=35 size=0.5,0.45,0.5 tone=4
+place prop lantern at=1999.10,1995.40 y=2.4 col=0
+place prop stall at=2001.55,1992.60 yaw=0 size=3.2,2.3,1.6 tone=2 side=R
+place prop tarp at=2001.60,1992.60 side=R w=3.8 y1=3.4 y2=2.0 tone=1
+place prop walker at=2002.00,1992.80 yaw=0 coat=4 umbrella=-1 speed=0.0 phase=0.0
+place prop steam at=2001.50,1993.30 y=1.1 size=2.0
+place prop steam at=2001.40,1992.00 y=1.3 size=2.4
+place prop lantern at=2000.85,1992.60 y=2.3 col=1
+place prop lantern at=2000.90,1994.40 y=2.5 col=3
+place prop stool at=2000.95,1993.90
+place prop stool at=2000.95,1993.00
+place prop stool at=2000.95,1991.90
+place prop bike at=1999.55,1990.20 yaw=180 speed=0.0
+place prop walker at=2001.00,1991.40 yaw=180 coat=5 umbrella=0 speed=0.25 phase=0.1
+place prop walker at=2000.70,1988.00 yaw=180 coat=2 umbrella=2 speed=0.3 phase=0.6
+place prop walker at=1998.90,1986.80 yaw=0 coat=0 umbrella=4 speed=0.3 phase=0.3
+place prop walker at=2000.10,1985.00 yaw=180 coat=3 umbrella=1 speed=0.25 phase=0.8
+place prop ac at=1997.70,1996.50 y=5.2 side=L
+place prop ac at=2002.30,1994.00 y=4.5 side=R
+place prop ac at=1997.70,1990.50 y=4.8 side=L
+place prop ac at=2002.30,1989.00 y=6.3 side=R
+place prop ac at=2002.30,1985.00 y=4.6 side=R
+place prop pipe at=1997.67,1997.80 side=L h=9
+place prop pipe at=2002.33,1996.40 side=R h=9
+place prop pipe at=1997.67,1994.70 side=L h=9
+place prop pipe at=2002.33,1993.30 side=R h=9
+place prop pipe at=1997.67,1991.10 side=L h=9
+place prop pipe at=2002.33,1989.70 side=R h=9
+place prop pipe at=1997.67,1987.60 side=L h=9
+place prop pipe at=2002.33,1986.20 side=R h=9
+place prop glb at=2008.20,1960.00 yaw=-90 model=shop_a height=24
+place prop glb at=1991.80,1954.00 yaw=90 model=shop_b height=24
+place prop wire at=2000.00,1999.40 y=7.1 sag=0.57
+place prop wire at=2000.00,1991.96 y=6.9 sag=0.35
+place prop wire at=2000.00,1982.56 y=8.7 sag=0.69
+place prop wire at=2000.00,1976.59 y=7.1 sag=0.41
+place prop wire at=2000.00,1970.48 y=8.3 sag=0.52
+place prop wire at=2000.00,1964.11 y=8.7 sag=0.64
+place prop wire at=2000.00,1957.47 y=6.3 sag=0.50
+place prop wire at=2000.00,1949.07 y=8.5 sag=0.38
+place prop wire at=2000.00,1940.55 y=7.0 sag=0.36
+place prop walker at=2000.74,1956.76 yaw=0 coat=3 umbrella=2 speed=0.72 phase=0.08
+place prop walker at=2001.26,1987.27 yaw=0 coat=2 umbrella=2 speed=0.82 phase=0.75
+place prop walker at=2000.61,1992.14 yaw=180 coat=5 umbrella=2 speed=0.88 phase=0.45
+place prop walker at=1998.67,1981.50 yaw=0 coat=2 umbrella=4 speed=0.85 phase=0.46
+place prop walker at=1998.84,1959.07 yaw=180 coat=0 umbrella=-1 speed=0.61 phase=0.39
+place prop walker at=2000.66,1992.41 yaw=0 coat=0 umbrella=-1 speed=1.09 phase=0.72
+place prop walker at=1998.89,1974.70 yaw=0 coat=5 umbrella=-1 speed=0.67 phase=0.56
+place prop walker at=2000.39,1962.00 yaw=0 coat=2 umbrella=2 speed=0.94 phase=0.71
+place prop walker at=2000.60,1962.44 yaw=0 coat=2 umbrella=-1 speed=0.95 phase=0.84
+place prop walker at=2001.12,1974.51 yaw=180 coat=4 umbrella=1 speed=0.91 phase=0.22
+place prop walker at=2001.38,1970.01 yaw=0 coat=0 umbrella=2 speed=0.68 phase=0.35
+place prop walker at=2000.68,1971.55 yaw=180 coat=2 umbrella=-1 speed=0.86 phase=0.00
+place prop walker at=1998.93,1981.93 yaw=0 coat=1 umbrella=-1 speed=0.96 phase=0.71
+place prop walker at=2000.65,1961.77 yaw=0 coat=2 umbrella=1 speed=0.71 phase=0.03
+place prop walker at=2000.36,1974.36 yaw=0 coat=3 umbrella=3 speed=1.17 phase=0.27
+place prop walker at=1998.76,1956.31 yaw=0 coat=2 umbrella=2 speed=0.75 phase=0.49
+place prop walker at=2001.15,1968.17 yaw=0 coat=5 umbrella=1 speed=0.90 phase=0.83
+place prop walker at=1999.88,1980.95 yaw=180 coat=0 umbrella=-1 speed=1.05 phase=0.47
+place prop bike at=2000.35,1989.50 yaw=0

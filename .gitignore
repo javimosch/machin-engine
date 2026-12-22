@@ -1,0 +1,6 @@
+eng-read
+*.mfl
+*.png
+!tests/golden/*.png
+!tests/*.png
+data

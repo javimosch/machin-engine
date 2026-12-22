@@ -1,0 +1,282 @@
+// explain: introspection over a recorded run (the Argus-style queries). Everything is derived by
+// re-simulating the journal (cheap: camera state is integers; frames render only when asked).
+type RR struct {
+    bits []int
+    cks []string
+    err string
+}
+func rr_load(path) (r) {
+    r = RR{[]int{}, []string{}, ""}
+    txt := read_file(path)
+    if len(txt) == 0 {
+        r.err = "cannot read " + path
+        return r
+    }
+    lines := split(txt, "\n")
+    k := 0
+    while k < len(lines) {
+        ln := trim(lines[k])
+        if len(ln) > 7 && ln[0:7] == "inputs " { r.bits = rle_parse(ln[7:len(ln)]) }
+        if len(ln) > 6 && ln[0:6] == "check " { r.cks = append(r.cks, ln) }
+        k = k + 1
+    }
+}
+
+func opt(a, name, d) (v) {
+    v = d
+    k := 0
+    while k + 1 < len(a) {
+        if a[k] == name { v = a[k + 1] }
+        k = k + 1
+    }
+}
+
+func walker_pos(w, tick) (z) {
+    z = wrapz(w.z, float(w.dir) * w.speed * float(tick) / 60.0)
+}
+
+func clock_str(sc, tick) (s) {
+    t := game_t(sc, tick) / 1000 % 1440
+    hh2 := t / 60
+    mm := t % 60
+    s = str(hh2 / 10) + str(hh2 % 10) + ":" + str(mm / 10) + str(mm % 10)
+}
+
+func fnum(v) (s) { s = str(round(v * 100.0) / 100.0) }
+
+// simulate the journal up to and including tick n; collect refusal events as JSON objects
+func sim_to(ctx, bits, n, window) (st) {
+    cs := cam_start(ctx.al)
+    evs := ""
+    last_applied := 0 - 1
+    t := 0
+    while t <= n && t < len(bits) {
+        r := step_ev(ctx.al, cs, bits[t])
+        if len(r.ev) > 0 && t >= n - window { evs = evs + "{\"tick\":" + str(t) + ",\"event\":" + json(r.ev) + "},"
+        }
+        cs = r.s
+        t = t + 1
+    }
+    if len(evs) > 0 { evs = evs[0:len(evs) - 1] }
+    st = SimOut{cs, evs}
+}
+type SimOut struct {
+    cs CamState
+    evs string
+}
+
+func explain_cmd(a) {
+    rr := rr_load(a[2])
+    ctx := ctx_load(a[3], a[4])
+    if len(rr.err) > 0 || len(ctx.err) > 0 {
+        println("{\"error\":" + json(rr.err + ctx.err) + "}")
+        exit(1)
+    }
+    n := parse_int(opt(a, "--tick", "0"))
+    window := parse_int(opt(a, "--window", "60"))
+    why := opt(a, "--why", "")
+    if n >= len(rr.bits) { n = len(rr.bits) - 1 }
+    so := sim_to(ctx, rr.bits, n, window)
+    cs := so.cs
+    sc := ctx.sc
+    al := ctx.al
+    t := game_t(sc, n)
+    out := "{\"tick\":" + str(n) + ",\"clock\":\"" + clock_str(sc, n) + "\""
+    out = out + ",\"camera\":{\"x\":" + fnum(float(cs.x) / 1600.0) + ",\"y\":" + fnum(float(cs.y) / 1600.0) + ",\"z\":" + fnum(float(cs.z) / 1600.0) + ",\"yaw\":" + fnum(float(cs.yaw) / 100.0) + ",\"pitch\":" + fnum(float(cs.pit) / 100.0) + "}"
+    out = out + ",\"input\":" + json(in_names(rr.bits[n]))
+    out = out + ",\"weather\":{\"rain\":" + fnum(float(wx_at(sc, sc.wrain, t)) / 1000.0) + ",\"visibility_m\":" + str(wx_at(sc, sc.wvis, t)) + ",\"daylight_pct\":" + str(day_pct(t)) + "}"
+    // nearest colliders
+    near := ""
+    k := 0
+    cx := float(cs.x) / 1600.0
+    cz := float(cs.z) / 1600.0
+    while k < len(al.cname) {
+        dx := 0.0
+        if cx < al.cx0[k] { dx = al.cx0[k] - cx } else if cx > al.cx1[k] { dx = cx - al.cx1[k] }
+        dz := 0.0
+        if cz < al.cz0[k] { dz = al.cz0[k] - cz } else if cz > al.cz1[k] { dz = cz - al.cz1[k] }
+        d := sqrt(dx * dx + dz * dz)
+        if d < 2.0 { near = near + "{\"name\":" + json(al.cname[k]) + ",\"distance_m\":" + fnum(d) + "}," }
+        k = k + 1
+    }
+    if len(near) > 0 { near = near[0:len(near) - 1] }
+    out = out + ",\"colliders_within_2m\":[" + near + "]"
+    // entities at this tick
+    ws := ""
+    k = 0
+    while k < len(al.walkers) {
+        w := al.walkers[k]
+        ws = ws + "{\"id\":" + str(k) + ",\"x\":" + fnum(w.x) + ",\"z\":" + fnum(walker_pos(w, n)) + ",\"umbrella\":" + str(w.umb) + ",\"coat\":" + str(w.coat) + "},"
+        k = k + 1
+    }
+    if len(ws) > 0 { ws = ws[0:len(ws) - 1] }
+    if opt(a, "--entities", "") != "1" { ws = "" }
+    out = out + ",\"entities\":{\"walker_count\":" + str(len(al.walkers)) + ",\"walkers\":[" + ws + "],\"steam_sources\":" + str(len(al.steams)) + ",\"lights\":" + str(len(al.lights)) + ",\"bike\":{\"x\":" + fnum(al.bikex) + ",\"z\":" + fnum(al.bikez) + "}}"
+    out = out + ",\"events\":[" + so.evs + "]"
+    if len(why) > 0 {
+        out = out + ",\"why\":" + why_input(ctx, rr.bits, n, why) 
+    }
+    println(out + "}")
+}
+
+// why did input NAME not take effect at tick n? latest refusal at or before n, and since when
+func why_input(ctx, bits, n, name) (j) {
+    nm := []string{"FWD", "BACK", "STRAFE_L", "STRAFE_R", "TURN_L", "TURN_R", "PITCH_UP", "PITCH_DN"}
+    bit := 0
+    k := 0
+    while k < 8 {
+        if nm[k] == name { bit = 1 << k }
+        k = k + 1
+    }
+    if bit == 0 {
+        j = "{\"error\":\"unknown input, use one of FWD BACK STRAFE_L STRAFE_R TURN_L TURN_R PITCH_UP PITCH_DN\"}"
+        return j
+    }
+    cs := cam_start(ctx.al)
+    first_refused := 0 - 1
+    refused_now := ""
+    streak := false
+    t := 0
+    while t <= n && t < len(bits) {
+        r := step_ev(ctx.al, cs, bits[t])
+        if (bits[t] & bit) != 0 && len(r.ev) > 0 {
+            if !streak { first_refused = t }
+            streak = true
+            refused_now = r.ev
+        } else {
+            streak = false
+            refused_now = ""
+        }
+        cs = r.s
+        t = t + 1
+    }
+    if (bits[n] & bit) == 0 {
+        j = "{\"input\":\"" + name + "\",\"requested_at_tick\":false,\"note\":\"the input was not held at this tick\"}"
+    } else if len(refused_now) == 0 {
+        j = "{\"input\":\"" + name + "\",\"requested_at_tick\":true,\"applied\":true}"
+    } else {
+        j = "{\"input\":\"" + name + "\",\"requested_at_tick\":true,\"applied\":false,\"cause\":" + json(refused_now) + ",\"refused_since_tick\":" + str(first_refused) + "}"
+    }
+}
+
+func entities_diff_cmd(a) {
+    rr := rr_load(a[2])
+    ctx := ctx_load(a[3], a[4])
+    if len(rr.err) > 0 || len(ctx.err) > 0 {
+        println("{\"error\":" + json(rr.err + ctx.err) + "}")
+        exit(1)
+    }
+    f := parse_int(opt(a, "--from", "0"))
+    to := parse_int(opt(a, "--to", "1"))
+    s0 := sim_to(ctx, rr.bits, f, 0).cs
+    s1 := sim_to(ctx, rr.bits, to, 0).cs
+    out := "{\"from\":" + str(f) + ",\"to\":" + str(to) + ",\"camera_delta\":{\"dx\":" + fnum(float(s1.x - s0.x) / 1600.0) + ",\"dz\":" + fnum(float(s1.z - s0.z) / 1600.0) + ",\"dyaw\":" + fnum(float(s1.yaw - s0.yaw) / 100.0) + "},\"walkers_moved\":["
+    ws := ""
+    k := 0
+    while k < len(ctx.al.walkers) {
+        w := ctx.al.walkers[k]
+        dz := walker_pos(w, to) - walker_pos(w, f)
+        if dz > 0.01 || dz < 0.0 - 0.01 { ws = ws + "{\"id\":" + str(k) + ",\"dz\":" + fnum(dz) + "}," }
+        k = k + 1
+    }
+    if len(ws) > 0 { ws = ws[0:len(ws) - 1] }
+    println(out + ws + "],\"clock_from\":\"" + clock_str(ctx.sc, f) + "\",\"clock_to\":\"" + clock_str(ctx.sc, to) + "\"}")
+}
+
+// snapshot = tick + camera state (all else is a function of the tick); resume continues the journal and checks checkpoints
+func snapshot_cmd(a) {
+    rr := rr_load(a[2])
+    ctx := ctx_load(a[3], a[4])
+    n := parse_int(opt(a, "--tick", "0"))
+    out := opt(a, "-o", "snap.txt")
+    cs := sim_to(ctx, rr.bits, n, 0).cs
+    write_file(out, "eng-snapshot 1\ntick " + str(n) + "\ncam " + str(cs.x) + " " + str(cs.y) + " " + str(cs.z) + " " + str(cs.yaw) + " " + str(cs.pit) + "\n")
+    println("{\"snapshot\":" + json(out) + ",\"tick\":" + str(n) + "}")
+}
+
+func resume_cmd(a) {
+    sn := split(read_file(a[2]), "\n")
+    rr := rr_load(a[3])
+    ctx := ctx_load(a[4], a[5])
+    if len(rr.err) > 0 || len(ctx.err) > 0 || len(sn) < 3 {
+        println("{\"error\":\"bad snapshot, recording or scene\"}")
+        exit(1)
+    }
+    n := parse_int(split(sn[1], " ")[1])
+    c := split(sn[2], " ")
+    cs := CamState{parse_int(c[1]), parse_int(c[2]), parse_int(c[3]), parse_int(c[4]), parse_int(c[5])}
+    f := fb_new(352, 192)
+    mir := fb_new(352, 192)
+    t := n + 1
+    checked := 0
+    while t < len(rr.bits) {
+        cs = step_ev(ctx.al, cs, rr.bits[t]).s
+        k := 0
+        while k < len(rr.cks) {
+            q := split(rr.cks[k], " ")
+            if parse_int(q[1]) == t {
+                if hex8(camhash(cs)) != q[2] || frame_at(ctx, cs, t, f, mir) != q[3] {
+                    println("{\"resumed_from\":" + str(n) + ",\"consistent\":false,\"first_divergent_tick\":" + str(t) + "}")
+                    exit(90)
+                }
+                checked = checked + 1
+            }
+            k = k + 1
+        }
+        t = t + 1
+    }
+    println("{\"resumed_from\":" + str(n) + ",\"consistent\":true,\"checkpoints_checked\":" + str(checked) + "}")
+}
+
+// screenshot at a replay point: re-simulate to tick n, render that state
+func shotat_cmd(a) {
+    rr := rr_load(a[2])
+    ctx := ctx_load(a[3], a[4])
+    n := parse_int(opt(a, "--tick", "0"))
+    out := opt(a, "-o", "shot.png")
+    cs := sim_to(ctx, rr.bits, n, 0).cs
+    f := fb_new(352, 192)
+    mir := fb_new(352, 192)
+    h := frame_at(ctx, cs, n, f, mir)
+    scl := 4
+    big := []int{}
+    yy := 0
+    while yy < 192 * scl {
+        xx := 0
+        while xx < 352 * scl {
+            big = append(big, f.px[(yy / scl) * 352 + xx / scl])
+            xx = xx + 1
+        }
+        yy = yy + 1
+    }
+    write_file_bytes(out, png_bytes(352 * scl, 192 * scl, big))
+    println("{\"out\":" + json(out) + ",\"tick\":" + str(n) + ",\"hash\":\"" + h + "\"}")
+}
+
+// per-stage cost of one frame at tick n (ms)
+func profile_cmd(a) {
+    rr := rr_load(a[2])
+    ctx := ctx_load(a[3], a[4])
+    n := parse_int(opt(a, "--tick", "0"))
+    cs := sim_to(ctx, rr.bits, n, 0).cs
+    f := fb_new(352, 192)
+    mir := fb_new(352, 192)
+    cam := cam_of(cs)
+    render_street(ctx.sc, ctx.al, cam, f, mir, n)
+    t0 := now_ms()
+    render_street(ctx.sc, ctx.al, cam, f, mir, n)
+    t1 := now_ms()
+    println("{\"tick\":" + str(n) + ",\"frame_ms\":" + str(t1 - t0) + ",\"stages_ms\":" + json_prof(ctx.sc) + ",\"triangles\":" + str(len(ctx.al.m.col)) + ",\"lights\":" + str(len(ctx.al.lights)) + "}")
+}
+
+func json_prof(sc) (s) {
+    nm := []string{"dyn", "shade", "mirror", "main", "steam", "fog", "bloom", "rain_crt"}
+    s = "{"
+    k := 0
+    while k < 8 {
+        if k > 0 { s = s + "," }
+        s = s + "\"" + nm[k] + "\":" + str(sc.prof[k])
+        k = k + 1
+    }
+    s = s + "}"
+}

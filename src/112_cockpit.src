@@ -353,7 +353,7 @@ func fl_hud(f, cam, s, tick) {
     fl_marker(f, cam, PAD_X(), PAD_H() + 25.0, PAD_Z(), "LZ " + str(pdk / 10) + "." + str(pdk % 10) + "KM", 1, rgb(120, 255, 130))
     if s.ej == 0 && s.gear <= 900 && s.agl > 0 && s.agl < 160000 && s.vy < 0 - 2000 && sp < 110.0 && (tick / 10) % 2 == 0 { draw_text(f, 140, 56, "GEAR!", rgb(255, 196, 70), 2, 240) }
     if s.ej == 0 && s.gct >= 3 && sp < 3.0 { draw_text(f, 148, 90, "LANDED", rgb(120, 255, 130), 2, 240) }
-    if s.hy != 0 || s.hp != 0 { draw_text(f, 150, 112, "HEAD LOOK", dim, 1, 200) }
+    if s.hy != 0 || (s.hp != 0 && s.ej != 3) { draw_text(f, 150, 112, "HEAD LOOK", dim, 1, 200) }
     fl_compass(f, cam, s)
     // forest preserve: centre and the four compass points of its edge
     cx0 := FOREST_CX()

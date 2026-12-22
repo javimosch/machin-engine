@@ -54,6 +54,10 @@ o=$($E fly-trace --bot walk --at 3400,1455,27,0,30 --ticks 801 --every 800 | tai
 echo "$o" | grep -q 'ej=3' && echo "$o" | grep -q 'spd=0 ' && ok "dismount: halt, step out, walk on foot" || bad "dismount: $o"
 o=$($E fly-trace --bot walk --at 3400,1455,27,0,30 --ticks 1301 --every 1300 | tail -1)
 echo "$o" | grep -q 'ej=0' && echo "$o" | grep -q 'crashes=0' && ok "board: back in the ship after walking" || bad "board: $o"
+# fps: the rifle hits a plate 25 m away, the ammo counts down, the same run twice gives the same state
+o=$($E fly-trace --bot fps --at 3400,1455,27,0,0 --foot 3370,1500,0,-2 --ticks 301 --every 300 | tail -1)
+o2=$($E fly-trace --bot fps --at 3400,1455,27,0,0 --foot 3370,1500,0,-2 --ticks 301 --every 300 | tail -1)
+echo "$o" | grep -q ' th=1 ' && echo "$o" | grep -q ' am=21 ' && [ "$o" = "$o2" ] && ok "fps: rifle hits a plate, ammo counts, deterministic" || bad "fps: $o"
 # eject: seat, parachute, soft landing on foot; the wreck is left alone (no respawn)
 o=$($E fly-trace --bot eject --ticks 4201 --every 4200 | tail -1)
 echo "$o" | grep -q 'ej=3' && echo "$o" | grep -q 'crashes=0' && ok "eject: seat, canopy, safe landing on foot" || bad "eject: $o"

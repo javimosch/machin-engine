@@ -66,6 +66,21 @@ type Ship struct {
     g1 int
     g2 int
     gct int
+    am int
+    rld int
+    fcd int
+    mf int
+    thit int
+    hm int
+    rc int
+    shots int
+    stp int
+    steps int
+    ix int
+    iy int
+    iz int
+    ti int
+    rst int
 }
 
 func SH_MASS() (m) { m = 18000.0 }
@@ -184,7 +199,7 @@ func ship_start() (s) {
     fl_tile(2000, 0 - 1000)
     f := qrot(q[0], q[1], q[2], q[3], 0.0, 0.0, 1.0)
     jx_ship_create(SH_HX(), SH_HY(), SH_HZ(), SH_MASS(), hx, h + 380.0, hz, q[0], q[1], q[2], q[3], f[0] * 160.0, f[1] * 160.0, f[2] * 160.0)
-    s = Ship{0, 0, 0, 0, 0, 0, 0, 0, 0, 650, 0, 380000, 0, 0, 0, 1000000, 0, 0, 0, 0, 100, 2000, 0 - 1000, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}
+    s = Ship{0, 0, 0, 0, 0, 0, 0, 0, 0, 650, 0, 380000, 0, 0, 0, 1000000, 0, 0, 0, 0, 100, 2000, 0 - 1000, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 30, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}
     s = ship_read(s, 0)
 }
 
@@ -470,6 +485,7 @@ func fl_cam_of(s, tick) (c) {
             if s.ej == 2 { ty = gy + 3.5 }
             pt = atan2(ty - cy, dback) + float(s.hp) * 0.01 * 0.0174533
         }
+        if s.ej == 3 && s.view == 0 { pt = pt + 0.12 + float(s.rc) * 0.01 * 0.0174533 }
         c = Cam{cx, cy, cz, hd, pt, 352.0 / 2.0 / tan(32.0 * 0.0174533), 352, 192, cos(hd), sin(hd), cos(pt), sin(pt), 1.0, 0.0, 100000000.0}
         return
     }

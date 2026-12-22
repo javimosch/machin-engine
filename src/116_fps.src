@@ -1,0 +1,280 @@
+// FPS on foot: a hitscan rifle (30 rounds, 10 shots/s, 2 s reload, recoil, spread), six steel plates around the landing pad to shoot at,
+// footsteps by surface, the first-person viewmodel and HUD. All state is integers in Ship, driven by the input journal (bit 2^43 = fire,
+// bit 32 = reload), so a shooting run replays exactly.
+func FPS_FIRE() (b) { b = 8796093022208 }
+
+// plate k stands near the pad: x, z
+func fps_plate(k) (p) {
+    xs := []float{0.0 - 30.0, 0.0 - 12.0, 10.0, 28.0, 40.0, 0.0}
+    zs := []float{25.0, 45.0, 55.0, 38.0, 22.0, 70.0}
+    p = []float{PAD_X() + xs[k], PAD_Z() + zs[k]}
+}
+
+// test helper: stand the pilot on the ground; "1" = beside the ship, or "x,z,yawdeg,pitchdeg"
+func foot_place(s, spec) (o) {
+    o = s
+    o.ej = 3
+    o.ex = s.x + 12000
+    o.ez = s.z
+    o.eyw = 0
+    if len(spec) > 2 {
+        p := split(spec, ",")
+        o.ex = parse_int(p[0]) * 1000
+        o.ez = parse_int(p[1]) * 1000
+        o.eyw = parse_int(p[2]) * 100
+        o.hp = parse_int(p[3]) * 100
+    }
+    o.ey = int(tr_ground(float(o.ex) / 1000.0, float(o.ez) / 1000.0) * 1000.0)
+}
+
+// fire for 60 ticks, then idle (the test pilot)
+func fly_bot_fps(s, t) (b) {
+    b = 0
+    if t > 5 && t < 65 { b = FPS_FIRE() }
+}
+
+func fps_popcount(m) (n) {
+    n = 0
+    k := 0
+    while k < 6 {
+        if (m / (1 << k)) % 2 == 1 { n = n + 1 }
+        k = k + 1
+    }
+}
+
+// 0 snow, 1 grass/forest floor, 2 rock, 3 concrete
+func fps_surface(s) (c) {
+    x := float(s.ex) / 1000.0
+    z := float(s.ez) / 1000.0
+    c = 2
+    if tr_ground(x, z) > 1500.0 { c = 0 }
+    if tr_forest_dens(x, z) > 0.05 { c = 1 }
+    dx := x - PAD_X()
+    dz := z - PAD_Z()
+    if dx * dx + dz * dz < 2500.0 { c = 3 }
+}
+
+// ray against an axis-aligned box: distance or -1
+func ray_box(ox, oy, oz, dx, dy, dz, cx, cy, cz, hx, hy, hz) (t) {
+    t = 0.0 - 1.0
+    t0 := 0.0
+    t1 := 1000.0
+    o := []float{ox - cx, oy - cy, oz - cz}
+    d := []float{dx, dy, dz}
+    h := []float{hx, hy, hz}
+    k := 0
+    while k < 3 {
+        if d[k] > 0.00001 || d[k] < 0.0 - 0.00001 {
+            a := (0.0 - h[k] - o[k]) / d[k]
+            b := (h[k] - o[k]) / d[k]
+            if a > b {
+                tt := a
+                a = b
+                b = tt
+            }
+            if a > t0 { t0 = a }
+            if b < t1 { t1 = b }
+            if t0 > t1 { return }
+        } else if o[k] < 0.0 - h[k] || o[k] > h[k] { return }
+        k = k + 1
+    }
+    t = t0
+}
+
+func fps_weapon(o, s, bin, tick) (r) {
+    r = o
+    r.rc = s.rc - s.rc / 6
+    if s.fcd > 0 { r.fcd = s.fcd - 1 }
+    if s.mf > 0 { r.mf = s.mf - 1 }
+    if s.hm > 0 { r.hm = s.hm - 1 }
+    if s.ti > 0 { r.ti = s.ti - 1 }
+    // all plates down: stand them up again after 2.5 s
+    if s.thit == 63 {
+        if s.rst == 0 { r.rst = 150 } else {
+            r.rst = s.rst - 1
+            if r.rst == 0 { r.thit = 0 }
+        }
+    }
+    if s.rld > 0 {
+        r.rld = s.rld - 1
+        if r.rld == 0 { r.am = 30 }
+        return
+    }
+    if (bin & 32) != 0 && s.am < 30 {
+        r.rld = 120
+        return
+    }
+    fire := (bin / FPS_FIRE()) % 2 == 1
+    if !fire || s.fcd > 0 { return }
+    if s.am <= 0 {
+        r.rld = 120
+        return
+    }
+    r.am = s.am - 1
+    r.fcd = 6
+    r.mf = 3
+    r.ti = 4
+    r.shots = s.shots + 1
+    r.rc = r.rc + 45
+    // the ray: from the eye along the view, with a little deterministic spread (wider when running)
+    hd := (float(o.eyw) + float(o.hy)) * 0.01 * 0.0174533
+    pt := (float(o.hp) + float(s.rc)) * 0.01 * 0.0174533
+    sprd := 0.0035
+    if (bin & 256) != 0 { sprd = 0.012 }
+    hs := hh(s.shots, 7)
+    hd = hd + (float(hs % 2001) / 1000.0 - 1.0) * sprd
+    pt = pt + (float((hs / 2001) % 2001) / 1000.0 - 1.0) * sprd
+    dx := sin(hd) * cos(pt)
+    dy := sin(pt)
+    dz := cos(hd) * cos(pt)
+    ex := float(o.ex) / 1000.0
+    ey := float(o.ey) / 1000.0 + 1.65
+    ez := float(o.ez) / 1000.0
+    // plates
+    best := 400.0
+    hit := 0 - 1
+    k := 0
+    while k < 6 {
+        if (s.thit / (1 << k)) % 2 == 0 {
+            pp := fps_plate(k)
+            gy := tr_ground(pp[0], pp[1])
+            t := ray_box(ex, ey, ez, dx, dy, dz, pp[0], gy + 1.1, pp[1], 0.45, 0.7, 0.1)
+            if t > 0.0 && t < best {
+                best = t
+                hit = k
+            }
+        }
+        k = k + 1
+    }
+    // terrain: march with a growing step, then bisect the crossing
+    tt := 1.0
+    pv := 0.0
+    tg := 400.0
+    found := false
+    while tt < best && !found {
+        gy := tr_ground(ex + dx * tt, ez + dz * tt)
+        if ey + dy * tt < gy {
+            lo := pv
+            hi := tt
+            q := 0
+            while q < 6 {
+                mid := (lo + hi) / 2.0
+                if ey + dy * mid < tr_ground(ex + dx * mid, ez + dz * mid) { hi = mid } else { lo = mid }
+                q = q + 1
+            }
+            tg = hi
+            found = true
+        }
+        pv = tt
+        tt = tt + 0.4 + tt * 0.03
+    }
+    if found && tg < best {
+        best = tg
+        hit = 0 - 1
+    }
+    if best > 399.0 { best = 300.0 }
+    r.ix = int((ex + dx * best) * 1000.0)
+    r.iy = int((ey + dy * best) * 1000.0)
+    r.iz = int((ez + dz * best) * 1000.0)
+    if hit >= 0 {
+        r.thit = s.thit | (1 << hit)
+        r.hm = 12
+    }
+}
+
+// ---------------------------------------------------------------- drawing
+func fps_world_draw(f, p, s, cam, tick, mir) {
+    dx := cam.x - PAD_X()
+    dz := cam.z - PAD_Z()
+    if dx * dx + dz * dz > 360000.0 { return }
+    sd := sun_dir()
+    k := []float{0.0, 0.0, 0.0, 1.0, 0.0, sd[0], sd[1], sd[2], 0.0, 0.0}
+    i := 0
+    while i < 6 {
+        pp := fps_plate(i)
+        gy := tr_ground(pp[0], pp[1])
+        k[0] = pp[0]
+        k[1] = gy
+        k[2] = pp[1]
+        if (s.thit / (1 << i)) % 2 == 0 {
+            pm_box(p, i * 24, k, 0.0, 0.4, 0.0, 0.05, 0.4, 0.05, rgb(70, 72, 80))
+            pm_box(p, i * 24 + 12, k, 0.0, 1.1, 0.0, 0.45, 0.7, 0.1, rgb(214, 70, 56))
+        } else {
+            pm_box(p, i * 24, k, 0.0, 0.05, 0.0, 0.05, 0.05, 0.05, rgb(70, 72, 80))
+            pm_box(p, i * 24 + 12, k, 0.0, 0.1, 0.5, 0.45, 0.1, 0.7, rgb(90, 90, 96))
+        }
+        i = i + 1
+    }
+    draw_mesh(f, cam, p.m, p.sh, 0, mir, tick, 144)
+}
+
+// the rifle as boxes in camera space (x right, y up, z forward), drawn over everything after clearing the depth buffer
+func fps_gun_draw(f, p, s, tick, mir, cam) {
+    i := 0
+    while i < f.w * f.h {
+        f.z[i] = 0
+        i = i + 1
+    }
+    kick := float(s.mf) * 0.012
+    bob := sin(float(s.steps) * 3.1416 + float(s.stp) / 1900.0 * 3.1416) * 0.006
+    if s.stp == 0 { bob = 0.0 }
+    if s.rld > 0 { bob = bob - 0.05 * sin(float(s.rld) / 120.0 * 3.1416) }
+    k := []float{0.17, 0.0 - 0.15 + bob, 0.5 - kick, 1.0, 0.0, 0.3, 0.8, 0.0 - 0.4, 0.0, 0.0}
+    pm_box(p, 0, k, 0.0, 0.0, 0.0, 0.028, 0.035, 0.2, rgb(58, 62, 72))
+    pm_box(p, 12, k, 0.0, 0.0 - 0.005, 0.28, 0.011, 0.011, 0.14, rgb(36, 38, 44))
+    pm_box(p, 24, k, 0.0, 0.0 - 0.07, 0.04, 0.02, 0.05, 0.03, rgb(40, 42, 48))
+    pm_box(p, 36, k, 0.0, 0.0 - 0.02, 0.0 - 0.27, 0.025, 0.04, 0.09, rgb(80, 66, 50))
+    pm_box(p, 48, k, 0.0, 0.04, 0.05, 0.012, 0.01, 0.07, rgb(30, 32, 38))
+    pm_box(p, 60, k, 0.0 - 0.01, 0.0 - 0.06, 0.2, 0.03, 0.03, 0.04, rgb(210, 150, 110))
+    cam0 := Cam{0.0, 0.0, 0.0, 0.0, 0.0, cam.focal, 352, 192, 1.0, 0.0, 1.0, 0.0, 1.0, 0.0, cam.zs}
+    draw_mesh(f, cam0, p.m, p.sh, 0, mir, tick, 72)
+}
+
+// tracer, impact flash, muzzle flash, crosshair and the weapon read-out (screen space)
+func fps_hud(f, cam, s, tick) {
+    teal := rgb(96, 236, 208)
+    amber := rgb(255, 196, 70)
+    if s.ti > 0 {
+        a := to_cam(cam, float(s.ix) / 1000.0, float(s.iy) / 1000.0, float(s.iz) / 1000.0)
+        if a[2] > 1.0 {
+            px := int(176.0 + a[0] / a[2] * cam.focal)
+            py := int(96.0 - a[1] / a[2] * cam.focal)
+            if s.ti >= 3 { line_px(f, 228, 141, px, py, rgb(255, 236, 170), 150) }
+            if px > 2 && px < 350 && py > 2 && py < 190 {
+                col := rgb(255, 230, 160)
+                line_px(f, px - 3, py, px + 3, py, col, 230)
+                line_px(f, px, py - 3, px, py + 3, col, 230)
+            }
+        }
+    }
+    if s.mf > 0 {
+        col := rgb(255, 214, 120)
+        circle_px(f, 228, 141, 2 + s.mf * 3, col, 120 + s.mf * 40)
+        circle_px(f, 228, 141, 1 + s.mf, rgb(255, 255, 230), 230)
+    }
+    // crosshair
+    cc := teal
+    if s.hm > 0 { cc = rgb(255, 80, 70) }
+    line_px(f, 171, 96, 174, 96, cc, 220)
+    line_px(f, 178, 96, 181, 96, cc, 220)
+    line_px(f, 176, 91, 176, 94, cc, 220)
+    line_px(f, 176, 98, 176, 101, cc, 220)
+    if s.hm > 0 {
+        line_px(f, 168, 88, 172, 92, rgb(255, 80, 70), 255)
+        line_px(f, 184, 88, 180, 92, rgb(255, 80, 70), 255)
+        line_px(f, 168, 104, 172, 100, rgb(255, 80, 70), 255)
+        line_px(f, 184, 104, 180, 100, rgb(255, 80, 70), 255)
+    }
+    // read-out
+    amtxt := str(s.am) + " / 30"
+    acol := teal
+    if s.am < 6 { acol = amber }
+    if s.rld > 0 {
+        amtxt = "RELOADING"
+        acol = amber
+        w := (120 - s.rld) * 60 / 120
+        line_px(f, 262, 178, 262 + w, 178, amber, 230)
+    }
+    draw_text(f, 262, 168, "RIFLE " + amtxt, acol, 1, 240)
+    draw_text(f, 262, 158, "PLATES " + str(fps_popcount(s.thit)) + "/6", teal, 1, 240)
+}

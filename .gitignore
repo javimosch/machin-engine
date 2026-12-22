@@ -10,3 +10,4 @@ jolt/*.o
 assets/audio/*.wav
 /bench/
 tests/golden/diff_*.png
+!assets/fx/*.png

@@ -35,7 +35,15 @@ func tn_fbm(u, v, seed, stretch) (h) {
 
 // height field 0..1 for rock (cracks and ledges) or snow (soft wind ripples)
 func tex_height(u, v, kind) (h) {
-    if kind == 0 {
+    if kind == 2 {
+        // wind ripples: fine parallel crests warped by noise, plus grain
+        w := tn_fbm(u, v, 71, 1.0)
+        ph := (u * 0.96 - v * 0.28) * 22.0 + 3.0 * w
+        r := ph - floor(ph)
+        rp := r * 1.4
+        if r > 0.7 { rp = (1.0 - r) / 0.3 * 0.98 }
+        h = 0.5 * rp + 0.3 * w + 0.2 * tn_fbm(u * 2.0, v * 2.0, 83, 1.0)
+    } else if kind == 0 {
         // crags: ridged octaves (sharp creases) over a soft base
         h = 0.0
         amp := 0.55
@@ -113,6 +121,7 @@ func tex_make(kind, contrast, blur) (im) {
     lz := sd[2] / hl
     gain := 11.0
     if kind == 1 { gain = 12.0 }
+    if kind == 2 { gain = 5.0 }
     px := []int{}
     y = 0
     while y < N {
@@ -129,6 +138,11 @@ func tex_make(kind, contrast, blur) (im) {
             r := g * 1.05
             gg := g * 0.98
             b := g * 0.9
+            if kind == 2 {
+                r = g * 1.04
+                gg = g * 0.97
+                b = g * 0.86
+            }
             if kind == 1 {
                 // glints: rare bright crystals catch the sun
                 if hh(x, y + 1000) % 97 == 0 { g = 250.0 }
@@ -153,6 +167,9 @@ func terr_texs() (ts) {
     ts = append(ts, tex_make(1, 1.0, 0))
     ts = append(ts, tex_make(1, 0.95, 0))
     ts = append(ts, tex_make(1, 0.8, 1))
+    ts = append(ts, tex_make(2, 0.9, 0))
+    ts = append(ts, tex_make(2, 0.6, 1))
+    ts = append(ts, tex_make(2, 0.4, 1))
 }
 
 func tex_stats_cmd(a) {

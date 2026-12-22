@@ -129,7 +129,7 @@ func fl_tile(cx, cz) {
     while j < n {
         i := 0
         while i < n {
-            poke_f32(h, (j * n + i) * 4, tr_height(ox + float(i) * cell, oz + float(j) * cell))
+            poke_f32(h, (j * n + i) * 4, tr_ground(ox + float(i) * cell, oz + float(j) * cell))
             i = i + 1
         }
         j = j + 1
@@ -192,7 +192,7 @@ func ship_read(s, tick) (o) {
     o.yaw = e[0]
     o.pit = e[1]
     o.rol = e[2]
-    o.agl = int((py - tr_height(px, pz)) * 1000.0)
+    o.agl = int((py - tr_ground(px, pz)) * 1000.0)
 }
 
 func ship_step(s, bits, tick) (o) {
@@ -300,7 +300,7 @@ func ship_step(s, bits, tick) (o) {
     cmdyaw = clampf(cmdyaw, 0.0 - 0.9, 0.9)
     cmdpit = clampf(cmdpit, 0.0 - 1.25, 1.25)
     // terrain assist: pull the nose up when the time to impact is short
-    h0 := tr_height(px, pz)
+    h0 := tr_ground(px, pz)
     agl0 := py - h0
     if (bits & 1024) != 0 && vy < 0.0 - 6.0 && agl0 / (0.0 - vy) < 3.2 { cmdpit = 1.25 }
     wb := qrot(0.0 - qx, 0.0 - qy, 0.0 - qz, qw, wx, wy, wz)
@@ -334,7 +334,7 @@ func ship_step(s, bits, tick) (o) {
         // crash: the hull is lost; respawn high above the same spot, heading kept
         o.crashes = s.crashes + 1
         f := qrot(float(o.qx) / 1000000.0, float(o.qy) / 1000000.0, float(o.qz) / 1000000.0, float(o.qw) / 1000000.0, 0.0, 0.0, 1.0)
-        hh0 := tr_height(float(o.x) / 1000.0, float(o.z) / 1000.0)
+        hh0 := tr_ground(float(o.x) / 1000.0, float(o.z) / 1000.0)
         yw := atan2(f[0], f[2])
         jx_ship_teleport(float(o.x) / 1000.0, hh0 + 260.0, float(o.z) / 1000.0, 0.0, sin(yw / 2.0), 0.0, cos(yw / 2.0))
         jx_ship_set_velocity(sin(yw) * 150.0, 0.0, cos(yw) * 150.0, 0.0, 0.0, 0.0)
@@ -370,8 +370,8 @@ func fly_bot(s, t) (b) {
     f := qrot(float(s.qx) / 1000000.0, float(s.qy) / 1000000.0, float(s.qz) / 1000000.0, float(s.qw) / 1000000.0, 0.0, 0.0, 1.0)
     sx := float(s.x) / 1000.0
     sz := float(s.z) / 1000.0
-    ahead := tr_height(sx + f[0] * 700.0, sz + f[2] * 700.0)
-    ahead2 := tr_height(sx + f[0] * 1500.0, sz + f[2] * 1500.0)
+    ahead := tr_ground(sx + f[0] * 700.0, sz + f[2] * 700.0)
+    ahead2 := tr_ground(sx + f[0] * 1500.0, sz + f[2] * 1500.0)
     alt := float(s.y) / 1000.0
     want := ahead
     if ahead2 > want { want = ahead2 }

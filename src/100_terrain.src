@@ -29,7 +29,7 @@ func tr_ridge(x, z, oct) (v) {
 }
 
 // height above the datum in metres: broad massifs, sharp ridges, a little fine detail
-func tr_height(x, z) (h) {
+func tr_height_m(x, z) (h) {
     big := tr_fbm(x / 9000.0, z / 9000.0, 3) * 0.5 + 0.5
     if big < 0.0 { big = 0.0 }
     rid := tr_ridge(x / 3200.0, z / 3200.0, 4) * 0.55
@@ -56,12 +56,50 @@ func cirrus_cov(px, pz) (cov) {
     if cov > 1.0 { cov = 1.0 }
 }
 
+// ---- biomes: moisture decides desert; water sits in the low basins
+func tr_moist(x, z) (m) { m = 0.5 + 0.33 * tr_fbm(x / 14000.0 + 101.0, z / 14000.0 - 57.0, 2) }
+func tr_desert(x, z) (w) {
+    w = (0.4 - tr_moist(x, z)) * 9.0
+    if w < 0.0 { w = 0.0 }
+    if w > 1.0 { w = 1.0 }
+}
+func WATER_LEVEL() (l) { l = 760.0 }
+
+// asymmetric dunes (gentle windward face, steep lee face), warped so crests wander; wind from the west-north-west
+func tr_dunes(x, z) (h) {
+    ph := (x * 0.96 - z * 0.28) / 310.0 + 1.1 * noise2(x / 650.0 + 5.0, z / 650.0) + 0.35 * noise2(x / 170.0, z / 170.0)
+    t := ph - floor(ph)
+    f := t / 0.72
+    if t >= 0.72 { f = (1.0 - t) / 0.28 }
+    f = f * f * (3.0 - 2.0 * f)
+    a := 0.55 + 0.45 * noise2(x / 1600.0 + 7.0, z / 1600.0)
+    h = 46.0 * a * f + 6.0 * tr_fbm(x / 60.0, z / 60.0, 2)
+}
+
+func tr_height(x, z) (h) {
+    hm := tr_height_m(x, z)
+    w := tr_desert(x, z)
+    h = hm
+    if w > 0.0 {
+        hd := 840.0 + 0.22 * (hm - 250.0) + tr_dunes(x, z)
+        h = hm + (hd - hm) * w
+    }
+}
+
+// the surface a ship can touch: terrain, or the water above a flooded basin
+func tr_ground(x, z) (h) {
+    h = tr_height(x, z)
+    if h < WATER_LEVEL() { h = WATER_LEVEL() }
+}
+
 // low-frequency height (massifs and ridges only): cheap enough to march along the sun direction for cast shadows
 func tr_height_lo(x, z) (h) {
     big := tr_fbm(x / 9000.0, z / 9000.0, 3) * 0.5 + 0.5
     if big < 0.0 { big = 0.0 }
     rid := tr_ridge(x / 3200.0, z / 3200.0, 3) * 0.55
     h = 250.0 + 1900.0 * big * big + 2300.0 * rid * big
+    w := tr_desert(x, z)
+    if w > 0.0 { h = h + (840.0 + 0.22 * (h - 250.0) + 22.0 - h) * w }
 }
 
 // 0..255: how much of the sun is blocked at a surface point
@@ -106,12 +144,23 @@ func tr_albedo(x, z, h, ny, sx, sy, sz) (c) {
     p2 := (tr_fbm(x / 520.0 + 90.0, z / 520.0 - 30.0, 3) + 0.08) * 3.0
     if p2 < 0.0 { p2 = 0.0 }
     if p2 > 1.0 { p2 = 1.0 }
-    snow := s * flat * patch * 1.7 + flat * flat * p2 * 0.9
+    wd0 := tr_desert(x, z)
+    snow := (s * flat * patch * 1.7 + flat * flat * p2 * 0.9) * (1.0 - wd0)
     if snow > 1.0 { snow = 1.0 }
     if snow < 0.0 { snow = 0.0 }
     rr = rr + (232.0 - rr) * snow
     gg = gg + (238.0 - gg) * snow
     bb = bb + (250.0 - bb) * snow
+    wd := wd0
+    if wd > 0.0 {
+        sr := 208.0 + 18.0 * var1 + 12.0 * crag
+        sg := 172.0 + 15.0 * var1 + 10.0 * crag
+        sb := 118.0 + 12.0 * var1 + 8.0 * crag
+        rr = rr * (1.0 - wd) + sr * wd
+        gg = gg * (1.0 - wd) + sg * wd
+        bb = bb * (1.0 - wd) + sb * wd
+        snow = snow * (1.0 - wd)
+    }
     fine := tr_fbm(x / 7.0, z / 7.0, 1)
     rr = rr + 9.0 * fine * (1.0 - snow)
     gg = gg + 7.0 * fine * (1.0 - snow)
@@ -121,7 +170,9 @@ func tr_albedo(x, z, h, ny, sx, sy, sz) (c) {
     tc := (3600.0 - h) / sy
     cs := int(cloud_cov(x + sx * tc, z + sz * tc) * 190.0)
     if cs > sh { sh = cs }
-    c = rgb(int(rr), int(gg), int(bb)) + sh * 16777216
+    bio := 0
+    if wd > 0.5 { bio = 1 }
+    c = rgb(int(rr), int(gg), int(bb)) + sh * 16777216 + bio * 4294967296
 }
 
 // flat lighting for one facet from its normal: low sun (warm) plus a cold sky term

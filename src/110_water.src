@@ -1,0 +1,97 @@
+// water: shaded per 2 x 2 block from the camera ray: three wave cascades (after machin-ocean: ~384 m, ~72 m, ~13.5 m), Fresnel sky
+// reflection, sun glitter, depth tint and shore foam come from the vertex colours. Far water flattens (the small cascades fade out).
+func wave_h(x, z, tt, lod) (h) {
+    h = 2.4 * noise2(x / 384.0 + tt * 0.02, z / 384.0 - tt * 0.015)
+    h = h + 0.9 * noise2(x / 72.0 - tt * 0.07, z / 72.0 + tt * 0.05) * lod
+    h = h + 0.28 * noise2(x / 13.5 + tt * 0.25, z / 13.5 - tt * 0.2) * lod
+}
+
+func water_pass(f, v, cam, tick) {
+    sd := sun_dir()
+    sr := v.rx * sd[0] + v.ry * sd[1] + v.rz * sd[2]
+    su := v.ux * sd[0] + v.uy * sd[1] + v.uz * sd[2]
+    sf := v.fx * sd[0] + v.fy * sd[1] + v.fz * sd[2]
+    W := f.w
+    H := f.h
+    focal := cam.focal
+    wl := WATER_LEVEL()
+    tt := float(tick) / 60.0
+    y := 0
+    while y < H {
+        x := 0
+        while x < W {
+            a0 := y * W + x
+            if f.e[a0] == 1 || (x + 1 < W && f.e[a0 + 1] == 1) || (y + 1 < H && f.e[a0 + W] == 1) || (x + 1 < W && y + 1 < H && f.e[a0 + W + 1] == 1) {
+                cx := (float(x) + 1.0 - float(W) / 2.0) / focal
+                cy := (float(H) / 2.0 - float(y) - 1.0) / focal
+                il := 1.0 / sqrt(cx * cx + cy * cy + 1.0)
+                dx := (cx * v.rx + cy * v.ux + v.fx) * il
+                dy := (cx * v.ry + cy * v.uy + v.fy) * il
+                dz := (cx * v.rz + cy * v.uz + v.fz) * il
+                if dy < 0.0 - 0.0008 {
+                    t := (wl - cam.y) / dy
+                    hx := cam.x + dx * t
+                    hz := cam.z + dz * t
+                    lod := 1.0 - t / 7000.0
+                    if lod < 0.0 { lod = 0.0 }
+                    e := 3.0
+                    h0 := wave_h(hx, hz, tt, lod)
+                    gx := (wave_h(hx + e, hz, tt, lod) - h0) / e
+                    gz := (wave_h(hx, hz + e, tt, lod) - h0) / e
+                    // slope scale: the big cascade is gentle, the small ones sparkle
+                    nx := 0.0 - gx * 0.7
+                    nz := 0.0 - gz * 0.7
+                    nl := sqrt(nx * nx + 1.0 + nz * nz)
+                    nx = nx / nl
+                    ny := 1.0 / nl
+                    nz = nz / nl
+                    cs := 0.0 - (dx * nx + dy * ny + dz * nz)
+                    if cs < 0.03 { cs = 0.03 }
+                    fr := 1.0 - cs
+                    fr2 := fr * fr
+                    F := 0.02 + 0.98 * fr2 * fr2 * fr
+                    rx := dx + 2.0 * cs * nx
+                    ry := dy + 2.0 * cs * ny
+                    rz := dz + 2.0 * cs * nz
+                    if ry < 0.01 { ry = 0.01 }
+                    rg := rx * sd[0] + ry * sd[1] + rz * sd[2]
+                    sky := sky_color(ry, rg)
+                    s := rg
+                    if s < 0.0 { s = 0.0 }
+                    s2 := s * s
+                    s4 := s2 * s2
+                    s8 := s4 * s4
+                    s16 := s8 * s8
+                    s32 := s16 * s16
+                    s64 := s32 * s32
+                    s128 := s64 * s64
+                    s256 := s128 * s128
+                    spec := 5.0 * s256 * s256 + 0.35 * s32
+                    body := f.px[a0]
+                    if f.e[a0] != 1 && x + 1 < W && f.e[a0 + 1] == 1 { body = f.px[a0 + 1] }
+                    lam := nx * sd[0] + ny * sd[1] + nz * sd[2]
+                    if lam < 0.0 { lam = 0.0 }
+                    lit := 0.55 + 0.5 * lam
+                    br := float(cr(body)) * lit
+                    bg := float(cg(body)) * lit
+                    bb := float(cb(body)) * lit
+                    r := br * (1.0 - F) + float(cr(sky)) * F + 255.0 * spec
+                    g := bg * (1.0 - F) + float(cg(sky)) * F + 235.0 * spec
+                    b := bb * (1.0 - F) + float(cb(sky)) * F + 200.0 * spec
+                    col := rgb(int(r), int(g), int(b))
+                    if f.e[a0] == 1 { f.px[a0] = col }
+                    if x + 1 < W && f.e[a0 + 1] == 1 { f.px[a0 + 1] = col }
+                    if y + 1 < H && f.e[a0 + W] == 1 { f.px[a0 + W] = col }
+                    if x + 1 < W && y + 1 < H && f.e[a0 + W + 1] == 1 { f.px[a0 + W + 1] = col }
+                }
+            }
+            x = x + 2
+        }
+        y = y + 2
+    }
+    i := 0
+    while i < W * H {
+        if f.e[i] == 1 { f.e[i] = 0 }
+        i = i + 1
+    }
+}

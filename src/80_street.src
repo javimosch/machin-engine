@@ -213,6 +213,7 @@ func draw_mesh(f, cam, m, shade, mirror, mir, tick, n) {
         mode := 0
         if kind == 1 { mode = 1 }
         if kind == 2 { mode = 2 }
+        if kind == 5 { mode = 5 }
         // inline camera transform (no allocations on the fast path)
         dx0 := q0x - cam.x
         dy0 := q0y - cam.y

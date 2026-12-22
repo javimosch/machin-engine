@@ -49,9 +49,10 @@ type CMCache struct {
     cols [][]int
     kx []float
     kz []float
+    nrm [][]float
 }
 func cmc_new() (c) {
-    c = CMCache{[][]float{}, [][]int{}, []float{}, []float{}}
+    c = CMCache{[][]float{}, [][]int{}, []float{}, []float{}, [][]float{}}
     lv := 0
     while lv < CM_LEVELS() {
         hs := []float{}
@@ -62,6 +63,13 @@ func cmc_new() (c) {
             cs = append(cs, 0)
             i = i + 1
         }
+        ns := []float{}
+        i3 := 0
+        while i3 < (CM_N() + 1) * (CM_N() + 1) * 3 {
+            ns = append(ns, 0.0)
+            i3 = i3 + 1
+        }
+        c.nrm = append(c.nrm, ns)
         c.hts = append(c.hts, hs)
         c.cols = append(c.cols, cs)
         c.kx = append(c.kx, 1000000000.0)
@@ -86,6 +94,7 @@ func cm_build(m, sh, cx, cz, sx, sy, sz, cache) (n) {
         oz := floor(cz / s) * s - float(N / 2) * s
         hts := cache.hts[lv]
         cols := cache.cols[lv]
+        nrm := cache.nrm[lv]
         if cache.kx[lv] != ox || cache.kz[lv] != oz {
             j := 0
             while j <= N {
@@ -107,6 +116,9 @@ func cm_build(m, sh, cx, cz, sx, sy, sz, cache) (n) {
                     dhx := (hts[j * (N + 1) + ip] - hts[j * (N + 1) + im]) / (float(ip - im) * s)
                     dhz := (hts[jp * (N + 1) + i] - hts[jm * (N + 1) + i]) / (float(jp - jm) * s)
                     nl := sqrt(dhx * dhx + 1.0 + dhz * dhz)
+                    nrm[(j * (N + 1) + i) * 3] = 0.0 - dhx / nl
+                    nrm[(j * (N + 1) + i) * 3 + 1] = 1.0 / nl
+                    nrm[(j * (N + 1) + i) * 3 + 2] = 0.0 - dhz / nl
                     cols[j * (N + 1) + i] = tr_albedo(ox + float(i) * s, oz + float(j) * s, hts[j * (N + 1) + i], 1.0 / nl, sx, sy, sz)
                     i = i + 1
                 }
@@ -131,8 +143,15 @@ func cm_build(m, sh, cx, cz, sx, sy, sz, cache) (n) {
                     x1 := x0 + s
                     z0 := oz + float(j) * s
                     z1 := z0 + s
-                    n = cm_lit(m, sh, n, x0, hts[a], z0, x0, hts[c], z1, x1, hts[b], z0, cols[a], cols[c], cols[b], sx, sy, sz, lv)
-                    n = cm_lit(m, sh, n, x1, hts[b], z0, x0, hts[c], z1, x1, hts[d], z1, cols[b], cols[c], cols[d], sx, sy, sz, lv)
+                    sm := 0
+                    if (cols[a] / 4294967296) % 8 == 1 { sm = 1 }
+                    n = cm_lit(m, sh, n, x0, hts[a], z0, x0, hts[c], z1, x1, hts[b], z0, cols[a], cols[c], cols[b], sx, sy, sz, lv, sm, nrm[a * 3], nrm[a * 3 + 1], nrm[a * 3 + 2], nrm[c * 3], nrm[c * 3 + 1], nrm[c * 3 + 2], nrm[b * 3], nrm[b * 3 + 1], nrm[b * 3 + 2])
+                    n = cm_lit(m, sh, n, x1, hts[b], z0, x0, hts[c], z1, x1, hts[d], z1, cols[b], cols[c], cols[d], sx, sy, sz, lv, sm, nrm[b * 3], nrm[b * 3 + 1], nrm[b * 3 + 2], nrm[c * 3], nrm[c * 3 + 1], nrm[c * 3 + 2], nrm[d * 3], nrm[d * 3 + 1], nrm[d * 3 + 2])
+                    // water: a flat quad at the water level wherever any corner is flooded; colour encodes depth (shallow teal, deep blue, foam at the shore)
+                    wl := WATER_LEVEL()
+                    if hts[a] < wl || hts[b] < wl || hts[c] < wl || hts[d] < wl {
+                        n = cm_water(m, sh, n, x0, z0, x1, z1, wl, hts[a], hts[b], hts[c], hts[d])
+                    }
                     // skirts on the hole border (the finer level sits inside) and on the outer edge
                     edge := 0
                     if lv > 0 && ((i == h0 && j >= h0 && j < h1) || (i == h1 - 1 && j >= h0 && j < h1) || (j == h0 && i >= h0 && i < h1) || (j == h1 - 1 && i >= h0 && i < h1)) { edge = 1 }
@@ -162,7 +181,7 @@ func cm_tri(m, sh, n, ax, ay, az, bx, by, bz, cx, cy, cz, ca, cb, cc) (r) {
     r = n + 1
 }
 
-func cm_lit(m, sh, n, ax, ay, az, bx, by, bz, cx, cy, cz, ca, cb, cc, sx, sy, sz, lv) (r) {
+func cm_lit(m, sh, n, ax, ay, az, bx, by, bz, cx, cy, cz, ca, cb, cc, sx, sy, sz, lv, sm, n0x, n0y, n0z, n1x, n1y, n1z, n2x, n2y, n2z) (r) {
     ux := bx - ax
     uy := by - ay
     uz := bz - az
@@ -177,15 +196,21 @@ func cm_lit(m, sh, n, ax, ay, az, bx, by, bz, cx, cy, cz, ca, cb, cc, sx, sy, sz
     nx = nx / nl
     ny = ny / nl
     nz = nz / nl
-    shd := (ca / 16777216 + cb / 16777216 + cc / 16777216) / 3
-    lum := (cr(ca) + cg(ca) + cb(ca) + cr(cb) + cg(cb) + cb(cb) + cr(cc) + cg(cc) + cb(cc)) / 9
-    r = cm_tri(m, sh, n, ax, ay, az, bx, by, bz, cx, cy, cz, tr_light(ca, shd, nx, ny, nz, sx, sy, sz), tr_light(cb, shd, nx, ny, nz, sx, sy, sz), tr_light(cc, shd, nx, ny, nz, sx, sy, sz))
+    shd := ((ca / 16777216) % 256 + (cb / 16777216) % 256 + (cc / 16777216) % 256) / 3
+    bio := (ca / 4294967296) % 8
+    lum := (cr(ca % 16777216) + cg(ca % 16777216) + cb(ca % 16777216) + cr(cb % 16777216) + cg(cb % 16777216) + cb(cb % 16777216) + cr(cc % 16777216) + cg(cc % 16777216) + cb(cc % 16777216)) / 9
+    if sm == 1 {
+        r = cm_tri(m, sh, n, ax, ay, az, bx, by, bz, cx, cy, cz, tr_light(ca, shd, n0x, n0y, n0z, sx, sy, sz), tr_light(cb, shd, n1x, n1y, n1z, sx, sy, sz), tr_light(cc, shd, n2x, n2y, n2z, sx, sy, sz))
+    } else {
+        r = cm_tri(m, sh, n, ax, ay, az, bx, by, bz, cx, cy, cz, tr_light(ca, shd, nx, ny, nz, sx, sy, sz), tr_light(cb, shd, nx, ny, nz, sx, sy, sz), tr_light(cc, shd, nx, ny, nz, sx, sy, sz))
+    }
     // detail texture: rock or snow, near/mid/far variant by level; planar on flat ground, side-projected on steep faces
     grp := 0
     if lv >= 2 { grp = 1 }
     if lv >= 4 { grp = 2 }
     ti := grp
     if lum > 135 { ti = 3 + grp }
+    if bio == 1 { ti = 6 + grp }
     P := 96.0
     k := 0
     while k < lv {
@@ -218,3 +243,32 @@ func cm_lit(m, sh, n, ax, ay, az, bx, by, bz, cx, cy, cz, ca, cb, cc, sx, sy, sz
 }
 
 func dk(c) (o) { o = scale3(c % 16777216, 52) }
+
+func water_col(depth) (c) {
+    d := depth
+    if d < 0.0 { d = 0.0 }
+    t := d / 14.0
+    if t > 1.0 { t = 1.0 }
+    r := 74.0 + (8.0 - 74.0) * t
+    g := 178.0 + (38.0 - 178.0) * t
+    b := 170.0 + (60.0 - 170.0) * t
+    if depth < 1.8 {
+        f := (1.8 - depth) / 1.8
+        if f > 1.0 { f = 1.0 }
+        r = r + (236.0 - r) * f * 0.8
+        g = g + (242.0 - g) * f * 0.8
+        b = b + (240.0 - b) * f * 0.8
+    }
+    c = rgb(int(r), int(g), int(b))
+}
+
+func cm_water(m, sh, n, x0, z0, x1, z1, wl, ha, hb, hc, hd) (r) {
+    ca := water_col(wl - ha)
+    cb := water_col(wl - hb)
+    cc := water_col(wl - hc)
+    cd := water_col(wl - hd)
+    r = cm_tri(m, sh, n, x0, wl, z0, x0, wl, z1, x1, wl, z0, ca, cc, cb)
+    m.kind[n] = 5
+    r = cm_tri(m, sh, r, x1, wl, z0, x0, wl, z1, x1, wl, z1, cb, cc, cd)
+    m.kind[r - 1] = 5
+}

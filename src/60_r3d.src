@@ -337,6 +337,10 @@ func fill(f, sx0, sy0, iz0, sx1, sy1, iz1, sx2, sy2, iz2, col, mode, alpha, glow
                         if hh(px, py + tick / 20) % 61 == 0 && nz < 34 { out = mix(out, rgb(120, 160, 200), 90) }
                         f.z[at] = iz
                         f.px[at] = out
+                    } else if mode == 5 {
+                        f.z[at] = iz
+                        f.px[at] = pcol
+                        f.e[at] = 1
                     } else if mode == 2 {
                         f.px[at] = mix(f.px[at], pcol, alpha)
                         if glow > 0 { f.e[at] = mix(f.e[at], pcol, alpha) }

@@ -83,7 +83,7 @@ func fly_serve_cmd(a) {
                 free(rawp)
                 write(conn, "HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nContent-Length: " + str(len(rawb)) + "\r\nCache-Control: no-store\r\nAccess-Control-Allow-Origin: *\r\nAccess-Control-Expose-Headers: X-Info, X-Seq, X-Aud\r\nX-Seq: " + str(applied) + "\r\nX-Aud: " + audio_state(cs, lastbits) + "\r\nX-Info: " + info + "\r\nConnection: close\r\n\r\n")
                 write_bytes(conn, rawb)
-            } else if len(line) > 12 && line[0:12] == "GET /audio/" {
+            } else if len(line) > 11 && line[0:11] == "GET /audio/" {
                 an := split(split(line, " ")[1], "/")[2]
                 ab := read_file_bytes("assets/audio/" + an)
                 write(conn, "HTTP/1.1 200 OK\r\nContent-Type: audio/wav\r\nContent-Length: " + str(len(ab)) + "\r\nAccess-Control-Allow-Origin: *\r\nConnection: close\r\n\r\n")

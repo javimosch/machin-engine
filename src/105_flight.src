@@ -459,17 +459,16 @@ func fl_cam_of(s, tick) (c) {
         cz := float(s.ez) / 1000.0
         if s.ej == 1 || s.view == 1 {
             dback := 9.0
-            if s.ej == 3 {
-                dback = 4.5
-                pt = pt + 0.12
-            } else if s.ej >= 2 {
-                dback = 14.0
-                pt = pt + 0.3
-            } else { pt = pt - 0.1 }
+            if s.ej == 3 { dback = 4.5 } else if s.ej >= 2 { dback = 14.0 }
             cx = cx - sin(hd) * dback
             cz = cz - cos(hd) * dback
-            cy = cy + 3.0
-            if s.ej == 3 { cy = cy - 1.6 }
+            gy := float(s.ey) / 1000.0
+            cy = gy + 3.0
+            if s.ej == 3 { cy = gy + 2.0 }
+            // aim at the pilot (chest), or a little above under an open canopy; the head-look pitch still adds
+            ty := gy + 0.8
+            if s.ej == 2 { ty = gy + 3.5 }
+            pt = atan2(ty - cy, dback) + float(s.hp) * 0.01 * 0.0174533
         }
         c = Cam{cx, cy, cz, hd, pt, 352.0 / 2.0 / tan(32.0 * 0.0174533), 352, 192, cos(hd), sin(hd), cos(pt), sin(pt), 1.0, 0.0, 100000000.0}
         return

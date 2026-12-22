@@ -1,0 +1,135 @@
+// grass: close-up detail only. Tufts of blades on a world-aligned grid around the camera, inside the forest preserve; blades are thin
+// two-sided triangles rebuilt every frame (cheap: ~1000 tufts within 14 m), their tips swayed by the wind field and gusts.
+type GrassSys struct {
+    m Mesh
+    sh []int
+}
+
+func GR_MAX() (n) { n = 14000 }
+func GR_R() (r) { r = 15.0 }
+
+func grass_new() (g) {
+    g = GrassSys{mesh_new(), []int{}}
+    i := 0
+    while i < GR_MAX() * 9 {
+        g.m.v = append(g.m.v, 0.0)
+        i = i + 1
+    }
+    i = 0
+    while i < GR_MAX() {
+        g.m.col = append(g.m.col, 0)
+        g.m.kind = append(g.m.kind, 0)
+        g.m.em = append(g.m.em, 0)
+        g.m.tex = append(g.m.tex, 0 - 1)
+        g.sh = append(g.sh, 0)
+        g.sh = append(g.sh, 0)
+        g.sh = append(g.sh, 0)
+        i = i + 1
+    }
+}
+
+// one blade as two triangles (both windings): base l, base r, tip
+func gr_blade(g, n, bx, by, bz, rx, rz, w, tx, ty, tz, cb, ct) (r) {
+    m := g.m
+    k := n * 9
+    m.v[k] = bx - rx * w
+    m.v[k + 1] = by
+    m.v[k + 2] = bz - rz * w
+    m.v[k + 3] = bx + rx * w
+    m.v[k + 4] = by
+    m.v[k + 5] = bz + rz * w
+    m.v[k + 6] = tx
+    m.v[k + 7] = ty
+    m.v[k + 8] = tz
+    k = (n + 1) * 9
+    m.v[k] = bx + rx * w
+    m.v[k + 1] = by
+    m.v[k + 2] = bz + rz * w
+    m.v[k + 3] = bx - rx * w
+    m.v[k + 4] = by
+    m.v[k + 5] = bz - rz * w
+    m.v[k + 6] = tx
+    m.v[k + 7] = ty
+    m.v[k + 8] = tz
+    g.sh[n * 3] = cb
+    g.sh[n * 3 + 1] = cb
+    g.sh[n * 3 + 2] = ct
+    g.sh[n * 3 + 3] = cb
+    g.sh[n * 3 + 4] = cb
+    g.sh[n * 3 + 5] = ct
+    g.m.col[n] = ct
+    g.m.col[n + 1] = ct
+    r = n + 2
+}
+
+// fill the grass mesh for this frame; returns the triangle count (0 when the camera is high or far from the forest)
+func grass_emit(g, cam, cache, tick) (n) {
+    n = 0
+    gc := cm_ground(cache, cam.x, cam.z)
+    if gc[0] < 0.5 || cam.y - gc[1] > 40.0 { return }
+    if tr_forest_dens(cam.x, cam.z) <= 0.0 && tr_forest_dens(cam.x + 18.0, cam.z) <= 0.0 && tr_forest_dens(cam.x - 18.0, cam.z) <= 0.0 && tr_forest_dens(cam.x, cam.z + 18.0) <= 0.0 && tr_forest_dens(cam.x, cam.z - 18.0) <= 0.0 { return }
+    sd := sun_dir()
+    up := tr_light(rgb(255, 255, 255), 0, 0.0, 1.0, 0.0, sd[0], sd[1], sd[2])
+    w0 := fl_wind(cam.x, cam.z, tick)
+    wl := sqrt(w0[0] * w0[0] + w0[2] * w0[2]) + 0.001
+    wx := w0[0] / wl
+    wz := w0[2] / wl
+    cell := 0.62
+    R := GR_R()
+    i0 := int(floor((cam.x - R) / cell))
+    i1 := int(floor((cam.x + R) / cell))
+    j0 := int(floor((cam.z - R) / cell))
+    j1 := int(floor((cam.z + R) / cell))
+    tt := float(tick)
+    j := j0
+    while j <= j1 {
+        i := i0
+        while i <= i1 {
+            h1 := hh(i + 500000, j + 500000)
+            x := (float(i) + float(h1 % 1000) / 1000.0) * cell
+            z := (float(j) + float((h1 / 1000) % 1000) / 1000.0) * cell
+            dx := x - cam.x
+            dz := z - cam.z
+            d2 := dx * dx + dz * dz
+            if d2 < R * R && n < GR_MAX() - 8 {
+                fh := dx * cam.syw + dz * cam.cyw
+                if fh > 0.0 - 1.5 || d2 < 9.0 {
+                    h2 := hh(h1, 77)
+                    dens := tr_forest_dens(x, z)
+                    if float(h2 % 1000) / 1000.0 < dens * 0.95 {
+                        gg := cm_ground(cache, x, z)
+                        if gg[0] > 0.5 && gg[1] > WATER_LEVEL() + 0.5 && gg[2] > 0.78 {
+                            d := sqrt(d2)
+                            fade := clampf((R - d) / 5.0, 0.0, 1.0)
+                            fade = fade * clampf(d / 0.5, 0.35, 1.0)
+                            nb := 3 + h2 % 3
+                            b := 0
+                            while b < nb {
+                                hb := hh(h2, b * 13 + 5)
+                                a := float(hb % 628) / 100.0
+                                ht := (0.22 + float((hb / 1000) % 100) / 100.0 * 0.4) * fade
+                                ox := cos(a) * 0.12
+                                oz := sin(a) * 0.12
+                                bx := x + ox
+                                bz := z + oz
+                                gust := 0.5 + 0.5 * sin(tt * 0.045 + x * 0.33 + z * 0.21)
+                                sw := (0.07 + 0.012 * wl) * (0.4 + gust) * ht * 2.2
+                                fl := sin(tt * 0.19 + float(hb % 97)) * 0.035 * ht * 2.2
+                                tx := bx + ox * 1.1 * ht + wx * sw - wz * fl
+                                tz := bz + oz * 1.1 * ht + wz * sw + wx * fl
+                                ty := gg[1] + ht * (1.0 - 0.12 * gust)
+                                tone := 85 + (hb / 100000) % 40
+                                cb := scale3(up, 42)
+                                ct := scale3(tr_light(rgb(118, 160, 64), 0, 0.0, 1.0, 0.0, sd[0], sd[1], sd[2]), tone)
+                                n = gr_blade(g, n, bx, gg[1] - 0.03, bz, 0.0 - sin(a), cos(a), 0.028 + 0.012 * float(hb % 3), tx, ty, tz, cb, ct)
+                                b = b + 1
+                            }
+                        }
+                    }
+                }
+            }
+            i = i + 1
+        }
+        j = j + 1
+    }
+}

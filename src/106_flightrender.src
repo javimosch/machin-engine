@@ -9,6 +9,7 @@ type FlRig struct {
     ck CockpitRig
     ship ShipModel
     pm PilotModel
+    gr GrassSys
 }
 
 func flrig_new() (r) {
@@ -18,7 +19,7 @@ func flrig_new() (r) {
         tsh = append(tsh, 0)
         i = i + 1
     }
-    r = FlRig{fb_new(352, 192), cm_alloc(70000), tsh, cmc_new(), fb_new(1, 1), trees_new(), cockpit_new(), ship_model_new(), pilot_model_new()}
+    r = FlRig{fb_new(352, 192), cm_alloc(70000), tsh, cmc_new(), fb_new(1, 1), trees_new(), cockpit_new(), ship_model_new(), pilot_model_new(), grass_new()}
 }
 
 func line_px(f, x0, y0, x1, y1, col, a) {
@@ -115,6 +116,8 @@ func render_fly(rig, s, tick) {
     draw_mesh(f, cam, rig.tm, rig.tsh, 0, rig.mir, tick, ntri)
     ntr := trees_emit(rig.trees, cam, rig.cache)
     draw_mesh(f, cam, rig.trees.tm, rig.trees.tsh, 0, rig.mir, tick, ntr)
+    ngr := grass_emit(rig.gr, cam, rig.cache, tick)
+    if ngr > 0 { draw_mesh(f, cam, rig.gr.m, rig.gr.sh, 0, rig.mir, tick, ngr) }
     if s.view == 1 || s.ej > 0 { ship_draw(f, rig.ship, s, cam, tick, rig.mir) }
     if s.ej > 0 && (s.ej != 3 || s.view == 1) { pilot_draw(f, rig.pm, s, cam, tick, rig.mir) }
     water_pass(f, v, cam, tick)

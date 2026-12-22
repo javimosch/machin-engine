@@ -79,6 +79,14 @@ i=1; SH=""; while [ $i -le 6 ]; do SH=$(curl -s -m 30 -D - -o /dev/null "http://
 kill $SP 2>/dev/null; wait $SP 2>/dev/null
 CH=$($E fly-trace --scn land --bot lswalk --ticks 300 --every 299 | tail -1 | grep -o ' h=[0-9a-f]*' | cut -c4-)
 [ -n "$SH" ] && [ "$SH" = "$CH" ] && ok "serve path: 6 HTTP requests end in the CLI state hash ($CH)" || bad "serve path: server=$SH cli=$CH"
+# scenarios as data: the .dec files reproduce the old hard-coded starts bit for bit; unknown kinds are reported; several soldiers work
+CHK=$($E fly-trace --scn land --bot lswalk --ticks 300 --every 299 | tail -1 | grep -o ' h=[0-9a-f]*' | cut -c4-)
+[ "$CHK" = "7cb57977" ] && ok "scenarios/land_spike.dec reproduces the hard-coded land spike (hash 7cb57977)" || bad "land scenario hash $CHK"
+CHK=$($E fly-trace --scn scenarios/air_spike.dec --bot terrain-follow --ticks 300 --every 299 | tail -1 | grep -o ' h=[0-9a-f]*' | cut -c4-)
+[ "$CHK" = "644ffaa4" ] && ok "scenarios/air_spike.dec reproduces the flight start (hash 644ffaa4)" || bad "air scenario hash $CHK"
+sed 's/^place prop mast.*/place prop dragon at=1,1\nplace prop soldier at=5,-12 yaw=0 hp=50/' scenarios/land_spike.dec > $T/two.dec
+o=$($E fly-trace --scn $T/two.dec --bot none --ticks 2 --every 1 --json 1)
+echo "$o" | head -1 | grep -q 'skipped: kind:dragon' && echo "$o" | tail -1 | grep -q '"hp":50' && echo "$o" | tail -1 | grep -q '"mast":-1' && ok "scenario file: unknown kind reported, second soldier loaded, no mast when not placed" || bad "scenario file edit: $o"
 # eject: seat, parachute, soft landing on foot; the wreck is left alone (no respawn)
 o=$($E fly-trace --bot eject --ticks 4201 --every 4200 | tail -1)
 echo "$o" | grep -q 'ej=3' && echo "$o" | grep -q 'crashes=0' && ok "eject: seat, canopy, safe landing on foot" || bad "eject: $o"

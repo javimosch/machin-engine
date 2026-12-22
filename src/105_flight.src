@@ -196,20 +196,23 @@ func ship_place(s, x, z, agl, yawd, spd) (o) {
     o = ship_read(o, 0)
 }
 
-func ship_start() (s) {
+func ship_start() (s) { s = ship_start_p(2000.0, 0.0 - 1000.0, 380.0, 17.0, 0.0 - 2.0, 160.0) }
+
+// a flight start: world x, z, height above the ground (m), heading and pitch (deg), speed (m/s)
+func ship_start_p(hx, hz, agl, yawd, pitd, spd) (s) {
     jx_world_reset(0.0 - 9.81)
-    hx := 2000.0
-    hz := 0.0 - 1000.0
     h := tr_height(hx, hz)
-    yaw := 17.0 * 0.0174533
-    pit := 0.0 - 2.0 * 0.0174533
+    yaw := yawd * 0.0174533
+    pit := pitd * 0.0174533
     qa := []float{0.0, sin(yaw / 2.0), 0.0, cos(yaw / 2.0)}
     qb := []float{sin(0.0 - pit / 2.0), 0.0, 0.0, cos(0.0 - pit / 2.0)}
     q := qmul(qa[0], qa[1], qa[2], qa[3], qb[0], qb[1], qb[2], qb[3])
-    fl_tile(2000, 0 - 1000)
+    fl_tile(int(hx), int(hz))
     f := qrot(q[0], q[1], q[2], q[3], 0.0, 0.0, 1.0)
-    jx_ship_create(SH_HX(), SH_HY(), SH_HZ(), SH_MASS(), hx, h + 380.0, hz, q[0], q[1], q[2], q[3], f[0] * 160.0, f[1] * 160.0, f[2] * 160.0)
+    jx_ship_create(SH_HX(), SH_HY(), SH_HZ(), SH_MASS(), hx, h + agl, hz, q[0], q[1], q[2], q[3], f[0] * spd, f[1] * spd, f[2] * spd)
     s = Ship{0, 0, 0, 0, 0, 0, 0, 0, 0, 650, 0, 380000, 0, 0, 0, 1000000, 0, 0, 0, 0, 100, 2000, 0 - 1000, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 30, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 100, 0, 0, 0, []int{}, []int{}, 0, 0, []int{}, []int{}}
+    s.tx = int(hx)
+    s.tz = int(hz)
     s = ship_read(s, 0)
 }
 

@@ -1,0 +1,106 @@
+// scenarios as data: a `.dec` source with `place prop KIND key=value ...` lines (decor's explicit-instance statement), read directly by the
+// engine like the alley. Frame: pad-local metres (x east, z north from the landing pad centre) unless a line says frame=world.
+// Kinds: ship, player, soldier, hovertank, mast. Unknown kinds and keys are not errors: they are collected in g_skip and reported.
+var g_skip = []string{}
+
+func scn_xz(parts, defx, defz) (p) {
+    wx := kv3(parts, "at", 0, defx)
+    wz := kv3(parts, "at", 1, defz)
+    if kvs(parts, "frame") != "world" {
+        wx = PAD_X() + wx
+        wz = PAD_Z() + wz
+    }
+    p = []float{wx, wz}
+}
+
+func scn_load(path) (s) {
+    g_skip = []string{}
+    src := read_file(path)
+    if len(src) == 0 {
+        g_skip = append(g_skip, "unreadable:" + path)
+        s = ship_start()
+        return
+    }
+    lines := split(src, "\n")
+    // pass 1: the ship decides how the world starts
+    s = ship_start()
+    started := false
+    i := 0
+    while i < len(lines) {
+        ln := trim(lines[i])
+        if len(ln) > 11 && ln[0:11] == "place prop " {
+            parts := split(ln, " ")
+            if parts[2] == "ship" && !started {
+                q := scn_xz(parts, 0.0, 0.0 - 30.0)
+                agl := kvf(parts, "agl", 2.7)
+                if kvs(parts, "mode") == "air" {
+                    s = ship_start_p(q[0], q[1], agl, kvf(parts, "yaw", 0.0), kvf(parts, "pitch", 0.0), kvf(parts, "speed", 0.0))
+                } else {
+                    s = ship_start()
+                    s = ship_place(s, q[0], q[1], agl, kvf(parts, "yaw", 0.0), kvf(parts, "speed", 0.0))
+                }
+                started = true
+            }
+        }
+        i = i + 1
+    }
+    en := []int{}
+    tk := []int{}
+    i = 0
+    while i < len(lines) {
+        ln := trim(lines[i])
+        if len(ln) > 11 && ln[0:11] == "place prop " {
+            parts := split(ln, " ")
+            kind := parts[2]
+            if kind == "player" {
+                q := scn_xz(parts, 0.0, 0.0)
+                s.ej = 3
+                s.et = 100
+                s.ex = int(q[0] * 1000.0)
+                s.ez = int(q[1] * 1000.0)
+                s.ey = int(tr_ground(q[0], q[1]) * 1000.0)
+                s.eyw = int(kvf(parts, "yaw", 0.0) * 100.0)
+                s.hy = 0
+                s.hp = 0
+            } else if kind == "soldier" {
+                q := scn_xz(parts, 0.0, 0.0)
+                st := 1
+                if kvs(parts, "state") == "alert" { st = 2 }
+                en = append(en, st)
+                en = append(en, int(q[0] * 1000.0))
+                en = append(en, int(q[1] * 1000.0))
+                en = append(en, int(kvf(parts, "yaw", 0.0) * 100.0))
+                en = append(en, kvi(parts, "hp", 100))
+                en = append(en, 0)
+                en = append(en, 0)
+                en = append(en, 0)
+                en = append(en, 0)
+                en = append(en, kvi(parts, "tagged", 0))
+            } else if kind == "hovertank" {
+                q := scn_xz(parts, 0.0, 0.0)
+                yw := int(kvf(parts, "yaw", 0.0) * 100.0)
+                tk = []int{int(q[0] * 1000.0), int(q[1] * 1000.0), int(tr_ground(q[0], q[1]) * 1000.0) + 1000, yw, 0, 0, 0, 0, kvi(parts, "hull", 300), 0, 0, 0, 0, int(q[0] * 1000.0), int(q[1] * 1000.0), yw}
+            } else if kind == "mast" {
+                q := scn_xz(parts, 0.0, 0.0)
+                s.st = mast_new(q[0], q[1])
+                s.st[2] = kvi(parts, "segments", 8)
+                s.st[3] = kvi(parts, "array", 1)
+            } else if kind != "ship" {
+                g_skip = append(g_skip, "kind:" + kind)
+            }
+        }
+        i = i + 1
+    }
+    s.en = en
+    s.tk = tk
+}
+
+// the scenario a start-menu token / --scn value names
+func scn_by_name(nm) (s) {
+    if nm == "L" || nm == "land" { s = scn_load("scenarios/land_spike.dec") } else if nm == "land-tank" {
+        s = scn_load("scenarios/land_spike.dec")
+        s.ej = 5
+        s.et = 100
+        s.tk[10] = 1
+    } else if nm == "A" || nm == "R" || nm == "air" { s = scn_load("scenarios/air_spike.dec") } else { s = scn_load(nm) }
+}

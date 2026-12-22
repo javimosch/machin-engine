@@ -53,10 +53,10 @@ func fly_serve_cmd(a) {
                     idx := from + ti
                     if idx >= applied {
                         if toks[ti] == "R" || toks[ti] == "A" {
-                            cs = ship_start()
+                            cs = scn_by_name("A")
                             tick = 0
                         } else if toks[ti] == "L" {
-                            cs = land_spike_start()
+                            cs = scn_by_name("L")
                             tick = 0
                         } else {
                             pr := split(toks[ti], ":")

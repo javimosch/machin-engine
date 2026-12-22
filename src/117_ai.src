@@ -51,38 +51,11 @@ func ints_copy(a) (b) {
     }
 }
 
-func land_spike_start() (s) {
-    s = ship_start()
-    px := PAD_X()
-    pz := PAD_Z() - 30.0
-    s = ship_place(s, px, pz, 2.7, 0.0, 0.0)
-    ox := px - 10.5
-    s.ej = 3
-    s.et = 100
-    s.ex = int(ox * 1000.0)
-    s.ez = int(pz * 1000.0)
-    s.ey = int(tr_ground(ox, pz) * 1000.0)
-    s.eyw = 0
-    s.hy = 0
-    s.hp = 0
-    s.en = []int{1, int(ox * 1000.0), int((pz + 18.0) * 1000.0), 0, 100, 0, 0, 0, 0, 1}
-    tx := ox + 6.0
-    tz := pz + 16.5
-    s.tk = []int{int(tx * 1000.0), int(tz * 1000.0), int(tr_ground(tx, tz) * 1000.0) + 1000, 0, 0, 0, 0, 0, 300, 0, 0, 0, 0, int(tx * 1000.0), int(tz * 1000.0), 0}
-    s.st = mast_new(PAD_X() + 2.0, PAD_Z() + 9.0)
-}
-
 // scenario from the command line: --scn land | land-tank (start already inside the hover tank) | air (default)
 func scn_start(a) (s) {
     sc := opt(a, "--scn", "air")
-    if sc == "air" { s = ship_start() } else {
-        s = land_spike_start()
-        if sc == "land-tank" {
-            s.ej = 5
-            s.et = 100
-            s.tk[10] = 1
-        }
-    }
+    if sc == "air" { s = ship_start() } else { s = scn_by_name(sc) }
+    if len(g_skip) > 0 { println("# scenario skipped: " + join(g_skip, ",")) }
 }
 
 func en0(s) (v) {

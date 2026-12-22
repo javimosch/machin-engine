@@ -1,0 +1,3 @@
+# air spike: the flight start, high over the terrain heading 17 degrees at 160 m/s. Frame: world metres (x east, z north).
+seed 7
+place prop ship at=2000,-1000 frame=world mode=air agl=380 yaw=17 pitch=-2 speed=160

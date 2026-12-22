@@ -1,6 +1,47 @@
 // land spike: enemy soldiers (noise-driven AI) and a hover tank the player can mount. Everything is integer state in Ship:
 //   en: 10 ints per enemy  {state 0 dead / 1 watching / 2 alert, x mm, z mm, yaw 1/100 deg, hp, timer, fire cooldown, anim, kind, -}
 //   tk: 12 ints            {x mm, z mm, hover y mm, yaw, vx mm/s, vz mm/s, turret yaw, turret pitch, hp, cannon cooldown, occupied, recoil}
+// hover physics: a soft vertical spring around ground + 1 m, excited by engine / wind disturbances (amp scales them)
+func tk_hover(tk, tick, amp) {
+    x := float(tk[0]) / 1000.0
+    z := float(tk[1]) / 1000.0
+    y := float(tk[2]) / 1000.0
+    vy := float(tk[12]) / 1000.0
+    g := tr_ground(x, z)
+    tt := float(tick)
+    dist := amp * (1.9 * sin(tt * 0.047 + 0.7) + 1.1 * sin(tt * 0.113 + 2.1))
+    a := 0.0 - 25.0 * (y - g - 1.0) - 4.0 * vy + dist
+    vy = vy + a / 60.0
+    y = y + vy / 60.0
+    if y < g + 0.35 {
+        y = g + 0.35
+        if vy < 0.0 { vy = 0.0 }
+    }
+    tk[2] = int(y * 1000.0)
+    tk[12] = int(vy * 1000.0)
+}
+
+// parked: bobs, drifts a little around where it was left and yaws gently with the gusts
+func tk_idle(tk, tick) {
+    tk_hover(tk, tick, 1.0)
+    x := float(tk[0]) / 1000.0
+    z := float(tk[1]) / 1000.0
+    vx := float(tk[4]) / 1000.0
+    vz := float(tk[5]) / 1000.0
+    hx := float(tk[13]) / 1000.0
+    hz := float(tk[14]) / 1000.0
+    tt := float(tick)
+    ax := 0.0 - 2.0 * (x - hx) - 1.4 * vx + 0.55 * sin(tt * 0.031 + 0.3) + 0.25 * sin(tt * 0.083)
+    az := 0.0 - 2.0 * (z - hz) - 1.4 * vz + 0.55 * sin(tt * 0.027 + 1.9) + 0.25 * sin(tt * 0.071 + 0.6)
+    vx = vx + ax / 60.0
+    vz = vz + az / 60.0
+    tk[0] = int((x + vx / 60.0) * 1000.0)
+    tk[1] = int((z + vz / 60.0) * 1000.0)
+    tk[4] = int(vx * 1000.0)
+    tk[5] = int(vz * 1000.0)
+    tk[3] = tk[15] + int(80.0 * sin(tt * 0.021 + 0.5))
+}
+
 func ints_copy(a) (b) {
     b = []int{}
     i := 0
@@ -27,7 +68,8 @@ func land_spike_start() (s) {
     s.en = []int{1, int(ox * 1000.0), int((pz + 18.0) * 1000.0), 0, 100, 0, 0, 0, 0, 1}
     tx := ox + 6.0
     tz := pz + 16.5
-    s.tk = []int{int(tx * 1000.0), int(tz * 1000.0), int(tr_ground(tx, tz) * 1000.0) + 1000, 0, 0, 0, 0, 0, 300, 0, 0, 0}
+    s.tk = []int{int(tx * 1000.0), int(tz * 1000.0), int(tr_ground(tx, tz) * 1000.0) + 1000, 0, 0, 0, 0, 0, 300, 0, 0, 0, 0, int(tx * 1000.0), int(tz * 1000.0), 0}
+    s.st = mast_new(PAD_X() + 2.0, PAD_Z() + 9.0)
 }
 
 // scenario from the command line: --scn land | land-tank (start already inside the hover tank) | air (default)
@@ -65,6 +107,7 @@ func en_damage(en, i, dmg) (r) {
 
 func world_step(o, tick) (r) {
     r = o
+    if len(o.db) > 0 { r.db = db_step(o.db) }
     if len(o.en) == 0 { return }
     px := float(o.x) / 1000.0
     pz := float(o.z) / 1000.0
@@ -125,10 +168,9 @@ func world_step(o, tick) (r) {
     if len(tk) >= 12 && tk[10] == 0 {
         gx := float(tk[0]) / 1000.0
         gz := float(tk[1]) / 1000.0
-        want := int(tr_ground(gx, gz) * 1000.0) + 1000
-        tk[2] = tk[2] + (want - tk[2]) / 6
-        tk[4] = tk[4] * 9 / 10
-        tk[5] = tk[5] * 9 / 10
+        if len(tk) >= 16 { tk_idle(tk, tick) } else {
+            tk[2] = int(tr_ground(gx, gz) * 1000.0) + 1000
+        }
         if tk[11] > 0 { tk[11] = tk[11] - 1 }
     }
     r.en = en
@@ -149,7 +191,7 @@ func world_step(o, tick) (r) {
 }
 
 // ray against plates and enemies and the terrain: [distance, kind (0 terrain/none, 1 plate, 2 enemy body, 3 enemy head), index]
-func fps_ray(ex, ey, ez, dx, dy, dz, thit, en) (res) {
+func fps_ray(ex, ey, ez, dx, dy, dz, thit, en, st) (res) {
     best := 400.0
     kind := 0
     idx := 0
@@ -182,6 +224,17 @@ func fps_ray(ex, ey, ez, dx, dy, dz, thit, en) (res) {
             }
         }
         k = k + 1
+    }
+    if len(st) >= 4 && st[2] > 0 {
+        mx := float(st[0]) / 1000.0
+        mz := float(st[1]) / 1000.0
+        mh := mast_height(st)
+        t := ray_box(ex, ey, ez, dx, dy, dz, mx, tr_ground(mx, mz) + mh / 2.0, mz, 0.4, mh / 2.0, 0.4)
+        if t > 0.0 && t < best {
+            best = t
+            kind = 4
+            idx = 0
+        }
     }
     tt := 1.0
     pv := 0.0
@@ -252,14 +305,14 @@ func tank_step(o, s, bin, tick, dyw, dpt) (r) {
     tk[3] = yaw
     tk[4] = int(nvx * 1000.0)
     tk[5] = int(nvz * 1000.0)
-    want := int(tr_ground(nx, nz) * 1000.0) + 1000
-    tk[2] = tk[2] + (want - tk[2]) / 5
+    if len(tk) >= 16 { tk_hover(tk, tick, 0.5) }
     tk[6] = tk[6] + dyw * 5
     tk[7] = clampi(tk[7] + dpt * 5, 0 - 1000, 2500)
     if tk[9] > 0 { tk[9] = tk[9] - 1 }
     if tk[11] > 0 { tk[11] = tk[11] - 1 }
     r.rc = s.rc - s.rc / 6
     if s.ti > 0 { r.ti = s.ti - 1 }
+    if s.ti < 0 { r.ti = s.ti + 1 }
     if s.mf > 0 { r.mf = s.mf - 1 }
     if s.hm > 0 { r.hm = s.hm - 1 }
     r.nz = 18000 + int(iabs(int(vf * 1000.0)) / 3)
@@ -283,7 +336,7 @@ func tank_step(o, s, bin, tick, dyw, dpt) (r) {
         ox := nx + dx * 2.5
         oy := float(tk[2]) / 1000.0 + 1.6 + dy * 2.5
         oz := nz + dz * 2.5
-        res := fps_ray(ox, oy, oz, dx, dy, dz, s.thit, s.en)
+        res := fps_ray(ox, oy, oz, dx, dy, dz, s.thit, s.en, s.st)
         t := res[0]
         ix := ox + dx * t
         iy := oy + dy * t
@@ -294,6 +347,8 @@ func tank_step(o, s, bin, tick, dyw, dpt) (r) {
         r.ti = 12
         r.ix = int(ix * 1000.0)
         r.iy = int(iy * 1000.0)
+        if t > 299.0 { r.ti = 0 - 12 }
+        tk[12] = tk[12] - 900
         r.iz = int(iz * 1000.0)
         r.nz = 60000
         r.rc = r.rc + 70
@@ -317,6 +372,10 @@ func tank_step(o, s, bin, tick, dyw, dpt) (r) {
             r.thit = s.thit | (1 << int(res[2]))
             r.hm = 14
         }
+        if int(res[1]) == 4 && len(s.st) >= 4 {
+            mgy := tr_ground(float(s.st[0]) / 1000.0, float(s.st[1]) / 1000.0)
+            r = mast_break(r, iy - mgy, dx, dz, tick)
+        }
     }
     r.tk = tk
     // get out on the right side
@@ -333,6 +392,11 @@ func tank_step(o, s, bin, tick, dyw, dpt) (r) {
         r.hy = 0
         r.hp = 0
         tk[10] = 0
+        if len(tk) >= 16 {
+            tk[13] = tk[0]
+            tk[14] = tk[1]
+            tk[15] = tk[3]
+        }
         r.tk = tk
     }
 }
@@ -371,6 +435,7 @@ func pm_lift(p, n) {
 func enemies_draw(f, p, s, cam, tick, mir) {
     n := len(s.en) / 10
     if n == 0 { return }
+    pm_clear(p, 288)
     sd := sun_dir()
     k := []float{0.0, 0.0, 0.0, 1.0, 0.0, sd[0], sd[1], sd[2], 0.0, 0.0}
     i := 0
@@ -412,6 +477,7 @@ func enemies_draw(f, p, s, cam, tick, mir) {
 
 func tank_draw(f, p, s, cam, tick, mir) {
     if len(s.tk) < 12 { return }
+    pm_clear(p, 96)
     sd := sun_dir()
     x := float(s.tk[0]) / 1000.0
     z := float(s.tk[1]) / 1000.0

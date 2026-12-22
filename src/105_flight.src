@@ -52,6 +52,15 @@ type Ship struct {
     hy int
     hp int
     view int
+    ej int
+    et int
+    ex int
+    ey int
+    ez int
+    evx int
+    evy int
+    evz int
+    eyw int
     gear int
     g0 int
     g1 int
@@ -175,7 +184,7 @@ func ship_start() (s) {
     fl_tile(2000, 0 - 1000)
     f := qrot(q[0], q[1], q[2], q[3], 0.0, 0.0, 1.0)
     jx_ship_create(SH_HX(), SH_HY(), SH_HZ(), SH_MASS(), hx, h + 380.0, hz, q[0], q[1], q[2], q[3], f[0] * 160.0, f[1] * 160.0, f[2] * 160.0)
-    s = Ship{0, 0, 0, 0, 0, 0, 0, 0, 0, 650, 0, 380000, 0, 0, 0, 1000000, 0, 0, 0, 0, 100, 2000, 0 - 1000, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}
+    s = Ship{0, 0, 0, 0, 0, 0, 0, 0, 0, 650, 0, 380000, 0, 0, 0, 1000000, 0, 0, 0, 0, 100, 2000, 0 - 1000, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}
     s = ship_read(s, 0)
 }
 
@@ -218,8 +227,12 @@ func ship_read(s, tick) (o) {
     o.agl = int((py - tr_ground(px, pz)) * 1000.0)
 }
 
-func ship_step(s, bits, tick) (o) {
+func ship_step(s, bits0, tick) (o) {
     o = s
+    bin := bits0
+    bits := bits0 % 1099511627776
+    eject := (bits0 / 1099511627776) % 2 == 1
+    if s.ej > 0 || eject { bits = 0 }
     dt := 1.0 / 60.0
     m := SH_MASS()
     // state from the body
@@ -251,6 +264,10 @@ func ship_step(s, bits, tick) (o) {
     gt := 0
     if (bits & 16384) != 0 { gt = 1000 }
     if o.gear < gt { o.gear = clampi(o.gear + 8, 0, 1000) } else if o.gear > gt { o.gear = clampi(o.gear - 8, 0, 1000) }
+    if s.ej > 0 || eject {
+        gt = o.gear
+        o.thr = 0
+    }
     // airflow in the body frame
     wnd := fl_wind(px, pz, tick)
     rvx := vx - wnd[0]
@@ -313,7 +330,12 @@ func ship_step(s, bits, tick) (o) {
     if (bits & 512) != 0 {
         vcmd := 0.0
         if (bits & 64) != 0 { vcmd = 8.0 }
-        if (bits & 128) != 0 { vcmd = 0.0 - 8.0 }
+        if (bits & 128) != 0 {
+            // C: lower: as fast as 8 m/s high up, easing to 0.8 m/s over the last 33 m so you can set down gently
+            tipd := 1.6
+            if o.gear > 500 { tipd = 2.6 }
+            vcmd = 0.0 - clampf(0.8 + 0.22 * (py - tr_ground(px, pz) - tipd), 0.8, 8.0)
+        }
         if o.gear > 900 && (bits & 192) == 0 {
             // landing assist: gear down + hover = flare: sink rate falls from 8 m/s to 0.8 m/s over the last 33 m, attitude levels
             clr := py - tr_ground(px, pz) - 2.6
@@ -328,7 +350,7 @@ func ship_step(s, bits, tick) (o) {
     dpt := (bits / 268435456) % 4096
     if dpt >= 2048 { dpt = dpt - 4096 }
     o.view = 0
-    if (bits & 8192) != 0 { o.view = 1 }
+    if (bin & 8192) != 0 { o.view = 1 }
     head := (bits & 4096) != 0
     cmdyaw := float(dyw) * 0.05 * 60.0 * 0.0174533
     cmdpit := float(dpt) * 0.05 * 60.0 * 0.0174533
@@ -388,7 +410,7 @@ func ship_step(s, bits, tick) (o) {
     ay := (float(o.vy - s.vy) / 1000.0) / dt + 9.81
     az := (float(o.vz - s.vz) / 1000.0) / dt
     o.gl = int(sqrt(ax * ax + ay * ay + az * az) / 9.81 * 100.0)
-    if imp > 17.0 || gf[6] > 8.0 {
+    if (imp > 17.0 || gf[6] > 8.0) && s.ej == 0 && !eject {
         // crash: the hull is lost; respawn high above the same spot, heading kept
         o.crashes = s.crashes + 1
         f := qrot(float(o.qx) / 1000000.0, float(o.qy) / 1000000.0, float(o.qz) / 1000000.0, float(o.qw) / 1000000.0, 0.0, 0.0, 1.0)
@@ -401,6 +423,11 @@ func ship_step(s, bits, tick) (o) {
         o.gct = 0
         o = ship_read(o, tick)
     }
+    if s.ej > 0 {
+        o = pilot_step(o, bin, tick)
+    } else if eject {
+        o = pilot_spawn(o)
+    }
 }
 
 func ship_hash(s) (h) {
@@ -409,6 +436,26 @@ func ship_hash(s) (h) {
 }
 
 func fl_cam_of(s, tick) (c) {
+    if s.ej > 0 {
+        // pilot camera: under the canopy looking along the heading (head look allowed); seat and the third-person key chase from behind
+        hd := (float(s.eyw) + float(s.hy)) * 0.01 * 0.0174533
+        pt := float(s.hp) * 0.01 * 0.0174533 - 0.12
+        cx := float(s.ex) / 1000.0
+        cy := float(s.ey) / 1000.0 + 0.9
+        cz := float(s.ez) / 1000.0
+        if s.ej == 1 || s.view == 1 {
+            dback := 9.0
+            if s.ej >= 2 {
+                dback = 14.0
+                pt = pt + 0.3
+            } else { pt = pt - 0.1 }
+            cx = cx - sin(hd) * dback
+            cz = cz - cos(hd) * dback
+            cy = cy + 3.0
+        }
+        c = Cam{cx, cy, cz, hd, pt, 352.0 / 2.0 / tan(32.0 * 0.0174533), 352, 192, cos(hd), sin(hd), cos(pt), sin(pt), 1.0, 0.0, 100000000.0}
+        return
+    }
     spd := sqrt(float(s.vx) * float(s.vx) + float(s.vy) * float(s.vy) + float(s.vz) * float(s.vz)) / 1000.0
     amp := spd / 300.0 * 0.1
     jx := float(hh(tick / 2, 31) % 200 - 100) / 100.0 * amp
@@ -522,6 +569,14 @@ func fly_bot_pad(s, t) (b) {
 }
 
 // sixth pilot (with --at): gear down, hands off; brakes once the wheels touch
+// seventh pilot: eject at tick 120 and ride the parachute down
+func fly_bot_eject(s, t) (b) {
+    b = 0
+    if t < 120 { return 1 }
+    b = 1099511627776
+    if s.ej == 2 && s.et > 100 { b = b + 1 }
+}
+
 func fly_bot_roll(s, t) (b) {
     b = 16384
     if s.gct >= 1 { b = b | 32768 }

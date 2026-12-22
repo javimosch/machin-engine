@@ -208,6 +208,7 @@ func fl_compass(f, cam, s) {
     amber := rgb(255, 196, 70)
     view := cam.yaw / 0.0174533
     ship := float(s.yaw) / 100.0
+    if s.ej > 0 { ship = float(s.eyw) / 100.0 }
     ppd := 3.2
     x0 := 176.0
     line_px(f, 176 - 80, 14, 176 + 80, 14, dim, 150)
@@ -243,6 +244,10 @@ func fl_compass(f, cam, s) {
     // bearing to the forest preserve
     ddx := FOREST_CX() - float(s.x) / 1000.0
     ddz := FOREST_CZ() - float(s.z) / 1000.0
+    if s.ej > 0 {
+        ddx = FOREST_CX() - float(s.ex) / 1000.0
+        ddz = FOREST_CZ() - float(s.ez) / 1000.0
+    }
     br := atan2(ddx, ddz) / 0.0174533
     db := wrap180(br - view)
     if db > 0.0 - 50.0 && db < 50.0 {
@@ -308,6 +313,12 @@ func fl_hud(f, cam, s, tick) {
     px := float(s.x) / 1000.0
     py := float(s.y) / 1000.0
     pz := float(s.z) / 1000.0
+    if s.ej > 0 {
+        px = float(s.ex) / 1000.0
+        py = float(s.ey) / 1000.0
+        pz = float(s.ez) / 1000.0
+    }
+    if s.ej == 0 {
     // nose direction and velocity vector, projected through the view camera (they move when the head turns)
     qs := []float{float(s.qx) / 1000000.0, float(s.qy) / 1000000.0, float(s.qz) / 1000000.0, float(s.qw) / 1000000.0}
     nf := qrot(qs[0], qs[1], qs[2], qs[3], 0.0, 0.0, 1.0)
@@ -333,13 +344,15 @@ func fl_hud(f, cam, s, tick) {
     draw_text(f, 8, 35, "GROUP", dim, 1, 220)
     draw_text(f, 8, 44, "GUNS (ALL)", teal, 1, 220)
     draw_text(f, 290, 26, str(int(sp)) + " M/S", teal, 1, 230)
+    }
+    if s.ej > 0 { fl_hud_pilot(f, s, tick) }
     // pad marker, gear warnings, landed state
     pdx := PAD_X() - px
     pdz := PAD_Z() - pz
     pdk := int(sqrt(pdx * pdx + pdz * pdz) / 100.0)
     fl_marker(f, cam, PAD_X(), PAD_H() + 25.0, PAD_Z(), "LZ " + str(pdk / 10) + "." + str(pdk % 10) + "KM", 1, rgb(120, 255, 130))
-    if s.gear <= 900 && s.agl > 0 && s.agl < 160000 && s.vy < 0 - 2000 && sp < 110.0 && (tick / 10) % 2 == 0 { draw_text(f, 140, 56, "GEAR!", rgb(255, 196, 70), 2, 240) }
-    if s.gct >= 3 && sp < 3.0 { draw_text(f, 148, 90, "LANDED", rgb(120, 255, 130), 2, 240) }
+    if s.ej == 0 && s.gear <= 900 && s.agl > 0 && s.agl < 160000 && s.vy < 0 - 2000 && sp < 110.0 && (tick / 10) % 2 == 0 { draw_text(f, 140, 56, "GEAR!", rgb(255, 196, 70), 2, 240) }
+    if s.ej == 0 && s.gct >= 3 && sp < 3.0 { draw_text(f, 148, 90, "LANDED", rgb(120, 255, 130), 2, 240) }
     if s.hy != 0 || s.hp != 0 { draw_text(f, 150, 112, "HEAD LOOK", dim, 1, 200) }
     fl_compass(f, cam, s)
     // forest preserve: centre and the four compass points of its edge
@@ -355,4 +368,36 @@ func fl_hud(f, cam, s, tick) {
     fl_marker(f, cam, cx0 + rr, tr_ground(cx0 + rr, cz0) + 60.0, cz0, "E", 0, rgb(255, 140, 60))
     fl_marker(f, cam, cx0, tr_ground(cx0, cz0 - rr) + 60.0, cz0 - rr, "S", 0, rgb(255, 140, 60))
     fl_marker(f, cam, cx0 - rr, tr_ground(cx0 - rr, cz0) + 60.0, cz0, "W", 0, rgb(255, 140, 60))
+}
+
+func fl_hud_pilot(f, s, tick) {
+    teal := rgb(96, 236, 208)
+    dim := rgb(40, 120, 110)
+    amber := rgb(255, 196, 70)
+    x := float(s.ex) / 1000.0
+    z := float(s.ez) / 1000.0
+    agl := float(s.ey) / 1000.0 - tr_ground(x, z)
+    vs := float(s.evy) / 1000.0
+    hs := sqrt(float(s.evx) * float(s.evx) + float(s.evz) * float(s.evz)) / 1000.0
+    msg := "EJECTED"
+    if s.ej == 2 {
+        pc := s.et * 100 / 90
+        if pc < 100 { msg = "CANOPY OPENING " + str(pc) + "%" } else { msg = "CANOPY" }
+    }
+    if s.ej == 3 { msg = "ON THE GROUND" }
+    if s.ej == 4 { msg = "PILOT LOST" }
+    col := teal
+    if s.ej == 4 { col = rgb(255, 90, 70) }
+    draw_text(f, 8, 26, msg, col, 1, 240)
+    if s.ej < 3 {
+        draw_text(f, 8, 35, "A/D STEER  W FASTER  S FLARE", dim, 1, 210)
+        draw_text(f, 8, 44, "ALT LOOK  P CHASE", dim, 1, 210)
+        draw_text(f, 290, 26, str(int(hs)) + " M/S", teal, 1, 230)
+        vcol := teal
+        if vs < 0.0 - 8.5 && s.ej == 2 { vcol = rgb(255, 90, 70) } else if vs < 0.0 - 6.8 && s.ej == 2 { vcol = amber }
+        draw_text(f, 290, 35, "VS " + str(int(vs)), vcol, 1, 230)
+        draw_text(f, 290, 44, "AGL " + str(int(agl)), teal, 1, 230)
+    } else {
+        draw_text(f, 8, 35, "R  NEW SHIP", amber, 1, 230)
+    }
 }

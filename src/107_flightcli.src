@@ -27,6 +27,7 @@ func bot_pick(a, s, t) (b) {
     b = fly_bot(s, t)
     if nm == "land" { b = fly_bot_land(s, t) }
     if nm == "stall" { b = fly_bot_stall(s, t) }
+    if nm == "eject" { b = fly_bot_eject(s, t) }
     if nm == "roll" { b = fly_bot_roll(s, t) }
     if nm == "pad" { b = fly_bot_pad(s, t) }
     if nm == "rollq" { b = fly_bot_rollq(s, t) }
@@ -46,7 +47,7 @@ func fly_trace_cmd(a) {
         s = ship_step(s, bot_pick(a, s, t), t)
         if t % every == 0 {
             sp := sqrt(float(s.vx) * float(s.vx) + float(s.vy) * float(s.vy) + float(s.vz) * float(s.vz)) / 1000.0
-            println("t=" + str(t) + " spd=" + str(int(sp)) + " alt=" + str(s.y / 1000) + " agl=" + str(s.agl / 1000) + " vs=" + str(s.vy / 1000) + " pit=" + str(s.pit / 100) + " rol=" + str(s.rol / 100) + " aoa=" + str(s.aoa / 100) + " g=" + str(s.gl / 100) + " thr=" + str(s.thr / 10) + " crashes=" + str(s.crashes) + " dpad=" + str(int(sqrt((PAD_X() - float(s.x) / 1000.0) * (PAD_X() - float(s.x) / 1000.0) + (PAD_Z() - float(s.z) / 1000.0) * (PAD_Z() - float(s.z) / 1000.0)))) + " gear=" + str(s.gear / 10) + " gct=" + str(s.gct) + " c=" + str(s.g0) + "," + str(s.g1) + "," + str(s.g2))
+            println("t=" + str(t) + " spd=" + str(int(sp)) + " alt=" + str(s.y / 1000) + " agl=" + str(s.agl / 1000) + " vs=" + str(s.vy / 1000) + " pit=" + str(s.pit / 100) + " rol=" + str(s.rol / 100) + " aoa=" + str(s.aoa / 100) + " g=" + str(s.gl / 100) + " thr=" + str(s.thr / 10) + " crashes=" + str(s.crashes) + " dpad=" + str(int(sqrt((PAD_X() - float(s.x) / 1000.0) * (PAD_X() - float(s.x) / 1000.0) + (PAD_Z() - float(s.z) / 1000.0) * (PAD_Z() - float(s.z) / 1000.0)))) + " ej=" + str(s.ej) + " p=" + str(s.ex / 1000) + "," + str(s.ey / 1000) + "," + str(s.ez / 1000) + " pv=" + str(s.evy / 1000) + " gear=" + str(s.gear / 10) + " gct=" + str(s.gct) + " c=" + str(s.g0) + "," + str(s.g1) + "," + str(s.g2))
         }
         t = t + 1
     }

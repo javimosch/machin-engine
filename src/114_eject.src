@@ -157,6 +157,10 @@ func pilot_step(s, bin, tick) (o) {
         if moved > 0.035 { o.nz = 5000 }
         if moved > 0.06 { o.nz = 10000 }
         o = fps_weapon(o, s, bin, tick)
+        o.pc = s.pc + 1
+        o.pa = 0
+        if moved > 0.06 { o.pa = 2 } else if moved > 0.015 { o.pa = 1 }
+        if o.mf > 0 { o.pa = 3 }
         o.dm = s.dm
         bu := (bin / 4398046511104) % 2 == 1 && s.et > 60
         // U next to the hover tank: climb in

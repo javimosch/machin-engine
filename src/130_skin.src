@@ -1,0 +1,527 @@
+// skinned humanoids, after machin-carto-bauges: the SKN1 file it bakes (forma model -> ossature rig -> elan moves -> glb2skin) holds
+// bones (rest t/q), triangle-soup vertices with 4 joint weights and clips of per-bone t/q frames. Here: load it, sample + blend clips,
+// optional arm override (aim), CPU-skin every vertex and draw it with the software renderer.
+//   SKN1, u32 bones, verts, clips; bone: char[32] name, i32 parent, f32 t3 q4; vertex: f32 pos3 nor3 rgb3, u8 joint[4], f32 weight[4];
+//   clip: char[16] name, u32 frames, f32 fps, then frames * bones * (t3 q4).
+type SkinModel struct {
+    nb int
+    nv int
+    nc int
+    names []string
+    parent []int
+    child []int
+    rt []float
+    rq []float
+    r0 []float
+    pos []float
+    nor []float
+    cls []int
+    jt []int
+    wt []float
+    cname []string
+    cfr []int
+    cfps []float
+    coff []int
+    cdata []float
+    wm []float
+    sm []float
+    pm PilotModel
+}
+
+func skin_load(path) (m) {
+    p, n := mmap_file(path)
+    m = SkinModel{0, 0, 0, []string{}, []int{}, []int{}, []float{}, []float{}, []float{}, []float{}, []float{}, []int{}, []int{}, []float{}, []string{}, []int{}, []float{}, []int{}, []float{}, []float{}, []float{}, pm_alloc(1)}
+    if p == 0 || n < 16 { return }
+    m.nb = peek_u32(p, 4)
+    m.nv = peek_u32(p, 8)
+    m.nc = peek_u32(p, 12)
+    off := 16
+    i := 0
+    while i < m.nb {
+        nm := ""
+        k := 0
+        while k < 32 {
+            ch := peek_u8(p, off + k)
+            if ch == 0 { k = 32 } else { nm = nm + str_char(ch) }
+            k = k + 1
+        }
+        m.names = append(m.names, nm)
+        m.parent = append(m.parent, peek_i32(p, off + 32))
+        k = 0
+        while k < 3 {
+            m.rt = append(m.rt, peek_f32(p, off + 36 + k * 4))
+            k = k + 1
+        }
+        k = 0
+        while k < 4 {
+            m.rq = append(m.rq, peek_f32(p, off + 48 + k * 4))
+            k = k + 1
+        }
+        off = off + 64
+        i = i + 1
+    }
+    // first child of every bone (the bone's direction for the aim override)
+    i = 0
+    while i < m.nb {
+        m.child = append(m.child, 0 - 1)
+        i = i + 1
+    }
+    i = m.nb - 1
+    while i > 0 {
+        m.child[m.parent[i]] = i
+        i = i - 1
+    }
+    i = 0
+    while i < m.nv {
+        b := off + i * 56
+        k := 0
+        while k < 3 {
+            m.pos = append(m.pos, peek_f32(p, b + k * 4))
+            m.nor = append(m.nor, peek_f32(p, b + 12 + k * 4))
+            k = k + 1
+        }
+        m.cls = append(m.cls, skin_class(peek_f32(p, b + 24), peek_f32(p, b + 28), peek_f32(p, b + 32)))
+        k = 0
+        while k < 4 {
+            m.jt = append(m.jt, peek_u8(p, b + 36 + k))
+            m.wt = append(m.wt, peek_f32(p, b + 40 + k * 4))
+            k = k + 1
+        }
+        i = i + 1
+    }
+    off = off + m.nv * 56
+    i = 0
+    while i < m.nc {
+        nm := ""
+        k := 0
+        while k < 16 {
+            ch := peek_u8(p, off + k)
+            if ch == 0 { k = 16 } else { nm = nm + str_char(ch) }
+            k = k + 1
+        }
+        fr := peek_u32(p, off + 16)
+        m.cname = append(m.cname, nm)
+        m.cfr = append(m.cfr, fr)
+        m.cfps = append(m.cfps, peek_f32(p, off + 20))
+        m.coff = append(m.coff, len(m.cdata))
+        off = off + 24
+        k = 0
+        while k < fr * m.nb * 7 {
+            m.cdata = append(m.cdata, peek_f32(p, off + k * 4))
+            k = k + 1
+        }
+        off = off + fr * m.nb * 28
+        i = i + 1
+    }
+    // rest world transforms (bind pose)
+    i = 0
+    while i < m.nb * 12 {
+        m.r0 = append(m.r0, 0.0)
+        m.wm = append(m.wm, 0.0)
+        m.sm = append(m.sm, 0.0)
+        i = i + 1
+    }
+    i = 0
+    while i < m.nb {
+        q := []float{m.rq[i * 4], m.rq[i * 4 + 1], m.rq[i * 4 + 2], m.rq[i * 4 + 3]}
+        skin_world(m.r0, i, m.parent[i], q, m.rt[i * 3], m.rt[i * 3 + 1], m.rt[i * 3 + 2])
+        i = i + 1
+    }
+    m.pm = pm_alloc(m.nv / 3)
+}
+
+func str_char(c) (s) {
+    cs := " 0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz_.-"
+    s = "?"
+    k := 0
+    // ASCII lookup through the string positions of the common characters
+    if c >= 48 && c <= 57 { s = cs[1 + c - 48:2 + c - 48] } else if c >= 65 && c <= 90 { s = cs[11 + c - 65:12 + c - 65] } else if c >= 97 && c <= 122 { s = cs[37 + c - 97:38 + c - 97] } else if c == 95 { s = "_" } else if c == 46 { s = "." } else if c == 45 { s = "-" }
+}
+
+// the seven material colours of the model -> a class used to recolour per team
+func skin_class(r, g, b) (c) {
+    refs := []float{0.06, 0.20, 0.55, 0.92, 0.36, 0.04, 0.09, 0.09, 0.11, 0.80, 0.58, 0.45, 0.93, 0.93, 0.95, 0.08, 0.10, 0.16, 0.10, 0.10, 0.12}
+    best := 1000.0
+    c = 0
+    k := 0
+    while k < 7 {
+        dr := r - refs[k * 3]
+        dg := g - refs[k * 3 + 1]
+        db := b - refs[k * 3 + 2]
+        d := dr * dr + dg * dg + db * db
+        if d < best {
+            best = d
+            c = k
+        }
+        k = k + 1
+    }
+}
+
+// palettes: team 0 keeps the model's colours, team 1 is the enemy soldier
+func skin_color(cls, team) (c) {
+    suit := rgb(15, 51, 140)
+    vest := rgb(235, 92, 10)
+    boot := rgb(23, 23, 28)
+    skin := rgb(204, 148, 115)
+    helm := rgb(237, 237, 242)
+    visor := rgb(20, 26, 41)
+    gear := rgb(26, 26, 31)
+    if team == 1 {
+        suit = rgb(86, 98, 62)
+        vest = rgb(168, 36, 30)
+        helm = rgb(66, 76, 52)
+        gear = rgb(46, 44, 38)
+    }
+    c = suit
+    if cls == 1 { c = vest }
+    if cls == 2 { c = boot }
+    if cls == 3 { c = skin }
+    if cls == 4 { c = helm }
+    if cls == 5 { c = visor }
+    if cls == 6 { c = gear }
+}
+
+func skin_clip(m, name) (k) {
+    k = 0 - 1
+    i := 0
+    while i < m.nc {
+        if m.cname[i] == name { k = i }
+        i = i + 1
+    }
+}
+
+func quat_mat(x, y, z, w) (r) {
+    r = []float{1.0 - 2.0 * (y * y + z * z), 2.0 * (x * y - z * w), 2.0 * (x * z + y * w), 2.0 * (x * y + z * w), 1.0 - 2.0 * (x * x + z * z), 2.0 * (y * z - x * w), 2.0 * (x * z - y * w), 2.0 * (y * z + x * w), 1.0 - 2.0 * (x * x + y * y)}
+}
+
+// world[i] = world[parent] * (q, t); matrices are 12 floats: 3x3 row-major then t
+func skin_world(w, i, par, q, tx, ty, tz) {
+    lm := quat_mat(q[0], q[1], q[2], q[3])
+    b := i * 12
+    if par < 0 {
+        k := 0
+        while k < 9 {
+            w[b + k] = lm[k]
+            k = k + 1
+        }
+        w[b + 9] = tx
+        w[b + 10] = ty
+        w[b + 11] = tz
+        return
+    }
+    pb := par * 12
+    r := 0
+    while r < 3 {
+        c := 0
+        while c < 3 {
+            w[b + r * 3 + c] = w[pb + r * 3] * lm[c] + w[pb + r * 3 + 1] * lm[3 + c] + w[pb + r * 3 + 2] * lm[6 + c]
+            c = c + 1
+        }
+        r = r + 1
+    }
+    w[b + 9] = w[pb + 9] + w[pb] * tx + w[pb + 1] * ty + w[pb + 2] * tz
+    w[b + 10] = w[pb + 10] + w[pb + 3] * tx + w[pb + 4] * ty + w[pb + 5] * tz
+    w[b + 11] = w[pb + 11] + w[pb + 6] * tx + w[pb + 7] * ty + w[pb + 8] * tz
+}
+
+// local (t, q) of bone i in clip c at frame f (looping or clamped), as 7 floats
+func skin_local(m, c, f, loop, i) (r) {
+    fr := m.cfr[c]
+    f0 := int(floor(f))
+    fa := f - float(f0)
+    f1 := f0 + 1
+    if loop == 1 {
+        f0 = f0 % fr
+        f1 = f1 % fr
+    } else {
+        if f0 > fr - 1 { f0 = fr - 1 }
+        if f1 > fr - 1 { f1 = fr - 1 }
+        if f0 < 0 { f0 = 0 }
+        if f1 < 0 { f1 = 0 }
+    }
+    a := m.coff[c] + (f0 * m.nb + i) * 7
+    b := m.coff[c] + (f1 * m.nb + i) * 7
+    d := m.cdata[a + 3] * m.cdata[b + 3] + m.cdata[a + 4] * m.cdata[b + 4] + m.cdata[a + 5] * m.cdata[b + 5] + m.cdata[a + 6] * m.cdata[b + 6]
+    sg := 1.0
+    if d < 0.0 { sg = 0.0 - 1.0 }
+    r = []float{0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0}
+    k := 0
+    while k < 3 {
+        r[k] = m.cdata[a + k] * (1.0 - fa) + m.cdata[b + k] * fa
+        k = k + 1
+    }
+    while k < 7 {
+        r[k] = m.cdata[a + k] * (1.0 - fa) + sg * m.cdata[b + k] * fa
+        k = k + 1
+    }
+}
+
+// the aim override: the world direction each arm bone should point to (model space: +z forward, +x the model's left, y up)
+func skin_aim_dir(name) (d) {
+    d = []float{0.0, 0.0, 0.0}
+    if name == "RightUpperArm" { d = []float{0.0 - 0.18, 0.0 - 0.9, 0.35} }
+    if name == "RightLowerArm" { d = []float{0.0 - 0.05, 0.32, 0.95} }
+    if name == "LeftUpperArm" { d = []float{0.28, 0.0 - 0.55, 0.78} }
+    if name == "LeftLowerArm" { d = []float{0.02, 0.12, 1.0} }
+}
+
+// pose the skeleton: clip A at frame fa blended with clip B at fb (blend 0..1), hips lowered by drop metres, aim override weight aw
+func skin_eval(m, ca, fa, la, cb, fb, lb, blend, drop, aw) {
+    i := 0
+    while i < m.nb {
+        la7 := skin_local(m, ca, fa, la, i)
+        t0 := la7[0]
+        t1 := la7[1]
+        t2 := la7[2]
+        q := []float{la7[3], la7[4], la7[5], la7[6]}
+        if blend > 0.001 && cb >= 0 {
+            lb7 := skin_local(m, cb, fb, lb, i)
+            t0 = t0 * (1.0 - blend) + lb7[0] * blend
+            t1 = t1 * (1.0 - blend) + lb7[1] * blend
+            t2 = t2 * (1.0 - blend) + lb7[2] * blend
+            d := q[0] * lb7[3] + q[1] * lb7[4] + q[2] * lb7[5] + q[3] * lb7[6]
+            sg := 1.0
+            if d < 0.0 { sg = 0.0 - 1.0 }
+            k := 0
+            while k < 4 {
+                q[k] = q[k] * (1.0 - blend) + sg * lb7[3 + k] * blend
+                k = k + 1
+            }
+            ql := sqrt(q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3]) + 0.000001
+            q = []float{q[0] / ql, q[1] / ql, q[2] / ql, q[3] / ql}
+        }
+        if i == 0 {
+            // no root motion: the body stays over its feet, only the height follows the clip
+            t0 = m.rt[0]
+            t2 = m.rt[2]
+            t1 = t1 - drop
+        }
+        skin_world(m.wm, i, m.parent[i], q, t0, t1, t2)
+        if aw > 0.01 {
+            dd := skin_aim_dir(m.names[i])
+            if dd[0] != 0.0 || dd[1] != 0.0 || dd[2] != 0.0 {
+                // target world rotation: the rest rotation turned so the bone's rest direction points along dd
+                ch := m.child[i]
+                b0 := i * 12
+                c0 := ch * 12
+                ax := m.r0[c0 + 9] - m.r0[b0 + 9]
+                ay := m.r0[c0 + 10] - m.r0[b0 + 10]
+                az := m.r0[c0 + 11] - m.r0[b0 + 11]
+                al := sqrt(ax * ax + ay * ay + az * az) + 0.000001
+                ax = ax / al
+                ay = ay / al
+                az = az / al
+                dl := sqrt(dd[0] * dd[0] + dd[1] * dd[1] + dd[2] * dd[2])
+                ux := dd[0] / dl
+                uy := dd[1] / dl
+                uz := dd[2] / dl
+                // shortest-arc rotation from a to u
+                cx := ay * uz - az * uy
+                cy := az * ux - ax * uz
+                cz := ax * uy - ay * ux
+                cd := ax * ux + ay * uy + az * uz
+                sa := sqrt(cx * cx + cy * cy + cz * cz)
+                arc := m_ident()
+                if sa > 0.00001 {
+                    arc = m_axis(cx / sa, cy / sa, cz / sa, atan2(sa, cd))
+                }
+                // Rt = arc * R0
+                rt := []float{0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0}
+                r := 0
+                while r < 3 {
+                    c := 0
+                    while c < 3 {
+                        rt[r * 3 + c] = arc[r * 3] * m.r0[b0 + c] + arc[r * 3 + 1] * m.r0[b0 + 3 + c] + arc[r * 3 + 2] * m.r0[b0 + 6 + c]
+                        c = c + 1
+                    }
+                    r = r + 1
+                }
+                // blend the world rotations and re-orthonormalise
+                k := 0
+                while k < 9 {
+                    m.wm[b0 + k] = m.wm[b0 + k] * (1.0 - aw) + rt[k] * aw
+                    k = k + 1
+                }
+                skin_orth(m.wm, b0)
+                // the bone's translation follows its (unchanged) parent chain already; rebuild descendants by re-evaluating in order
+            }
+        }
+        // skin matrix = world * inverse(rest world)
+        b := i * 12
+        r := 0
+        while r < 3 {
+            c := 0
+            while c < 3 {
+                m.sm[b + r * 3 + c] = m.wm[b + r * 3] * m.r0[b + c] + m.wm[b + r * 3 + 1] * m.r0[b + 3 + c] + m.wm[b + r * 3 + 2] * m.r0[b + 6 + c]
+                c = c + 1
+            }
+            r = r + 1
+        }
+        m.sm[b + 9] = m.wm[b + 9] - (m.sm[b] * m.r0[b + 9] + m.sm[b + 1] * m.r0[b + 10] + m.sm[b + 2] * m.r0[b + 11])
+        m.sm[b + 10] = m.wm[b + 10] - (m.sm[b + 3] * m.r0[b + 9] + m.sm[b + 4] * m.r0[b + 10] + m.sm[b + 5] * m.r0[b + 11])
+        m.sm[b + 11] = m.wm[b + 11] - (m.sm[b + 6] * m.r0[b + 9] + m.sm[b + 7] * m.r0[b + 10] + m.sm[b + 8] * m.r0[b + 11])
+        i = i + 1
+    }
+}
+
+// Gram-Schmidt on the rows of the 3x3 at w[b..b+8]
+func skin_orth(w, b) {
+    l0 := sqrt(w[b] * w[b] + w[b + 1] * w[b + 1] + w[b + 2] * w[b + 2]) + 0.000001
+    w[b] = w[b] / l0
+    w[b + 1] = w[b + 1] / l0
+    w[b + 2] = w[b + 2] / l0
+    d := w[b] * w[b + 3] + w[b + 1] * w[b + 4] + w[b + 2] * w[b + 5]
+    w[b + 3] = w[b + 3] - d * w[b]
+    w[b + 4] = w[b + 4] - d * w[b + 1]
+    w[b + 5] = w[b + 5] - d * w[b + 2]
+    l1 := sqrt(w[b + 3] * w[b + 3] + w[b + 4] * w[b + 4] + w[b + 5] * w[b + 5]) + 0.000001
+    w[b + 3] = w[b + 3] / l1
+    w[b + 4] = w[b + 4] / l1
+    w[b + 5] = w[b + 5] / l1
+    w[b + 6] = w[b + 1] * w[b + 5] - w[b + 2] * w[b + 4]
+    w[b + 7] = w[b + 2] * w[b + 3] - w[b] * w[b + 5]
+    w[b + 8] = w[b] * w[b + 4] - w[b + 1] * w[b + 3]
+}
+
+// skin every vertex with the current pose, place the figure (mirrored x, heading yaw radians) and draw it
+func skin_draw(f, m, cam, tick, mir, x, y, z, yaw, team) {
+    if m.nb == 0 { return }
+    dx := x - cam.x
+    dz := z - cam.z
+    if dx * dx + dz * dz > 22500.0 { return }
+    sd := sun_dir()
+    cs := cos(yaw)
+    sn := sin(yaw)
+    nt := m.nv / 3
+    pm := m.pm
+    v := 0
+    while v < m.nv {
+        px := 0.0
+        py := 0.0
+        pz := 0.0
+        nx := 0.0
+        ny := 0.0
+        nz := 0.0
+        k := 0
+        while k < 4 {
+            w := m.wt[v * 4 + k]
+            if w > 0.0001 {
+                b := m.jt[v * 4 + k] * 12
+                ox := m.pos[v * 3]
+                oy := m.pos[v * 3 + 1]
+                oz := m.pos[v * 3 + 2]
+                px = px + w * (m.sm[b] * ox + m.sm[b + 1] * oy + m.sm[b + 2] * oz + m.sm[b + 9])
+                py = py + w * (m.sm[b + 3] * ox + m.sm[b + 4] * oy + m.sm[b + 5] * oz + m.sm[b + 10])
+                pz = pz + w * (m.sm[b + 6] * ox + m.sm[b + 7] * oy + m.sm[b + 8] * oz + m.sm[b + 11])
+                ox = m.nor[v * 3]
+                oy = m.nor[v * 3 + 1]
+                oz = m.nor[v * 3 + 2]
+                nx = nx + w * (m.sm[b] * ox + m.sm[b + 1] * oy + m.sm[b + 2] * oz)
+                ny = ny + w * (m.sm[b + 3] * ox + m.sm[b + 4] * oy + m.sm[b + 5] * oz)
+                nz = nz + w * (m.sm[b + 6] * ox + m.sm[b + 7] * oy + m.sm[b + 8] * oz)
+            }
+            k = k + 1
+        }
+        // model space -> world: mirror x (the model's left is +x), turn by yaw
+        mx := 0.0 - px
+        wx := x + mx * cs + pz * sn
+        wz := z - mx * sn + pz * cs
+        mnx := 0.0 - nx
+        wnx := mnx * cs + nz * sn
+        wnz := 0.0 - mnx * sn + nz * cs
+        t := v / 3
+        c := v % 3
+        pm.m.v[t * 9 + c * 3] = wx
+        pm.m.v[t * 9 + c * 3 + 1] = y + py
+        pm.m.v[t * 9 + c * 3 + 2] = wz
+        nl := sqrt(wnx * wnx + ny * ny + wnz * wnz) + 0.000001
+        lit := tr_light(skin_color(m.cls[v], team), 0, wnx / nl, ny / nl, wnz / nl, sd[0], sd[1], sd[2])
+        pm.sh[v] = rgb(clampi(cr(lit) * 3 / 2 + 44, 0, 255), clampi(cg(lit) * 3 / 2 + 46, 0, 255), clampi(cb(lit) * 3 / 2 + 40, 0, 255))
+        v = v + 1
+    }
+    draw_mesh(f, cam, pm.m, pm.sh, 0, mir, tick, nt)
+}
+
+// a rifle held along the aim direction at the right hand (current pose)
+func skin_rifle(f, m, cam, tick, mir, x, y, z, yaw, p) {
+    hb := skin_clip_bone(m, "RightHand") * 12
+    px := m.wm[hb + 9]
+    py := m.wm[hb + 10]
+    pz := m.wm[hb + 11]
+    cs := cos(yaw)
+    sn := sin(yaw)
+    mx := 0.0 - px
+    wx := x + mx * cs + pz * sn
+    wz := z - mx * sn + pz * cs
+    wy := y + py
+    // forward = along the model +z turned by yaw, slightly raised
+    fx := sn
+    fz := cs
+    sd := sun_dir()
+    mat := m_ident()
+    // local z along (fx, 0.05, fz): columns x = right, y = up, z = forward
+    mat = []float{fz, 0.0, fx, 0.0, 1.0, 0.05, 0.0 - fx, 0.0, fz}
+    pm_boxm(p, 0, sd, wx + fx * 0.28, wy, wz + fz * 0.28, 0.035, 0.05, 0.5, rgb(54, 56, 62), mat)
+    pm_boxm(p, 12, sd, wx - fx * 0.05, wy - 0.07, wz - fz * 0.05, 0.03, 0.08, 0.06, rgb(40, 42, 46), mat)
+    pm_lift(p, 24)
+    draw_mesh(f, cam, p.m, p.sh, 0, mir, tick, 24)
+}
+
+func skin_clip_bone(m, name) (k) {
+    k = 0
+    i := 0
+    while i < m.nb {
+        if m.names[i] == name { k = i }
+        i = i + 1
+    }
+}
+
+// the player on foot, seen from outside: idle / walk / run / aiming, crouching lowers the hips
+func player_skin_draw(f, sk, p, s, cam, tick, mir) {
+    if sk.nb == 0 { return }
+    stand := skin_clip(sk, "back")
+    walk := skin_clip(sk, "walk")
+    x := float(s.ex) / 1000.0
+    y := float(s.ey) / 1000.0
+    z := float(s.ez) / 1000.0
+    yaw := float(s.eyw) * 0.01 * 0.0174533
+    drop := 0.5 * float(s.cr) / 100.0
+    if s.pa == 1 || s.pa == 2 {
+        sp := 0.5
+        if s.pa == 2 { sp = 0.85 }
+        skin_eval(sk, walk, float(s.pc) * sp, 1, 0 - 1, 0.0, 0, 0.0, drop, 0.0)
+    } else {
+        aw := 0.0
+        if s.pa == 3 { aw = 1.0 }
+        skin_eval(sk, stand, 57.0, 0, 0 - 1, 0.0, 0, 0.0, drop, aw)
+    }
+    skin_draw(f, sk, cam, tick, mir, x, y, z, yaw, 0)
+    pm_clear(p, 24)
+    skin_rifle(f, sk, cam, tick, mir, x, y, z, yaw, p)
+}
+
+// skin-shot --clip NAME --frame N [--clip2 NAME --frame2 N --blend B] [--aim W] [--team 0|1] [--yaw DEG] [--cam DIST] -o out.png: one figure on a plain stage
+func skin_shot_cmd(a) {
+    m := skin_load(opt(a, "--skin", "assets/skin/humanoid.skin"))
+    f := fb_new(352, 192)
+    mir := fb_new(1, 1)
+    fb_clear(f, rgb(70, 84, 104))
+    c1 := skin_clip(m, opt(a, "--clip", "walk"))
+    c2 := skin_clip(m, opt(a, "--clip2", ""))
+    fr := float(parse_int(opt(a, "--frame", "0")))
+    fr2 := float(parse_int(opt(a, "--frame2", "0")))
+    bl := parse_float(opt(a, "--blend", "0"))
+    aw := parse_float(opt(a, "--aim", "0"))
+    yaw := parse_float(opt(a, "--yaw", "30")) * 0.0174533
+    dist := parse_float(opt(a, "--cam", "3.6"))
+    team := parse_int(opt(a, "--team", "0"))
+    // fall on a rest frame count past the clip end = hold the last frame
+    skin_eval(m, c1, fr, 0, c2, fr2, 0, bl, 0.0, aw)
+    foc := 352.0 / 2.0 / tan(32.0 * 0.0174533)
+    cam := Cam{0.0, 1.1, 0.0 - dist, 0.0, 0.0, foc, 352, 192, 1.0, 0.0, 1.0, 0.0, 1.0, 0.0, 100000000.0}
+    // a floor strip so the feet read
+    skin_draw(f, m, cam, 0, mir, 0.0, 0.0, 0.0, yaw, team)
+    if aw > 0.5 { skin_rifle(f, m, cam, 0, mir, 0.0, 0.0, 0.0, yaw, pm_alloc(24)) }
+    write_file_bytes(opt(a, "-o", "skin.png"), png_bytes(352, 192, f.px))
+    println("{\"bones\":" + str(m.nb) + ",\"verts\":" + str(m.nv) + ",\"clips\":" + json(m.cname) + ",\"frames\":" + json(m.cfr) + "}")
+}

@@ -16,6 +16,7 @@ type FlRig struct {
     tkm PilotModel
     ds PilotModel
     fxs FxSys
+    sk SkinModel
 }
 
 func flrig_new() (r) {
@@ -25,7 +26,7 @@ func flrig_new() (r) {
         tsh = append(tsh, 0)
         i = i + 1
     }
-    r = FlRig{fb_new(352, 192), cm_alloc(70000), tsh, cmc_new(), fb_new(1, 1), trees_new(), cockpit_new(), ship_model_new(), pilot_model_new(), grass_new(), pm_alloc(160), pilot_model_new(), pm_alloc(288), pm_alloc(96), pm_alloc(2976), fx_new()}
+    r = FlRig{fb_new(352, 192), cm_alloc(70000), tsh, cmc_new(), fb_new(1, 1), trees_new(), cockpit_new(), ship_model_new(), pilot_model_new(), grass_new(), pm_alloc(160), pilot_model_new(), pm_alloc(288), pm_alloc(96), pm_alloc(2976), fx_new(), skin_load("assets/skin/humanoid.skin")}
 }
 
 func line_px(f, x0, y0, x1, y1, col, a) {
@@ -125,9 +126,9 @@ func render_fly(rig, s, tick) {
     ngr := grass_emit(rig.gr, cam, rig.cache, tick)
     if ngr > 0 { draw_mesh(f, cam, rig.gr.m, rig.gr.sh, 0, rig.mir, tick, ngr) }
     if (s.view == 1 || s.ej > 0) && !ship_dead(s) { ship_draw(f, rig.ship, s, cam, tick, rig.mir) }
-    if s.ej > 0 && s.ej != 5 && (s.ej != 3 || s.view == 1) { pilot_draw(f, rig.pm, s, cam, tick, rig.mir) }
+    if s.ej == 3 && s.view == 1 { player_skin_draw(f, rig.sk, rig.fx, s, cam, tick, rig.mir) } else if s.ej > 0 && s.ej != 5 && s.ej != 3 { pilot_draw(f, rig.pm, s, cam, tick, rig.mir) }
     fps_world_draw(f, rig.fx, s, cam, tick, rig.mir)
-    enemies_draw(f, rig.en, s, cam, tick, rig.mir)
+    enemies_draw(f, rig.en, rig.sk, s, cam, tick, rig.mir)
     tank_draw(f, rig.tkm, s, cam, tick, rig.mir)
     destruct_draw(f, rig.ds, s, cam, tick, rig.mir)
     fx_draw(f, rig.fxs, s, cam, tick, rig.mir)

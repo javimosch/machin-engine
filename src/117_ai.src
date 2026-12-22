@@ -102,7 +102,7 @@ func world_step(o, tick) (r) {
     while i < n {
         b := i * 10
         if en[b] == 0 {
-            if en[b + 7] < 40 { en[b + 7] = en[b + 7] + 1 }
+            if en[b + 7] < 140 { en[b + 7] = en[b + 7] + 1 }
         } else {
             x := float(en[b + 1]) / 1000.0
             z := float(en[b + 2]) / 1000.0
@@ -121,7 +121,9 @@ func world_step(o, tick) (r) {
                 if df > 18000 { df = df - 36000 }
                 if df < 0 - 18000 { df = df + 36000 }
                 en[b + 3] = en[b + 3] + clampi(df, 0 - 500, 500)
+                en[b + 8] = 0
                 if d > 14.0 {
+                    en[b + 8] = 1
                     hd := float(en[b + 3]) * 0.01 * 0.0174533
                     en[b + 1] = en[b + 1] + int(sin(hd) * 53.0)
                     en[b + 2] = en[b + 2] + int(cos(hd) * 53.0)
@@ -467,47 +469,40 @@ func pm_lift(p, n) {
     }
 }
 
-func enemies_draw(f, p, s, cam, tick, mir) {
+func enemies_draw(f, p, sk, s, cam, tick, mir) {
     n := len(s.en) / 10
-    if n == 0 { return }
-    pm_clear(p, 288)
-    sd := sun_dir()
-    k := []float{0.0, 0.0, 0.0, 1.0, 0.0, sd[0], sd[1], sd[2], 0.0, 0.0}
+    if n == 0 || sk.nb == 0 { return }
+    stand := skin_clip(sk, "back")
+    walk := skin_clip(sk, "walk")
     i := 0
     while i < n && i < 4 {
         b := i * 10
         x := float(s.en[b + 1]) / 1000.0
         z := float(s.en[b + 2]) / 1000.0
         gy := tr_ground(x, z)
-        hd := float(s.en[b + 3]) * 0.01 * 0.0174533
-        k[0] = x
-        k[1] = gy
-        k[2] = z
-        k[3] = cos(hd)
-        k[4] = sin(hd)
-        t := i * 72
-        uni := rgb(196, 208, 150)
-        if s.en[b] == 2 { uni = rgb(236, 130, 96) }
-        if s.en[b] > 0 {
-            pm_box(p, t, k, 0.0 - 0.12, 0.42, 0.0, 0.09, 0.42, 0.1, rgb(130, 140, 108))
-            pm_box(p, t + 12, k, 0.12, 0.42, 0.0, 0.09, 0.42, 0.1, rgb(130, 140, 108))
-            pm_box(p, t + 24, k, 0.0, 1.15, 0.0, 0.22, 0.32, 0.13, uni)
-            pm_box(p, t + 36, k, 0.0, 1.66, 0.0, 0.11, 0.12, 0.11, rgb(240, 200, 170))
-            pm_box(p, t + 48, k, 0.26, 1.12, 0.3, 0.04, 0.05, 0.36, rgb(30, 32, 36))
-            pm_box(p, t + 60, k, 0.0, 1.2, 0.14, 0.24, 0.2, 0.04, rgb(240, 90, 40))
+        yaw := float(s.en[b + 3]) * 0.01 * 0.0174533
+        if s.en[b] == 0 {
+            // dead: the get-up clip played backwards, then lying
+            dc := stand
+            if i % 2 == 1 { dc = skin_clip(sk, "front") }
+            prog := float(s.en[b + 7]) * 0.5
+            if prog > 57.0 { prog = 57.0 }
+            skin_eval(sk, dc, 57.0 - prog, 0, 0 - 1, 0.0, 0, 0.0, 0.0, 0.0)
+            skin_draw(f, sk, cam, tick, mir, x, gy, z, yaw, 1)
         } else {
-            a := float(clampi(s.en[b + 7], 0, 20)) / 20.0
-            pm_box(p, t, k, 0.0 - 0.12, 0.1, 0.0 - 0.7, 0.09, 0.09, 0.42, rgb(52, 58, 46))
-            pm_box(p, t + 12, k, 0.12, 0.1, 0.0 - 0.7, 0.09, 0.09, 0.42, rgb(52, 58, 46))
-            pm_box(p, t + 24, k, 0.0, 0.14, 0.0, 0.22, 0.13, 0.32, rgb(72, 88, 62))
-            pm_box(p, t + 36, k, 0.0, 0.12, 0.5, 0.11, 0.11, 0.11, rgb(206, 170, 140))
-            pm_box(p, t + 48, k, 0.3, 0.06, 0.2, 0.04, 0.04, 0.36, rgb(30, 32, 36))
-            if a < 1.0 { k[1] = gy }
+            aw := 0.0
+            if s.en[b] == 2 && s.en[b + 8] == 0 { aw = 1.0 }
+            if s.en[b + 8] == 1 {
+                skin_eval(sk, walk, float((tick + i * 11) % 70) * 0.5, 1, 0 - 1, 0.0, 0, 0.0, 0.0, 0.0)
+            } else {
+                skin_eval(sk, stand, 57.0, 0, 0 - 1, 0.0, 0, 0.0, 0.0, aw)
+            }
+            skin_draw(f, sk, cam, tick, mir, x, gy, z, yaw, 1)
+            pm_clear(p, 24)
+            skin_rifle(f, sk, cam, tick, mir, x, gy, z, yaw, p)
         }
         i = i + 1
     }
-    pm_lift(p, 288)
-    draw_mesh(f, cam, p.m, p.sh, 0, mir, tick, 288)
 }
 
 func tank_draw(f, p, s, cam, tick, mir) {

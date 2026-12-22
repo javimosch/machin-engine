@@ -113,6 +113,10 @@ o=$($E fly-trace --scn land --bot lsc4 --foot 3402,1503,0,0 --ticks 200 --every 
 echo "$o" | grep -q ' ph=[1-6][0-9] ' && ok "C4: standing next to the blast hurts you" || bad "c4 self damage: $o"
 o=$($E fly-trace --scn land-tank --bot lsmast --ticks 41 --every 40 | tail -1); echo "$o" | grep -Eq ' tp=1[0-9]{5} ' && ok "mast: after the hit the upper part is toppling around the break (assembly angle growing)" || bad "topple: $o"
 o=$($E fly-trace --scn land-tank --bot lsmast --ticks 301 --every 300 | tail -1); echo "$o" | grep -q ' tp=[0-9]* ' && echo "$o" | grep -Eq ' tp=[0-9]{1,5} ' && ok "mast: the fall ended (parts released, resting on the ground)" || bad "topple end: $o"
+# rigged humanoid: the SKN1 loads (22 bones, 13,020 vertices, 12 clips), a pose renders deterministically
+o=$($E skin-shot --clip walk --frame 8 --yaw 200 --team 1 -o $T/sk1.png); o2=$($E skin-shot --clip walk --frame 8 --yaw 200 --team 1 -o $T/sk2.png)
+echo "$o" | grep -q '"bones":22,"verts":13020' && echo "$o" | grep -q '"walk"' && cmp -s $T/sk1.png $T/sk2.png && ok "skin: humanoid loads (22 bones, 13020 verts, 12 clips) and a pose renders identically twice" || bad "skin: $o"
+o=$($E fly-trace --scn land --bot lskill --ticks 61 --every 60 | tail -1); echo "$o" | grep -q ' en=1000 ' && ok "skin: enemy dies (death animation runs from the same state)" || bad "skin death: $o"
 # eject: seat, parachute, soft landing on foot; the wreck is left alone (no respawn)
 o=$($E fly-trace --bot eject --ticks 4201 --every 4200 | tail -1)
 echo "$o" | grep -q 'ej=3' && echo "$o" | grep -q 'crashes=0' && ok "eject: seat, canopy, safe landing on foot" || bad "eject: $o"

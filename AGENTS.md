@@ -1,0 +1,33 @@
+# AGENTS.md
+
+Orientation for agents working on **machin-engine**: a deterministic, headless game engine written in [machin](https://github.com/javimosch/machin) (MFL), built so that AI agents can change it cheaply (tokens x tries). Read this, then `README.md` (setup, CLI), `ENGINE.md` (architecture), `docs/` (vision, roadmap, north star).
+
+## The loop
+```sh
+./build.sh                          # ~26 s: machin encode of every src under engine/ games/ app/ -> eng-read
+tests/run.sh ./eng-read             # 49 checks; must be green before a push
+./eng-read fly-shot --scn A --tick 300 -o x.png          # a still (A = air spike, L = land spike); look at it
+./eng-read fly-trace --scn L --bot lswalk --ticks 600 --every 100   # one state line per N ticks (--json 1)
+```
+Prefer stills and traces to the live viewer. Needs machin >= 0.153 (`machin guide` for the language), Jolt (`sh jolt/build-jolt.sh` once) and, for the alley tests, `./data` (see README setup).
+
+## Layout
+`engine/` game-agnostic (raster, png, glb, font, FX flipbooks, skinned rigs), `engine/world/` terrain/sky/water/trees/grass, `games/flight/` the spaceship + on-foot game, `games/alley/` the first-stage demo and its replay/swarm tools, `app/50_main.src` the CLI router. One binary. Files are numbered only to sort; there is no module system, every function is global.
+Rule: `engine/` must not name a game; games may use `engine/`. Put new game code under `games/<name>/`, new generic code under `engine/`.
+
+## The determinism contract (do not break)
+A run is a pure function of (scenario, integer input-bitmask journal). State is integers (mm, 1/100 degree); floats live inside one step and are rounded back. No wall clock, no unseeded random in the sim. `world_hash` covers all sim state and is checked: CLI vs live HTTP server (`X-Hash`), and across machines. If you add sim state, **add it to `world_hash`** (`games/flight/118_destruct.src`) and to the serve-path promotion (below), then re-pin the two hashes in `tests/run.sh` (land `8fd0ab90`, air `98d2b814`) in the same commit and say why.
+The journal bit table is in `docs/NORTH-STAR.md` (appendix). Pulses (eject, dismount, fire, C4) are single-tick journal entries, never client latches.
+
+## machin gotchas that cost real time here
+- **`arena {}` frees everything allocated inside.** A struct kept outside the block whose slice fields were built inside points at freed memory (silent garbage, only in the long-running server). Fix: round-trip each slice through a package `var` before the block ends (`g_pen = cs.en; cs.en = g_pen`, see `108_flyserve.src`). New slice state in `Ship` needs the same.
+- `:=` is function-scoped and cannot redeclare a name with another type (`a`, `mx`, `r` bit us): use distinct names or a helper.
+- Struct literals are positional with an exact field count (`Ship` has ~72): add new fields at the end and fix `ship_start_p` plus every other literal; error says only "expected N fields".
+- No float `abs`/`acos`/`clamp`, no `const` (use `func NAME() (v) { v = ... }`), no nested slice literals. JS `|` is 32-bit: add high journal bits arithmetically.
+- `pkill -f pattern` kills your own shell if the pattern is in your command line: use `pkill -x eng-read`.
+
+## Working rules
+- Branch, small commits, tests green, then push. Do not change committed goldens/recordings unless the visible change is intended; re-record with `golden update` / the record commands in `tests/run.sh` and mention it.
+- One live viewer per machine uses ports 8821-8824; use other ports (`--port N --peers ...`) if one is already running, and never kill another agent's `eng-read`.
+- Keep third-party licences straight: MIT code; `assets/fx` flipbooks are etincelle (PolyForm Noncommercial) output; the humanoid skin is MIT (machin-carto-bauges). Do not add assets without a licence note in the README.
+- Found a machin gotcha? Record it in [machin-learn](https://github.com/javimosch/machin-learn). Built something worth sharing? awesome-machin.

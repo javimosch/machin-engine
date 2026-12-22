@@ -3,7 +3,7 @@
 Goal: a game engine whose development loop is cheap for AI agents (tokens x tries), written in machin (MFL). Headless, deterministic,
 software-rendered first; Vulkan would be a second renderer behind the same snapshot contract.
 
-## Layers (src/, concatenated by `machin encode src/*.src`, no module system needed)
+## Layers (see README Layout: engine/, engine/world/, games/flight, games/alley, app/; `build.sh` concatenates every *.src, no module system; the numbered names below are file names)
 | file | role | synced? |
 |---|---|---|
 | 10_png, 20_soft | PNG encode/decode, integer framebuffer, hashing (two-lane, no signed overflow) | pure |
@@ -32,7 +32,7 @@ street, record, verify, golden, explain, diff, snapshot, resume, shot-at, profil
 - new invariant: `violation()` in 97_swarm.src. New collision rule: `step_ev` / colliders in `load_alley`.
 - after any visible change: `tests/run.sh ./eng-read`; re-record `tests/walk.rr` and `golden update` only when the change is intended.
 
-## Flight scene (src/100-109) and Jolt
+## Flight scene (games/flight + engine/world) and Jolt
 Procedural snow/mountain planet (flat patch, infinite noise terrain): `100_terrain` (height, albedo, shadows, clouds), `101_clipmap`
 (7-level geometry clipmap, cached), `102_sky` (sky, clouds, haze, bloom, grade), `109_terrtex` (256x256 detail textures, sun relief baked),
 `104_font`, `105_flight` (ship + Jolt), `106_flightrender` (particles, cockpit, HUD), `107_flightcli` (fly-* verbs), `108_flyserve`.

@@ -86,7 +86,7 @@ func sky_color(e, g) (c) {
 }
 
 // fill the whole frame with sky (the terrain overwrites it)
-func sky_fill(f, v, focal) {
+func sky_fill(f, v, focal, camy, camx, camz) {
     sd := sun_dir()
     sr := v.rx * sd[0] + v.ry * sd[1] + v.rz * sd[2]
     su := v.ux * sd[0] + v.uy * sd[1] + v.uz * sd[2]
@@ -102,7 +102,40 @@ func sky_fill(f, v, focal) {
             il := 1.0 / sqrt(cx * cx + cy * cy + 1.0)
             e := (cx * v.ry + cy * v.uy + v.fy) * il
             g := (cx * sr + cy * su + sf) * il
-            f.px[y * W + x] = sky_color(e, g)
+            sc := sky_color(e, g)
+            if e > 0.025 && (x + y) % 2 == 0 {
+                // cloud deck: ray to a plane 3600 m above the datum, two octaves of noise
+                t := (3600.0 - camy) / (e / il * il + 0.0001) / il
+                if t > 0.0 && t < 160000.0 {
+                    dxw := (cx * v.rx + cy * v.ux + v.fx) * il
+                    dzw := (cx * v.rz + cy * v.uz + v.fz) * il
+                    px := camx + dxw * (3600.0 - camy) / e
+                    pz := camz + dzw * (3600.0 - camy) / e
+                    n := noise2(px / 3300.0, pz / 3300.0) * 0.62 + noise2(px / 1100.0 + 7.0, pz / 1100.0) * 0.28 + noise2(px / 380.0, pz / 380.0 - 3.0) * 0.1
+                    cov := (n - 0.22) * 2.4
+                    if cov < 0.0 { cov = 0.0 }
+                    if cov > 1.0 { cov = 1.0 }
+                    fade := 1.0 - e * 0.0
+                    far := (0.28 - e) / 0.25
+                    if far < 0.0 { far = 0.0 }
+                    if far > 1.0 { far = 1.0 }
+                    cov = cov * (1.0 - far * 0.8)
+                    gg := g
+                    if gg < 0.0 { gg = 0.0 }
+                    g8 := gg * gg
+                    g8 = g8 * g8
+                    g8 = g8 * g8
+                    cov = cov * (1.0 - 0.8 * g8 * g8)
+                    lit := 0.62 + 0.38 * (1.0 - cov * 0.5) + 0.9 * g8
+                    cr0 := 188.0 * lit + 70.0 * g8
+                    cg0 := 192.0 * lit + 50.0 * g8
+                    cb0 := 204.0 * lit
+                    a := int(cov * 0.85 * 255.0)
+                    sc = mix(sc, rgb(int(cr0), int(cg0), int(cb0)), a)
+                }
+            }
+            f.px[y * W + x] = sc
+            if e > 0.025 && (x + y) % 2 == 1 && x > 0 { f.px[y * W + x] = mix(sc, f.px[y * W + x - 1], 128) }
             x = x + 1
         }
         y = y + 1
@@ -136,12 +169,39 @@ func haze_pass(f, v, focal) {
                 fa := dist / 26000.0
                 if fa > 1.0 { fa = 1.0 }
                 fa = fa * (1.5 - 0.5 * fa) * 0.9
-                hr := 150.0 + 105.0 * (0.5 * g8 + 0.35 * g4)
-                hg := 172.0 + 54.0 * (0.5 * g8 + 0.35 * g4)
-                hb := 205.0 - 40.0 * (0.5 * g8 + 0.35 * g4)
+                hr := 176.0 + 90.0 * (0.5 * g8 + 0.35 * g4)
+                hg := 178.0 + 52.0 * (0.5 * g8 + 0.35 * g4)
+                hb := 188.0 - 30.0 * (0.5 * g8 + 0.35 * g4)
                 c := f.px[at]
                 f.px[at] = rgb(int(float(cr(c)) * (1.0 - fa) + hr * fa), int(float(cg(c)) * (1.0 - fa) + hg * fa), int(float(cb(c)) * (1.0 - fa) + hb * fa))
             }
+            x = x + 1
+        }
+        y = y + 1
+    }
+}
+
+// grade: cool shadows, warm highlights, light grain, slight vignette
+func grade_pass(f, tick) {
+    W := f.w
+    H := f.h
+    y := 0
+    while y < H {
+        x := 0
+        while x < W {
+            at := y * W + x
+            c := f.px[at]
+            r := cr(c)
+            g := cg(c)
+            b := cb(c)
+            l := (r * 3 + g * 5 + b * 2) / 10
+            r = r + (l - 90) / 16 + (r - l) / 6
+            b = b - (l - 90) / 22
+            gr := hh(x, y + tick % 7) % 7 - 3
+            ex := iabs(x * 2 - W) * 100 / W
+            ey := iabs(y * 2 - H) * 100 / H
+            vg := 100 - (ex * ex + ey * ey) / 260
+            f.px[at] = rgb((r + gr) * vg / 100, (g + gr) * vg / 100, (b + gr) * vg / 100)
             x = x + 1
         }
         y = y + 1

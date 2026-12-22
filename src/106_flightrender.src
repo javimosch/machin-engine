@@ -117,6 +117,7 @@ func fl_cockpit(f, cam, s, tick) {
     trap(f, 134, 187, 88, 144, 80, 152, rgb(5, 20, 24), 255)
     trap(f, 134, 187, 212, 268, 204, 276, rgb(5, 20, 24), 255)
     // left MFD: power management and flight data
+    draw_text(f, 91, 138, "PWR MGMT", dim, 1, 60)
     draw_text(f, 90, 137, "PWR MGMT", dim, 1, 230)
     draw_text(f, 90, 146, "SPD " + str(int(sp)), teal, 1, 240)
     draw_text(f, 90, 155, "ALT " + str(s.y / 1000), teal, 1, 240)
@@ -140,6 +141,7 @@ func fl_cockpit(f, cam, s, tick) {
     draw_text(f, 214, 155, "HDG " + str(hdg), teal, 1, 240)
     draw_text(f, 214, 164, "VS " + str(s.vy / 1000), teal, 1, 240)
     draw_text(f, 214, 173, "CRASH " + str(s.crashes), teal, 1, 240)
+    if s.vy < 0 - 6000 && s.agl > 0 && s.agl / (0 - s.vy + 1) < 3 && (tick / 8) % 2 == 0 { draw_text(f, 138, 112, "PULL UP", rgb(255, 90, 70), 2, 240) }
     circle_px(f, 262, 176, 6, dim, 230)
     // HUD: crosshair, flight path marker, top-left status
     cxh := rgb(170, 240, 230)
@@ -165,14 +167,39 @@ func fl_cockpit(f, cam, s, tick) {
 
 func render_fly(rig, s, tick) {
     f := rig.f
-    cam := fl_cam_of(s)
+    cam := fl_cam_of(s, tick)
     sd := sun_dir()
     ntri := cm_build(rig.tm, rig.tsh, cam.x, cam.z, sd[0], sd[1], sd[2], rig.cache)
     fb_clear(f, 0)
     v := view_of(cam)
-    sky_fill(f, v, cam.focal)
+    sky_fill(f, v, cam.focal, cam.y, cam.x, cam.z)
     draw_mesh(f, cam, rig.tm, rig.tsh, 0, rig.mir, tick, ntri)
     haze_pass(f, v, cam.focal)
     fl_particles(f, cam, s, tick)
+    grade_pass(f, tick)
+    fl_glass(f, tick)
     fl_cockpit(f, cam, s, tick)
+}
+
+// canopy glass: static droplets, dust and a few scratches (seeded, so frames stay deterministic), catching the sun glare
+func fl_glass(f, tick) {
+    i := 0
+    while i < 46 {
+        x := hh(i, 101) % 352
+        y := hh(i, 103) % 125
+        r := 1 + hh(i, 107) % 2
+        col := rgb(210, 220, 232)
+        putmix(f, x, y, col, 70)
+        putmix(f, x + 1, y, col, 40)
+        putmix(f, x, y + 1, col, 40)
+        if r == 2 { putmix(f, x + 1, y + 1, col, 30) }
+        i = i + 1
+    }
+    k := 0
+    while k < 5 {
+        x0 := hh(k, 201) % 352
+        y0 := hh(k, 203) % 100
+        line_px(f, x0, y0, x0 + 8 + hh(k, 205) % 20, y0 + 3 - hh(k, 207) % 7, rgb(235, 240, 250), 34)
+        k = k + 1
+    }
 }

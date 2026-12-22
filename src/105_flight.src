@@ -17,8 +17,8 @@ type Ship struct {
 }
 
 func ship_start() (s) {
-    h := tr_height(0.0, 0.0)
-    s = Ship{0, int((h + 380.0) * 1000.0), 0, 0, 0, 160000, 1700, 0 - 200, 0, 650, 0, 380000}
+    h := tr_height(2000.0, 0.0 - 1000.0)
+    s = Ship{2000000, int((h + 380.0) * 1000.0), 0 - 1000000, 0, 0, 160000, 1700, 0 - 200, 0, 650, 0, 380000}
 }
 
 func sh_fwd(s) (v) {
@@ -51,49 +51,84 @@ func ship_step(s, bits, tick) (o) {
     o.rol = o.rol + (target - o.rol) / 6
     // flight model
     dt := 1.0 / 60.0
+    vtol := (bits & 512) != 0
     f := sh_fwd(o)
     vx := float(s.vx) / 1000.0
     vy := float(s.vy) / 1000.0
     vz := float(s.vz) / 1000.0
     sp := sqrt(vx * vx + vy * vy + vz * vz)
+    h0 := tr_height(float(s.x) / 1000.0, float(s.z) / 1000.0)
+    agl0 := float(s.y) / 1000.0 - h0
+    // terrain assist: pull up when the time to impact is short
+    if (bits & 1024) != 0 && vy < 0.0 - 6.0 && agl0 / (0.0 - vy) < 2.6 && !vtol { o.pit = clampi(o.pit + 150, 0 - 8000, 8000) }
     thrust := float(o.thr) / 1000.0 * 28.0
     if (bits & 256) != 0 { thrust = thrust * 2.0 + 20.0 }
-    k := 0.00024
-    ax := f[0] * thrust - k * sp * vx
-    ay := f[1] * thrust - k * sp * vy
-    az := f[2] * thrust - k * sp * vz
-    lift := 9.8
-    if sp < 110.0 { lift = 9.8 * sp / 110.0 }
-    ay = ay + lift - 9.8
+    ax := 0.0
+    ay := 0.0
+    az := 0.0
+    if vtol {
+        // hover: gravity cancelled, thrust only along the horizontal nose, up/down on the pitch keys, heavy damping
+        hx := sin(float(o.yaw) * 0.01 * 0.0174533)
+        hz := cos(float(o.yaw) * 0.01 * 0.0174533)
+        ax = hx * thrust * 0.55 - 0.9 * vx
+        az = hz * thrust * 0.55 - 0.9 * vz
+        ay = 0.0 - 0.9 * vy
+        if (bits & 64) != 0 { ay = ay + 9.0 }
+        if (bits & 128) != 0 { ay = ay - 9.0 }
+        o.pit = o.pit - o.pit / 20
+    } else {
+        k := 0.00024
+        ax = f[0] * thrust - k * sp * vx
+        ay = f[1] * thrust - k * sp * vy
+        az = f[2] * thrust - k * sp * vz
+        lift := 9.8
+        if sp < 110.0 { lift = 9.8 * sp / 110.0 }
+        ay = ay + lift - 9.8
+    }
     vx = vx + ax * dt
     vy = vy + ay * dt
     vz = vz + az * dt
-    // the velocity vector follows the nose
-    sp2 := sqrt(vx * vx + vy * vy + vz * vz)
-    al := 1.4 * dt
-    vx = vx + (f[0] * sp2 - vx) * al
-    vy = vy + (f[1] * sp2 - vy) * al
-    vz = vz + (f[2] * sp2 - vz) * al
+    if !vtol {
+        // the velocity vector follows the nose
+        sp2 := sqrt(vx * vx + vy * vy + vz * vz)
+        al := 1.4 * dt
+        vx = vx + (f[0] * sp2 - vx) * al
+        vy = vy + (f[1] * sp2 - vy) * al
+        vz = vz + (f[2] * sp2 - vz) * al
+    }
+    nx := float(s.x) / 1000.0 + vx * dt
+    ny := float(s.y) / 1000.0 + vy * dt
+    nz := float(s.z) / 1000.0 + vz * dt
+    h := tr_height(nx, nz)
+    hs := sqrt(vx * vx + vz * vz)
+    if ny - h < 2.5 {
+        if 0.0 - vy > 14.0 || hs > 55.0 || iabs(o.pit) > 2500 || iabs(o.rol) > 4500 {
+            // crash: respawn high above the same spot, heading kept
+            o.crashes = s.crashes + 1
+            ny = h + 260.0
+            vx = f[0] * 150.0
+            vy = 0.0
+            vz = f[2] * 150.0
+            o.pit = 0
+            o.rol = 0
+            o.thr = 600
+        } else {
+            // touch down: rest on the ground, friction, nose settles
+            ny = h + 2.0
+            if vy < 0.0 { vy = 0.0 }
+            vx = vx * 0.96
+            vz = vz * 0.96
+            o.pit = o.pit - o.pit / 8
+            o.rol = o.rol - o.rol / 8
+        }
+    }
     o.vx = int(vx * 1000.0)
     o.vy = int(vy * 1000.0)
     o.vz = int(vz * 1000.0)
-    o.x = s.x + int(vx * dt * 1000.0)
-    o.y = s.y + int(vy * dt * 1000.0)
-    o.z = s.z + int(vz * dt * 1000.0)
-    h := tr_height(float(o.x) / 1000.0, float(o.z) / 1000.0)
-    o.agl = int((float(o.y) / 1000.0 - h) * 1000.0)
-    if o.agl < 4000 {
-        // crash: respawn high above the same spot, heading kept
-        o.crashes = s.crashes + 1
-        o.y = int((h + 260.0) * 1000.0)
-        o.agl = 260000
-        o.vx = int(f[0] * 150000.0)
-        o.vy = 0
-        o.vz = int(f[2] * 150000.0)
-        o.pit = 0
-        o.rol = 0
-        o.thr = 600
-    }
+    o.x = int(nx * 1000.0)
+    o.y = int(ny * 1000.0)
+    o.z = int(nz * 1000.0)
+    o.agl = int((ny - h) * 1000.0)
 }
 
 func ship_hash(s) (h) {
@@ -101,9 +136,14 @@ func ship_hash(s) (h) {
     h = hh(h, hh(s.vx + 1000000, hh(s.vy + 1000000, hh(s.vz + 1000000, s.thr))))
 }
 
-func fl_cam_of(s) (c) {
-    yw := float(s.yaw) * 0.01 * 0.0174533
-    pt := float(s.pit) * 0.01 * 0.0174533
+func fl_cam_of(s, tick) (c) {
+    // light turbulence that grows with speed (a function of the tick, so frames stay reproducible)
+    spd := sqrt(float(s.vx) * float(s.vx) + float(s.vy) * float(s.vy) + float(s.vz) * float(s.vz)) / 1000.0
+    amp := spd / 300.0 * 0.12
+    jx := float(hh(tick / 2, 31) % 200 - 100) / 100.0 * amp
+    jy := float(hh(tick / 2, 37) % 200 - 100) / 100.0 * amp
+    yw := float(s.yaw) * 0.01 * 0.0174533 + jx * 0.0174533
+    pt := float(s.pit) * 0.01 * 0.0174533 + jy * 0.0174533
     rl := float(s.rol) * 0.01 * 0.0174533
     c = Cam{float(s.x) / 1000.0, float(s.y) / 1000.0 + 1.4, float(s.z) / 1000.0, yw, pt, 352.0 / 2.0 / tan(32.0 * 0.0174533), 352, 192, cos(yw), sin(yw), cos(pt), sin(pt), cos(rl), sin(rl)}
 }
@@ -130,3 +170,18 @@ func fly_bot(s, t) (b) {
 }
 
 func fl_hash_frame(f) (s) { s = frame_hash(Canvas{f.w, f.h, f.px}) }
+
+// second scripted pilot: cruise, then VTOL descent and touchdown
+func fly_bot_land(s, t) (b) {
+    b = 0
+    if t < 90 { return 1 }
+    b = 512
+    if s.thr > 0 { b = b | 2 }
+    vy := float(s.vy) / 1000.0
+    agl := float(s.agl) / 1000.0
+    want := 0.0 - 6.0
+    if agl < 60.0 { want = 0.0 - 3.0 }
+    if agl < 15.0 { want = 0.0 - 1.2 }
+    if vy > want + 0.5 { b = b | 128 }
+    if vy < want - 0.5 { b = b | 64 }
+}

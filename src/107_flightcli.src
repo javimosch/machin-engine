@@ -30,7 +30,9 @@ func fly_shot_cmd(a) {
     s := ship_start()
     t := 0
     while t <= n {
-        s = ship_step(s, fly_bot(s, t), t)
+        bb := fly_bot(s, t)
+        if opt(a, "--bot", "follow") == "land" { bb = fly_bot_land(s, t) }
+        s = ship_step(s, bb, t)
         t = t + 1
     }
     t0 := now_ms()
@@ -57,6 +59,7 @@ func fly_record_cmd(a) {
     last := ""
     while t < ticks {
         b := fly_bot(s, t)
+        if opt(a, "--bot", "follow") == "land" { b = fly_bot_land(s, t) }
         bits = append(bits, b)
         s = ship_step(s, b, t)
         if t % every == 0 || t == ticks - 1 {

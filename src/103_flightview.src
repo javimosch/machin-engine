@@ -11,7 +11,7 @@ func render_flight_still(cam, f, tm, tsh) (ntri) {
     ntri = cm_build(tm, tsh, cam.x, cam.z, sd[0], sd[1], sd[2], cmc_new())
     fb_clear(f, 0)
     v := view_of(cam)
-    sky_fill(f, v, cam.focal)
+    sky_fill(f, v, cam.focal, cam.y, cam.x, cam.z)
     mir := fb_new(1, 1)
     draw_mesh(f, cam, tm, tsh, 0, mir, 0, ntri)
     haze_pass(f, v, cam.focal)

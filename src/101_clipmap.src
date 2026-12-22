@@ -99,7 +99,7 @@ func cm_build(m, sh, cx, cz, sx, sy, sz, cache) (n) {
                     dhx := (hts[j * (N + 1) + ip] - hts[j * (N + 1) + im]) / (float(ip - im) * s)
                     dhz := (hts[jp * (N + 1) + i] - hts[jm * (N + 1) + i]) / (float(jp - jm) * s)
                     nl := sqrt(dhx * dhx + 1.0 + dhz * dhz)
-                    cols[j * (N + 1) + i] = tr_albedo(ox + float(i) * s, oz + float(j) * s, hts[j * (N + 1) + i], 1.0 / nl)
+                    cols[j * (N + 1) + i] = tr_albedo(ox + float(i) * s, oz + float(j) * s, hts[j * (N + 1) + i], 1.0 / nl, sx, sy, sz)
                     i = i + 1
                 }
                 j = j + 1
@@ -169,7 +169,8 @@ func cm_lit(m, sh, n, ax, ay, az, bx, by, bz, cx, cy, cz, ca, cb, cc, sx, sy, sz
     nx = nx / nl
     ny = ny / nl
     nz = nz / nl
-    r = cm_tri(m, sh, n, ax, ay, az, bx, by, bz, cx, cy, cz, tr_light(ca, nx, ny, nz, sx, sy, sz), tr_light(cb, nx, ny, nz, sx, sy, sz), tr_light(cc, nx, ny, nz, sx, sy, sz))
+    shd := (ca / 16777216 + cb / 16777216 + cc / 16777216) / 3
+    r = cm_tri(m, sh, n, ax, ay, az, bx, by, bz, cx, cy, cz, tr_light(ca, shd, nx, ny, nz, sx, sy, sz), tr_light(cb, shd, nx, ny, nz, sx, sy, sz), tr_light(cc, shd, nx, ny, nz, sx, sy, sz))
 }
 
-func dk(c) (o) { o = scale3(c, 52) }
+func dk(c) (o) { o = scale3(c % 16777216, 52) }

@@ -40,41 +40,78 @@ func tr_height(x, z) (h) {
     h = 250.0 + 1900.0 * big * big + 2300.0 * rid * big + 70.0 * det + 20.0 * d2 + 36.0 * rg * (0.3 + big) + 5.0 * d3
 }
 
+// low-frequency height (massifs and ridges only): cheap enough to march along the sun direction for cast shadows
+func tr_height_lo(x, z) (h) {
+    big := tr_fbm(x / 9000.0, z / 9000.0, 3) * 0.5 + 0.5
+    if big < 0.0 { big = 0.0 }
+    rid := tr_ridge(x / 3200.0, z / 3200.0, 3) * 0.55
+    h = 250.0 + 1900.0 * big * big + 2300.0 * rid * big
+}
+
+// 0..255: how much of the sun is blocked at a surface point
+func tr_shadow(x, z, h, sx, sy, sz) (sh) {
+    hz := sqrt(sx * sx + sz * sz)
+    dx := sx / hz
+    dz := sz / hz
+    tn := sy / hz
+    blocked := 0.0
+    k := 1
+    d := 70.0
+    while k <= 5 {
+        ph := tr_height_lo(x + dx * d, z + dz * d)
+        ray := h + d * tn + 10.0
+        if ph > ray {
+            b := (ph - ray) / (60.0 + d * 0.12)
+            if b > blocked { blocked = b }
+        }
+        d = d * 1.6
+        k = k + 1
+    }
+    if blocked > 1.0 { blocked = 1.0 }
+    sh = int(blocked * 255.0)
+}
+
 // vertex colour for a surface point: dark rock, snow by altitude and slope, lit by the low sun and a cold sky
-func tr_albedo(x, z, h, ny) (c) {
+func tr_albedo(x, z, h, ny, sx, sy, sz) (c) {
     var1 := tr_fbm(x / 160.0, z / 160.0, 2)
     strata := tr_fbm(x / 40.0, h / 14.0 + z / 300.0, 2)
     crag := tr_fbm(x / 19.0, z / 19.0, 2)
-    rr := 58.0 + 20.0 * var1 + 8.0 * strata + 16.0 * crag
-    gg := 47.0 + 15.0 * var1 + 6.0 * strata + 12.0 * crag
-    bb := 42.0 + 12.0 * var1 + 5.0 * strata + 10.0 * crag
-    snowline := 1500.0 + 380.0 * tr_fbm(x / 2600.0, z / 2600.0, 2)
-    s := (h - snowline + 160.0) / 330.0
-    flat := (ny - 0.62) / 0.3
+    rr := 74.0 + 22.0 * var1 + 8.0 * strata + 16.0 * crag
+    gg := 54.0 + 15.0 * var1 + 6.0 * strata + 12.0 * crag
+    bb := 42.0 + 11.0 * var1 + 5.0 * strata + 10.0 * crag
+    snowline := 1150.0 + 320.0 * tr_fbm(x / 2600.0, z / 2600.0, 2)
+    s := (h - snowline + 200.0) / 420.0
+    flat := (ny - 0.5) / 0.3
     if flat < 0.0 { flat = 0.0 }
     if flat > 1.0 { flat = 1.0 }
     if s < 0.0 { s = 0.0 }
     if s > 1.0 { s = 1.0 }
     patch := tr_fbm(x / 700.0 + 40.0, z / 700.0, 3) * 0.5 + 0.55
-    p2 := (tr_fbm(x / 520.0 + 90.0, z / 520.0 - 30.0, 3) - 0.05) * 3.0
+    p2 := (tr_fbm(x / 520.0 + 90.0, z / 520.0 - 30.0, 3) + 0.08) * 3.0
     if p2 < 0.0 { p2 = 0.0 }
     if p2 > 1.0 { p2 = 1.0 }
-    snow := s * flat * patch * 1.5 + flat * flat * p2 * 0.7
+    snow := s * flat * patch * 1.7 + flat * flat * p2 * 0.9
     if snow > 1.0 { snow = 1.0 }
     if snow < 0.0 { snow = 0.0 }
     rr = rr + (232.0 - rr) * snow
     gg = gg + (238.0 - gg) * snow
     bb = bb + (250.0 - bb) * snow
-    c = rgb(int(rr), int(gg), int(bb))
+    fine := tr_fbm(x / 7.0, z / 7.0, 1)
+    rr = rr + 9.0 * fine * (1.0 - snow)
+    gg = gg + 7.0 * fine * (1.0 - snow)
+    bb = bb + 6.0 * fine * (1.0 - snow)
+    c = rgb(int(rr), int(gg), int(bb)) + tr_shadow(x, z, h, sx, sy, sz) * 16777216
 }
 
 // flat lighting for one facet from its normal: low sun (warm) plus a cold sky term
-func tr_light(c, nx, ny, nz, sx, sy, sz) (o) {
+func tr_light(c0, sh, nx, ny, nz, sx, sy, sz) (o) {
+    c := c0 % 16777216
     lam := nx * sx + ny * sy + nz * sz
     if lam < 0.0 { lam = 0.0 }
-    amb := 0.45 + 0.55 * ny
-    lr := (62.0 * amb + 255.0 * lam * 1.25) / 255.0
-    lg := (74.0 * amb + 226.0 * lam * 1.25) / 255.0
-    lb := (98.0 * amb + 178.0 * lam * 1.25) / 255.0
+    lam = lam * (1.0 - 0.72 * float(sh) / 255.0)
+    amb := 0.5 + 0.5 * ny
+    lr := (94.0 * amb + 255.0 * lam * 1.25) / 255.0
+    lg := (96.0 * amb + 226.0 * lam * 1.25) / 255.0
+    lb := (112.0 * amb + 178.0 * lam * 1.25) / 255.0
     o = rgb(int(float(cr(c)) * lr), int(float(cg(c)) * lg), int(float(cb(c)) * lb))
 }

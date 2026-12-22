@@ -17,6 +17,7 @@ type Tx struct {
     u2 int
     v2 int
     im Img
+    pc int
 }
 type Vc struct {
     on int
@@ -25,7 +26,7 @@ type Vc struct {
     c2 int
 }
 func vc_off() (v) { v = Vc{0, 0, 0, 0} }
-func tx_off() (t) { t = Tx{0, 0, 0, 0, 0, 0, 0, Img{0, 0, []int{}}} }
+func tx_off() (t) { t = Tx{0, 0, 0, 0, 0, 0, 0, Img{0, 0, []int{}}, 0} }
 // kind: 0 solid lit, 1 wet ground, 2 translucent
 func mesh_new() (m) { m = Mesh{[]float{}, []int{}, []int{}, []int{}, []float{}, []int{}, []Img{}} }
 
@@ -258,11 +259,25 @@ func fill(f, sx0, sy0, iz0, sx1, sy1, iz1, sx2, sy2, iz2, col, mode, alpha, glow
         gs = fs0 * float(cg(c0)) + fs1 * float(cg(c1)) + fs2 * float(cg(c2))
         bs = fs0 * float(cb(c0)) + fs1 * float(cb(c1)) + fs2 * float(cb(c2))
     }
+    fu0 := float(tu0)
+    fu1 := float(tu1)
+    fu2 := float(tu2)
+    fv0 := float(tv0)
+    fv1 := float(tv1)
+    fv2 := float(tv2)
+    if tx.pc == 1 {
+        fu0 = fu0 * float(iz0)
+        fu1 = fu1 * float(iz1)
+        fu2 = fu2 * float(iz2)
+        fv0 = fv0 * float(iz0)
+        fv1 = fv1 * float(iz1)
+        fv2 = fv2 * float(iz2)
+    }
     us := 0.0
     vs := 0.0
     if tx.on == 1 {
-        us = fs0 * float(tu0) + fs1 * float(tu1) + fs2 * float(tu2)
-        vs = fs0 * float(tv0) + fs1 * float(tv1) + fs2 * float(tv2)
+        us = fs0 * fu0 + fs1 * fu1 + fs2 * fu2
+        vs = fs0 * fv0 + fs1 * fv1 + fs2 * fv2
     }
     py := y0
     while py <= y1 {
@@ -296,8 +311,8 @@ func fill(f, sx0, sy0, iz0, sx1, sy1, iz1, sx2, sy2, iz2, col, mode, alpha, glow
             uf := 0.0
             vf := 0.0
             if tx.on == 1 {
-                uf = fw0 * float(tu0) + fw1 * float(tu1) + fw2 * float(tu2)
-                vf = fw0 * float(tv0) + fw1 * float(tv1) + fw2 * float(tv2)
+                uf = fw0 * fu0 + fw1 * fu1 + fw2 * fu2
+                vf = fw0 * fv0 + fw1 * fv1 + fw2 * fv2
             }
             px := lo
             at := py * f.w + px
@@ -326,8 +341,15 @@ func fill(f, sx0, sy0, iz0, sx1, sy1, iz1, sx2, sy2, iz2, col, mode, alpha, glow
                         if glow > 0 { f.e[at] = mix(f.e[at], pcol, alpha) }
                     } else {
                         if tx.on == 1 {
-                            ix := ((int(uf) * tx.im.w) / 1024) % tx.im.w
-                            iy := ((int(vf) * tx.im.h) / 1024) % tx.im.h
+                            uu := uf
+                            vv := vf
+                            if tx.pc == 1 {
+                                dz := zf + 0.001
+                                uu = uf / dz
+                                vv = vf / dz
+                            }
+                            ix := ((int(uu) * tx.im.w) / 1024) % tx.im.w
+                            iy := ((int(vv) * tx.im.h) / 1024) % tx.im.h
                             if ix < 0 { ix = ix + tx.im.w }
                             if iy < 0 { iy = iy + tx.im.h }
                             tc := tx.im.px[iy * tx.im.w + ix] % 16777216

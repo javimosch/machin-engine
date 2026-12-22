@@ -16,6 +16,8 @@ func main() {
         replay_cli(a)
         return
     }
+    if verb == "tex-stats" { tex_stats_cmd(a)
+        return }
     if verb == "fly-serve" { fly_serve_cmd(a)
         return }
     if verb == "fly-record" { fly_record_cmd(a)

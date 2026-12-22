@@ -1,0 +1,176 @@
+// terrain detail textures: 256 x 256, tileable, generated at load. Grey-ish "neutral 150" modulation maps with the low
+// sun's relief lighting baked in (the sun is fixed, so a bump map lit from it is exact on flat ground).
+func tn_hash(ix, iy, n, seed) (v) {
+    v = hh((ix % n + n) % n * 7 + seed, (iy % n + n) % n * 13 + seed * 3) % 1000
+}
+
+// periodic value noise with period n lattice cells across the texture; x,y in lattice units
+func tn(x, y, n, seed) (v) {
+    ix := int(floor(x))
+    iy := int(floor(y))
+    fx := x - float(ix)
+    fy := y - float(iy)
+    sx := fx * fx * (3.0 - 2.0 * fx)
+    sy := fy * fy * (3.0 - 2.0 * fy)
+    a := float(tn_hash(ix, iy, n, seed))
+    b := float(tn_hash(ix + 1, iy, n, seed))
+    c := float(tn_hash(ix, iy + 1, n, seed))
+    d := float(tn_hash(ix + 1, iy + 1, n, seed))
+    v = (a + (b - a) * sx + (c - a) * sy + (a - b - c + d) * sx * sy) / 1000.0
+}
+
+func tn_fbm(u, v, seed, stretch) (h) {
+    h = 0.0
+    amp := 0.5
+    p := 4
+    o := 0
+    while o < 5 {
+        h = h + amp * tn(u * float(p) * stretch, v * float(p), p, seed + o)
+        amp = amp * 0.62
+        p = p * 2
+        o = o + 1
+    }
+    h = h / 0.97
+}
+
+// height field 0..1 for rock (cracks and ledges) or snow (soft wind ripples)
+func tex_height(u, v, kind) (h) {
+    if kind == 0 {
+        // crags: ridged octaves (sharp creases) over a soft base
+        h = 0.0
+        amp := 0.55
+        p := 4
+        o := 0
+        while o < 5 {
+            n := tn(u * float(p), v * float(p), p, 11 + o * 5)
+            r := 1.0 - iabsf(2.0 * n - 1.0)
+            h = h + amp * r * r
+            amp = amp * 0.66
+            p = p * 2
+            o = o + 1
+        }
+        h = h * 0.9 + 0.2 * tn_fbm(u, v, 23, 1.0)
+    } else {
+        // wind-packed snow: long ripples along x plus fine grain
+        a := tn_fbm(u, v, 41, 3.0)
+        g := tn_fbm(u * 2.0, v * 2.0, 53, 1.0)
+        h = 0.2 + 0.7 * a + 0.35 * g
+    }
+}
+
+func iabsf(v) (r) { r = v
+    if v < 0.0 { r = 0.0 - v } }
+
+// one texture: kind 0 rock / 1 snow, contrast and blur for the distance variants
+func tex_make(kind, contrast, blur) (im) {
+    N := 256
+    hs := []float{}
+    y := 0
+    while y < N {
+        x := 0
+        while x < N {
+            hs = append(hs, tex_height(float(x) / float(N), float(y) / float(N), kind))
+            x = x + 1
+        }
+        y = y + 1
+    }
+    if blur > 0 {
+        t := []float{}
+        y = 0
+        while y < N {
+            x := 0
+            while x < N {
+                s := 0.0
+                k := 0 - blur
+                while k <= blur {
+                    s = s + hs[y * N + (x + k + N) % N]
+                    k = k + 1
+                }
+                t = append(t, s / float(2 * blur + 1))
+                x = x + 1
+            }
+            y = y + 1
+        }
+        y = 0
+        while y < N {
+            x := 0
+            while x < N {
+                s := 0.0
+                k := 0 - blur
+                while k <= blur {
+                    s = s + t[((y + k + N) % N) * N + x]
+                    k = k + 1
+                }
+                hs[y * N + x] = s / float(2 * blur + 1)
+                x = x + 1
+            }
+            y = y + 1
+        }
+    }
+    sd := sun_dir()
+    hl := sqrt(sd[0] * sd[0] + sd[2] * sd[2])
+    lx := sd[0] / hl
+    lz := sd[2] / hl
+    gain := 11.0
+    if kind == 1 { gain = 10.0 }
+    px := []int{}
+    y = 0
+    while y < N {
+        x := 0
+        while x < N {
+            hx := hs[y * N + (x + 1) % N] - hs[y * N + (x + N - 1) % N]
+            hz := hs[((y + 1) % N) * N + x] - hs[((y + N - 1) % N) * N + x]
+            relief := 0.0 - (hx * lx + hz * lz) * gain
+            ao := 0.62 + 0.75 * hs[y * N + x]
+            g := 150.0 * (1.0 + relief) * ao
+            g = 150.0 + (g - 150.0) * contrast
+            if g < 30.0 { g = 30.0 }
+            if g > 245.0 { g = 245.0 }
+            r := g * 1.05
+            gg := g * 0.98
+            b := g * 0.9
+            if kind == 1 {
+                r = g * 0.97
+                gg = g * 1.0
+                b = g * 1.05
+            }
+            px = append(px, 255 * 16777216 + rgb(int(r), int(gg), int(b)))
+            x = x + 1
+        }
+        y = y + 1
+    }
+    im = Img{N, N, px}
+}
+
+// 0..2 rock near/mid/far, 3..5 snow near/mid/far
+func terr_texs() (ts) {
+    ts = []Img{}
+    ts = append(ts, tex_make(0, 1.0, 0))
+    ts = append(ts, tex_make(0, 0.95, 0))
+    ts = append(ts, tex_make(0, 0.8, 1))
+    ts = append(ts, tex_make(1, 1.0, 0))
+    ts = append(ts, tex_make(1, 0.95, 0))
+    ts = append(ts, tex_make(1, 0.8, 1))
+}
+
+func tex_stats_cmd(a) {
+    ts := terr_texs()
+    k := 0
+    while k < len(ts) {
+        mn := 255
+        mx := 0
+        sum := 0
+        i := 0
+        while i < len(ts[k].px) {
+            l := cg(ts[k].px[i])
+            if l < mn { mn = l }
+            if l > mx { mx = l }
+            sum = sum + l
+            i = i + 1
+        }
+        println("tex " + str(k) + " min " + str(mn) + " max " + str(mx) + " mean " + str(sum / len(ts[k].px)))
+        k = k + 1
+    }
+    tn0 := tn_fbm(0.3, 0.7, 11, 1.0)
+    println("fbm sample " + str(tn0) + " " + str(tn_fbm(0.31, 0.7, 11, 1.0)) + " " + str(tn_fbm(0.5, 0.2, 11, 1.0)))
+}

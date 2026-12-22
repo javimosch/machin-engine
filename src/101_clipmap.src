@@ -6,6 +6,12 @@ func CM_S0() (s) { s = 6.0 }
 
 func cm_alloc(maxtris) (m) {
     m = mesh_new()
+    m.texs = terr_texs()
+    i0 := 0
+    while i0 < maxtris * 6 {
+        m.uv = append(m.uv, 0.0)
+        i0 = i0 + 1
+    }
     i := 0
     while i < maxtris * 9 {
         m.v = append(m.v, 0.0)
@@ -22,6 +28,8 @@ func cm_alloc(maxtris) (m) {
 }
 
 func cm_put(m, sh, n, ax, ay, az, bx, by, bz, cx, cy, cz, ca, cb, cc) {
+    m.kind[n] = 4
+    m.tex[n] = 0 - 1
     m.v[n * 9] = ax
     m.v[n * 9 + 1] = ay
     m.v[n * 9 + 2] = az
@@ -123,8 +131,8 @@ func cm_build(m, sh, cx, cz, sx, sy, sz, cache) (n) {
                     x1 := x0 + s
                     z0 := oz + float(j) * s
                     z1 := z0 + s
-                    n = cm_lit(m, sh, n, x0, hts[a], z0, x0, hts[c], z1, x1, hts[b], z0, cols[a], cols[c], cols[b], sx, sy, sz)
-                    n = cm_lit(m, sh, n, x1, hts[b], z0, x0, hts[c], z1, x1, hts[d], z1, cols[b], cols[c], cols[d], sx, sy, sz)
+                    n = cm_lit(m, sh, n, x0, hts[a], z0, x0, hts[c], z1, x1, hts[b], z0, cols[a], cols[c], cols[b], sx, sy, sz, lv)
+                    n = cm_lit(m, sh, n, x1, hts[b], z0, x0, hts[c], z1, x1, hts[d], z1, cols[b], cols[c], cols[d], sx, sy, sz, lv)
                     // skirts on the hole border (the finer level sits inside) and on the outer edge
                     edge := 0
                     if lv > 0 && ((i == h0 && j >= h0 && j < h1) || (i == h1 - 1 && j >= h0 && j < h1) || (j == h0 && i >= h0 && i < h1) || (j == h1 - 1 && i >= h0 && i < h1)) { edge = 1 }
@@ -154,7 +162,7 @@ func cm_tri(m, sh, n, ax, ay, az, bx, by, bz, cx, cy, cz, ca, cb, cc) (r) {
     r = n + 1
 }
 
-func cm_lit(m, sh, n, ax, ay, az, bx, by, bz, cx, cy, cz, ca, cb, cc, sx, sy, sz) (r) {
+func cm_lit(m, sh, n, ax, ay, az, bx, by, bz, cx, cy, cz, ca, cb, cc, sx, sy, sz, lv) (r) {
     ux := bx - ax
     uy := by - ay
     uz := bz - az
@@ -170,7 +178,43 @@ func cm_lit(m, sh, n, ax, ay, az, bx, by, bz, cx, cy, cz, ca, cb, cc, sx, sy, sz
     ny = ny / nl
     nz = nz / nl
     shd := (ca / 16777216 + cb / 16777216 + cc / 16777216) / 3
+    lum := (cr(ca) + cg(ca) + cb(ca) + cr(cb) + cg(cb) + cb(cb) + cr(cc) + cg(cc) + cb(cc)) / 9
     r = cm_tri(m, sh, n, ax, ay, az, bx, by, bz, cx, cy, cz, tr_light(ca, shd, nx, ny, nz, sx, sy, sz), tr_light(cb, shd, nx, ny, nz, sx, sy, sz), tr_light(cc, shd, nx, ny, nz, sx, sy, sz))
+    // detail texture: rock or snow, near/mid/far variant by level; planar on flat ground, side-projected on steep faces
+    grp := 0
+    if lv >= 2 { grp = 1 }
+    if lv >= 4 { grp = 2 }
+    ti := grp
+    if lum > 135 { ti = 3 + grp }
+    P := 96.0
+    k := 0
+    while k < lv {
+        P = P * 2.0
+        k = k + 1
+    }
+    m.tex[n] = ti
+    if ny > 0.72 {
+        m.uv[n * 6] = ax / P
+        m.uv[n * 6 + 1] = az / P
+        m.uv[n * 6 + 2] = bx / P
+        m.uv[n * 6 + 3] = bz / P
+        m.uv[n * 6 + 4] = cx / P
+        m.uv[n * 6 + 5] = cz / P
+    } else if iabsf(nx) > iabsf(nz) {
+        m.uv[n * 6] = az / P
+        m.uv[n * 6 + 1] = ay / P
+        m.uv[n * 6 + 2] = bz / P
+        m.uv[n * 6 + 3] = by / P
+        m.uv[n * 6 + 4] = cz / P
+        m.uv[n * 6 + 5] = cy / P
+    } else {
+        m.uv[n * 6] = ax / P
+        m.uv[n * 6 + 1] = ay / P
+        m.uv[n * 6 + 2] = bx / P
+        m.uv[n * 6 + 3] = by / P
+        m.uv[n * 6 + 4] = cx / P
+        m.uv[n * 6 + 5] = cy / P
+    }
 }
 
 func dk(c) (o) { o = scale3(c % 16777216, 52) }

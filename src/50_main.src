@@ -16,6 +16,10 @@ func main() {
         replay_cli(a)
         return
     }
+    if verb == "lint" { lint_cmd(a)
+        return }
+    if verb == "serve" { serve_cmd(a)
+        return }
     if verb == "swarm" { swarm_cmd(a)
         return }
     if verb == "swarm-run" { swarm_run_cmd(a)

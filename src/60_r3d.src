@@ -18,6 +18,13 @@ type Tx struct {
     v2 int
     im Img
 }
+type Vc struct {
+    on int
+    c0 int
+    c1 int
+    c2 int
+}
+func vc_off() (v) { v = Vc{0, 0, 0, 0} }
 func tx_off() (t) { t = Tx{0, 0, 0, 0, 0, 0, 0, Img{0, 0, []int{}}} }
 // kind: 0 solid lit, 1 wet ground, 2 translucent
 func mesh_new() (m) { m = Mesh{[]float{}, []int{}, []int{}, []int{}, []float{}, []int{}, []Img{}} }
@@ -48,6 +55,26 @@ func tri(m, ax, ay, az, bx, by, bz, cx, cy, cz, col, kind, em) (r) {
 func quad(m, ax, ay, az, bx, by, bz, cx, cy, cz, dx, dy, dz, col, kind, em) (r) {
     r = tri(m, ax, ay, az, bx, by, bz, cx, cy, cz, col, kind, em)
     r = tri(r, ax, ay, az, cx, cy, cz, dx, dy, dz, col, kind, em)
+}
+
+// textured quad: uv rectangle (u0,v0)-(u1,v1) across corners a,b,c,d; white-ish colour tints the lit texture
+func quadt(m, ax, ay, az, bx, by, bz, cx, cy, cz, dx, dy, dz, col, tex, u0, v0, u1, v1) (r) {
+    r = quad(m, ax, ay, az, bx, by, bz, cx, cy, cz, dx, dy, dz, col, 0, 0)
+    n := len(r.col) - 1
+    r.tex[n - 1] = tex
+    r.tex[n] = tex
+    r.uv[(n - 1) * 6] = u0
+    r.uv[(n - 1) * 6 + 1] = v0
+    r.uv[(n - 1) * 6 + 2] = u1
+    r.uv[(n - 1) * 6 + 3] = v0
+    r.uv[(n - 1) * 6 + 4] = u1
+    r.uv[(n - 1) * 6 + 5] = v1
+    r.uv[n * 6] = u0
+    r.uv[n * 6 + 1] = v0
+    r.uv[n * 6 + 2] = u1
+    r.uv[n * 6 + 3] = v1
+    r.uv[n * 6 + 4] = u0
+    r.uv[n * 6 + 5] = v1
 }
 
 // box centred (cx,cy,cz) with half sizes, rotated about Y by yaw radians
@@ -151,7 +178,7 @@ func to_cam(cam, x, y, z) (o) {
 
 // fill one projected triangle. sx,sy in 1/16 pixel; iz inverse depth ints
 // mode 0 plain colour, 1 wet ground (reads mirror fb), 2 translucent alpha, glow>0 writes emissive
-func fill(f, sx0, sy0, iz0, sx1, sy1, iz1, sx2, sy2, iz2, col, mode, alpha, glow, mir, tick, tx) {
+func fill(f, sx0, sy0, iz0, sx1, sy1, iz1, sx2, sy2, iz2, col, mode, alpha, glow, mir, tick, tx, vc) {
     area := (sx1 - sx0) * (sy2 - sy0) - (sx2 - sx0) * (sy1 - sy0)
     if area == 0 { return }
     minx := sx0
@@ -186,7 +213,11 @@ func fill(f, sx0, sy0, iz0, sx1, sy1, iz1, sx2, sy2, iz2, col, mode, alpha, glow
                 iz := (w0 * iz0 + w1 * iz1 + w2 * iz2) / area
                 at := py * f.w + px
                 if iz > f.z[at] {
-                    out := col
+                    pcol := col
+                    if vc.on == 1 {
+                        pcol = rgb((w0 * cr(vc.c0) + w1 * cr(vc.c1) + w2 * cr(vc.c2)) / area, (w0 * cg(vc.c0) + w1 * cg(vc.c1) + w2 * cg(vc.c2)) / area, (w0 * cb(vc.c0) + w1 * cb(vc.c1) + w2 * cb(vc.c2)) / area)
+                    }
+                    out := pcol
                     if mode == 1 {
                         // puddle mask: blocky noise makes some cobbles mirror-like and some dull
                         nz := hh(px / 4 + 17, py / 3 + 5) % 100
@@ -198,13 +229,13 @@ func fill(f, sx0, sy0, iz0, sx1, sy1, iz1, sx2, sy2, iz2, col, mode, alpha, glow
                             a2 := mir.px[at + 2 * f.w]
                             mc = rgb((cr(mc) * 2 + cr(a1) + cr(a2)) / 4, (cg(mc) * 2 + cg(a1) + cg(a2)) / 4, (cb(mc) * 2 + cb(a1) + cb(a2)) / 4)
                         }
-                        if mir.z[at] != 0 { out = mix(col, mc, refl * 255 / 100) } else { out = mix(col, rgb(18, 28, 40), refl * 255 / 100) }
+                        if mir.z[at] != 0 { out = mix(pcol, mc, refl * 255 / 100) } else { out = mix(pcol, rgb(18, 28, 40), refl * 255 / 100) }
                         if hh(px, py + tick / 20) % 61 == 0 && nz < 34 { out = mix(out, rgb(120, 160, 200), 90) }
                         f.z[at] = iz
                         f.px[at] = out
                     } else if mode == 2 {
-                        f.px[at] = mix(f.px[at], col, alpha)
-                        if glow > 0 { f.e[at] = mix(f.e[at], col, alpha) }
+                        f.px[at] = mix(f.px[at], pcol, alpha)
+                        if glow > 0 { f.e[at] = mix(f.e[at], pcol, alpha) }
                     } else {
                         if tx.on == 1 {
                             uu := (w0 * tx.u0 + w1 * tx.u1 + w2 * tx.u2) / area
@@ -214,7 +245,7 @@ func fill(f, sx0, sy0, iz0, sx1, sy1, iz1, sx2, sy2, iz2, col, mode, alpha, glow
                             if ix < 0 { ix = ix + tx.im.w }
                             if iy < 0 { iy = iy + tx.im.h }
                             tc := tx.im.px[iy * tx.im.w + ix] % 16777216
-                            out = rgb(cr(tc) * cr(col) * 17 / 2550, cg(tc) * cg(col) * 17 / 2550, cb(tc) * cb(col) * 17 / 2550)
+                            out = rgb(cr(tc) * cr(pcol) * 17 / 2550, cg(tc) * cg(pcol) * 17 / 2550, cb(tc) * cb(pcol) * 17 / 2550)
                         }
                         f.z[at] = iz
                         f.px[at] = out
@@ -234,6 +265,7 @@ func proj_y(cam, y, z) (s) { s = int((float(cam.h) / 2.0 - y / z * cam.focal) * 
 // project + near-clip + fill a camera-space triangle (3 points as float slices)
 func draw_tri(f, cam, a, b, c, col, mode, alpha, glow, mir, tick) {
     txo := tx_off()
+    vco := vc_off()
     near := 0.15
     pts := [][]float{a, b, c}
     // Sutherland-Hodgman against z = near
@@ -257,7 +289,7 @@ func draw_tri(f, cam, a, b, c, col, mode, alpha, glow, mir, tick) {
         p0 := ps[0]
         p1 := ps[j]
         p2 := ps[j + 1]
-        fill(f, proj_x(cam, p0[0], p0[2]), proj_y(cam, p0[1], p0[2]), int(1048576.0 / p0[2]), proj_x(cam, p1[0], p1[2]), proj_y(cam, p1[1], p1[2]), int(1048576.0 / p1[2]), proj_x(cam, p2[0], p2[2]), proj_y(cam, p2[1], p2[2]), int(1048576.0 / p2[2]), col, mode, alpha, glow, mir, tick, txo)
+        fill(f, proj_x(cam, p0[0], p0[2]), proj_y(cam, p0[1], p0[2]), int(1048576.0 / p0[2]), proj_x(cam, p1[0], p1[2]), proj_y(cam, p1[1], p1[2]), int(1048576.0 / p1[2]), proj_x(cam, p2[0], p2[2]), proj_y(cam, p2[1], p2[2]), int(1048576.0 / p2[2]), col, mode, alpha, glow, mir, tick, txo, vco)
         j = j + 1
     }
 }

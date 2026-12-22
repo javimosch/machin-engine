@@ -29,6 +29,7 @@ for s,name in ((-1,'L'),(1,'R')):
         sz=(0.6,2.2) if vertical else (1.8,0.95)
         if hz>7.5: L.append("place prop sign %s y=%.1f size=%.1f,%.1f col=%d face=z"%(at(s*R.uniform(1.0,2.0),hz),R.uniform(3.6,5.6) if not vertical else R.uniform(4.2,6.4),sz[0],sz[1],R.randrange(5)))
         L.append("place prop sign %s y=%.1f size=%.1f,%.1f col=%d side=%s"%(at(s*2.38,z+R.uniform(0.5,w-0.5)),R.uniform(3.2,6.2),1.5,0.8,R.randrange(5),name))
+        if R.random()<0.8: L.append("place prop neon %s y=%.1f len=%.1f col=%d"%(at(s*2.4,z+w/2),R.uniform(2.7,3.3),min(w-0.6,3.0),R.randrange(5)))
         z+=w+0.2; i+=1
 # --- hero foreground composition (z 2..12): reference nb-crowd
 H=[]
@@ -49,11 +50,7 @@ H.append("place prop lantern %s y=2.3 col=1"%at(0.85,7.4))
 H.append("place prop lantern %s y=2.5 col=3"%at(0.9,5.6))
 for zz in (6.1,7.0,8.1):
     H.append("place prop stool %s"%at(0.95,zz))
-H.append("place prop bike %s yaw=180 speed=0.0"%at(-0.45,9.8))
-H.append("place prop walker %s yaw=180 coat=5 umbrella=0 speed=0.25 phase=0.1"%at(1.0,8.6))
-H.append("place prop walker %s yaw=180 coat=2 umbrella=2 speed=0.3 phase=0.6"%at(0.7,12.0))
-H.append("place prop walker %s yaw=0 coat=0 umbrella=4 speed=0.3 phase=0.3"%at(-1.1,13.2))
-H.append("place prop walker %s yaw=180 coat=3 umbrella=1 speed=0.25 phase=0.8"%at(0.1,15.0))
+H.append("place prop bike %s yaw=180 speed=0.50"%at(-0.55,9.8))
 for z0,s0 in ((3.5,-1),(6.0,1),(9.5,-1),(11,1),(15,1)):
     H.append("place prop ac %s y=%.1f side=%s"%(at(s0*2.3,z0),R.uniform(4.2,7.5),'L' if s0<0 else 'R'))
 for z0 in (2.2,5.3,8.9,12.4):
@@ -64,13 +61,20 @@ for bz,bs in ((2.6,1),(11.8,-1),(16.5,1)):
 L.extend(H)
 L.append("place prop glb %s yaw=-90 model=shop_a height=24"%at(8.2,40))
 L.append("place prop glb %s yaw=90 model=shop_b height=24"%at(-8.2,46))
+for hz in (3.2,5.4,8.0,11.0):
+    L.append("place prop wire %s y=%.1f sag=%.2f"%(at(0,hz),R.uniform(3.6,4.4),R.uniform(0.25,0.5)))
 for k in range(9):
     z=2+k*7+R.uniform(-1.5,1.5)
     L.append("place prop wire %s y=%.1f sag=%.2f"%(at(0,z),R.uniform(6.0,9.0),R.uniform(0.3,0.7)))
-for k in range(18):
-    z=R.uniform(7,44); x=R.uniform(-1.4,1.4); dirn=R.choice((0,180))
-    umb=R.randrange(6) if R.random()<0.6 else -1
-    L.append("place prop walker %s yaw=%d coat=%d umbrella=%d speed=%.2f phase=%.2f"%(at(x,z),dirn,R.randrange(6),umb,R.uniform(0.6,1.2),R.random()))
-L.append("place prop bike %s yaw=0"%at(0.35,10.5))
+# pedestrians in three lanes (x metres): same speed per lane, spacing = span/n, so nobody overlaps at any tick
+SPAN=46.0
+def lane(x,dirn,n,z0,umb_p,tag):
+    for i in range(n):
+        zz=4.0+((z0-4.0+i*SPAN/n)%SPAN)
+        umb=R.randrange(6) if R.random()<umb_p else -1
+        L.append("place prop walker %s yaw=%d coat=%d umbrella=%d speed=0.50 phase=%.2f"%(at(x,zz),dirn,R.randrange(6),umb,R.random()))
+lane(-0.55,180,10,9.8+SPAN/20,0.8,'L')    # toward the camera, with the bike in between
+lane(0.55,0,10,6.0,0.8,'R')               # away
+lane(0.0,180,8,12.0,0.0,'C')
 open('alley/alley.dec','w').write("\n".join(L)+"\n")
 print(len(L),"lines")

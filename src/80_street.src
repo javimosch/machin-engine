@@ -12,7 +12,7 @@ func figure(m, x, z, yawdir, coat, tsec, speed, phase, umb, gm) (r) {
     if gm.ok == 1 {
         yw := 0.0
         if yawdir < 0 { yw = 3.14159 }
-        r = glb_inst(r, gm, x, bob, z, yw, 1.72, 150, 1, pal_coat(coat), ph, 0.55)
+        r = glb_inst(r, gm, x, 0.0, z, yw, 1.72, 150, 1, pal_coat(coat), ph, 0.0, (tsec * speed / 0.73) + phase * 2.5333, 1)
     } else {
     r = box(r, x - 0.1, 0.42 + bob, z + d * sw, 0.065, 0.42, 0.08, 0.0, trousers, 0, 0)
     r = box(r, x + 0.1, 0.42 + bob, z - d * sw, 0.065, 0.42, 0.08, 0.0, trousers, 0, 0)
@@ -23,12 +23,12 @@ func figure(m, x, z, yawdir, coat, tsec, speed, phase, umb, gm) (r) {
     }
     if umb >= 0 {
         uc := pal_umb(umb)
-        r = box(r, x + 0.28, 1.5, z, 0.012, 0.55, 0.012, 0.0, rgb(30, 30, 40), 0, 0)
+        r = box(r, x + 0.1, 1.5, z, 0.012, 0.55, 0.012, 0.0, rgb(30, 30, 40), 0, 0)
         k := 0
         while k < 8 {
             a0 := float(k) * 0.7854
             a1 := float(k + 1) * 0.7854
-            r = tri(r, x + 0.28, 2.18, z, x + 0.28 + cos(a0) * 0.8, 1.98, z + sin(a0) * 0.8, x + 0.28 + cos(a1) * 0.8, 1.98, z + sin(a1) * 0.8, uc, 2, 1)
+            r = tri(r, x + 0.1, 2.14, z, x + 0.1 + cos(a0) * 0.5, 1.98, z + sin(a0) * 0.5, x + 0.1 + cos(a1) * 0.5, 1.98, z + sin(a1) * 0.5, uc, 2, 1)
             k = k + 1
         }
     }
@@ -52,14 +52,14 @@ func dyn_mesh(al, tick, camz) (out) {
         w := al.walkers[k]
         zz := wrapz(w.z, float(w.dir) * w.speed * tsec)
         gm := al.ped
-        if zz - camz > 15.0 { gm = GModel{[]float{}, []int{}, []int{}, 0.0, 0.0, 0.0, 0.0, 0, "", []float{}, []int{}, []int{}, []Img{}} }
+        if zz - camz > 15.0 { gm = gmodel_empty() }
         out = figure(out, w.x, zz, w.dir, w.coat, tsec, w.speed, w.phase, w.umb, gm)
         k = k + 1
     }
     // the bike (hero): frame, wheels, fork, handlebar, headlight toward bd, rider
     bd := al.bikedir
-    bz := al.bikez + tsec * al.bikespeed * 0.0 - 0.0
-    if al.bikespeed > 0.0 { bz = al.bikez + tsec * al.bikespeed * bd }
+    bz := al.bikez
+    if al.bikespeed > 0.0 { bz = wrapz(al.bikez, bd * al.bikespeed * tsec) }
     bx := al.bikex
     out = box(out, bx, 0.6, bz, 0.13, 0.18, 0.66, 0.0, rgb(78, 86, 124), 0, 0)
     out = box(out, bx, 0.34, bz + 0.64 * bd, 0.07, 0.34, 0.34, 0.0, rgb(20, 20, 30), 0, 0)
@@ -89,7 +89,7 @@ func dyn_lights(al, tick) (ls) {
         }
         k = k + 1
     }
-    ls = append(ls, Light{al.bikex, 0.95, al.bikez + 1.4 * al.bikedir, 255, 250, 225, 7.0})
+    ls = append(ls, Light{al.bikex, 0.95, bike_z(al, tsec) + 1.4 * al.bikedir, 255, 250, 225, 7.0})
 }
 
 func sky_px(y, h) (c) {
@@ -166,7 +166,9 @@ func draw_mesh(f, cam, m, shade, mirror, mir, tick) {
         kind := m.kind[t]
         if mirror == 1 && kind != 0 { t = t + 1
             continue }
-        col := shade[t]
+        col := shade[t * 3]
+        sc1 := shade[t * 3 + 1]
+        sc2 := shade[t * 3 + 2]
         if mirror == 1 {
             ymin := m.v[t * 9 + 1]
             if m.v[t * 9 + 4] < ymin { ymin = m.v[t * 9 + 4] }
@@ -174,6 +176,8 @@ func draw_mesh(f, cam, m, shade, mirror, mir, tick) {
             if ymin > 4.5 { t = t + 1
                 continue }
             col = scale3(col, 62)
+            sc1 = scale3(sc1, 62)
+            sc2 = scale3(sc2, 62)
         }
         q0x := m.v[t * 9]
         q0y := m.v[t * 9 + 1]
@@ -221,7 +225,7 @@ func draw_mesh(f, cam, m, shade, mirror, mir, tick) {
             if m.tex[t] >= 0 && mirror == 0 {
                 txx = Tx{1, int(m.uv[t * 6] * 1024.0), int(m.uv[t * 6 + 1] * 1024.0), int(m.uv[t * 6 + 2] * 1024.0), int(m.uv[t * 6 + 3] * 1024.0), int(m.uv[t * 6 + 4] * 1024.0), int(m.uv[t * 6 + 5] * 1024.0), m.texs[m.tex[t]]}
             }
-            fill(f, proj_x(cam, ax, az), proj_y(cam, ay, az), int(1048576.0 / az), proj_x(cam, bx, bz), proj_y(cam, by, bz), int(1048576.0 / bz), proj_x(cam, cx2, cz2), proj_y(cam, cy2, cz2), int(1048576.0 / cz2), col, mode, 150, m.em[t], mir, tick, txx)
+            fill(f, proj_x(cam, ax, az), proj_y(cam, ay, az), int(1048576.0 / az), proj_x(cam, bx, bz), proj_y(cam, by, bz), int(1048576.0 / bz), proj_x(cam, cx2, cz2), proj_y(cam, cy2, cz2), int(1048576.0 / cz2), col, mode, 150, m.em[t], mir, tick, txx, Vc{1, col, sc1, sc2})
         } else {
             draw_tri(f, cam, []float{ax, ay, az}, []float{bx, by, bz}, []float{cx2, cy2, cz2}, col, mode, 150, m.em[t], mir, tick)
         }
@@ -250,7 +254,7 @@ func render_street(sc, al, cam, f, mir, tick) {
         lights = append(lights, dl[k])
         k = k + 1
     }
-    dshade := shade_mesh(dm, lights, cam.x, cam.y, cam.z)
+    dshade := shade_mesh(dm, lights, cam.x, cam.y, cam.z, 0)
     q2 := now_ms()
     // pass A: mirror image into mir
     fb_clear(mir, rgb(14, 22, 34))
@@ -387,4 +391,9 @@ func steam_tint(al, st) (c) {
         }
         k = k + 1
     }
+}
+
+func bike_z(al, tsec) (z) {
+    z = al.bikez
+    if al.bikespeed > 0.0 { z = wrapz(al.bikez, al.bikedir * al.bikespeed * tsec) }
 }

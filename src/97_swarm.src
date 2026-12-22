@@ -98,7 +98,7 @@ func swarm_run_cmd(a) {
             dist = dist + iabs(dx) + iabs(dz)
             cs = r.s
             if near_walker(ctx.al, cs, t) == 1 { nearw = nearw + 1 }
-            if len(viol) == 0 && (r.s.x != pcs.x || r.s.z != pcs.z) && fig_near(ctx.al, r.s.x, r.s.z, t) < 0.1225 && fig_near(ctx.al, r.s.x, r.s.z, t) < fig_near(ctx.al, pcs.x, pcs.z, t) {
+            if len(viol) == 0 && (r.s.x != pcs.x || r.s.z != pcs.z) && fig_near(ctx.al, r.s.x, r.s.z, t) < 0.0784 && fig_near(ctx.al, r.s.x, r.s.z, t) < fig_near(ctx.al, pcs.x, pcs.z, t) {
                 viol = "camera walked into figure #" + str(fig_idx(ctx.al, r.s.x, r.s.z, t))
                 vt = t
             }

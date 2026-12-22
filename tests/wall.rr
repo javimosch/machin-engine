@@ -1,12 +1,12 @@
 eng-replay 1
-scene de097650ef93b469
-plan 90ec03ef04d927ca
+scene 9d0a8cbc628f3c18
+plan 2a68c84a25eb25f2
 ticks 200
 every 50
 bot wall
 inputs 1:40 4:160
-check 0 90f95fc1 daf8db76be36350e
-check 50 546b2bc6 ff88ec724d042419
-check 100 1e995e21 10f77b21678d00b1
-check 150 1e995e21 f2d4a5291b5638d5
-check 199 1e995e21 5764be1f2e519cb5
+check 0 90f95fc1 d0e877787a0d66f1
+check 50 546b2bc6 5e84768b6e848a44
+check 100 af070673 cccafce575ed4538
+check 150 af070673 118402572673c473
+check 199 af070673 38361f89cffe7dce

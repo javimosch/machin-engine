@@ -39,4 +39,5 @@ out=$($E swarm $DEC $PLAN --seeds 16 --ticks 600 --procs 4 --out $T/sw); rc=$?
 a=$($E swarm-run $DEC $PLAN --from 5 --to 5 --ticks 600); b=$($E swarm-run $DEC $PLAN --from 5 --to 5 --ticks 600)
 [ "$a" = "$b" ] && ok "a seed reproduces exactly" || bad "seed not reproducible"
 echo "$a" | sed 's/.*"cam"/cam/' > $T/seed5.txt; [ -f tests/seed5.txt ] && { cmp -s $T/seed5.txt tests/seed5.txt && ok "seed 5 matches the committed result (cross-machine)" || bad "seed 5 differs from committed"; }
+$E lint $DEC $PLAN | grep -q '"overlap":false' && ok "moving figures never overlap (lint, 120 s)" || bad "figures overlap"
 rm -rf $T; echo "$pass passed, $fail failed"; [ $fail -eq 0 ]

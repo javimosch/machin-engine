@@ -12,7 +12,12 @@ type GView struct {
 }
 type GPrimS struct { material int }
 type GMeshS struct { primitives []GPrimS }
+type GNode struct {
+    translation []float
+    children []int
+}
 type GDoc struct {
+    nodes []GNode
     accessors []GAcc
     bufferViews []GView
     meshes []GMeshS
@@ -31,6 +36,18 @@ type GModel struct {
     tex []int
     srcs []int
     imgs []Img
+    jn []int
+    wt []float
+    mcls []int
+    nj int
+    parent []int
+    rt []float
+    ibm []float
+    nk int
+    times []float
+    arot []float
+    atr []float
+    anim int
 }
 
 func lin2srgb(v) (c) {
@@ -141,7 +158,9 @@ func glb_mats(p, binoff, doc, js, nmat, cols, ems) {
 }
 
 func glb_load(path) (g) {
-    g = GModel{[]float{}, []int{}, []int{}, 1000000.0, 0.0 - 1000000.0, 0.0, 0.0, 0, "", []float{}, []int{}, []int{}, []Img{}}
+    g = gmodel_empty()
+    g.miny = 1000000.0
+    g.maxy = 0.0 - 1000000.0
     raw := read_file_bytes(path)
     n := len(raw)
     if n < 28 {
@@ -204,6 +223,32 @@ func glb_load(path) (g) {
                 ivw = doc.bufferViews[iacc.bufferView]
                 nidx = iacc.count
             }
+            jarr := []int{}
+            warr := []float{}
+            ja := int(gnum(js, pb + ".attributes.JOINTS_0", 0.0 - 1.0))
+            wa := int(gnum(js, pb + ".attributes.WEIGHTS_0", 0.0 - 1.0))
+            if ja >= 0 && wa >= 0 {
+                jacc := doc.accessors[ja]
+                jvw := doc.bufferViews[jacc.bufferView]
+                jb := binoff + jvw.byteOffset + jacc.byteOffset
+                wacc := doc.accessors[wa]
+                wvw := doc.bufferViews[wacc.bufferView]
+                wb := binoff + wvw.byteOffset + wacc.byteOffset
+                jx := 0
+                while jx < jacc.count * 4 {
+                    if jacc.componentType == 5121 { jarr = append(jarr, peek_u8(p, jb + jx)) } else { jarr = append(jarr, peek_u16(p, jb + jx * 2)) }
+                    warr = append(warr, peek_f32(p, wb + jx * 4))
+                    jx = jx + 1
+                }
+            }
+            mclass := 0
+            if mat < nmat {
+                mname, _ := json_get(js, ".materials[" + str(mat) + "].name")
+                if len(mname) > 2 {
+                    if mname == "\"torso\"" || mname == "\"skirt\"" || mname == "\"left_upper\"" || mname == "\"right_upper\"" || mname == "\"left_fore\"" || mname == "\"right_fore\"" { mclass = 1 }
+                    if mname == "\"head\"" || mname == "\"neckpart\"" || mname == "\"left_hand\"" || mname == "\"right_hand\"" { mclass = 2 }
+                }
+            }
             uvs := []float{}
             tslot := 0 - 1
             ta := int(gnum(js, pb + ".attributes.TEXCOORD_0", 0.0 - 1.0))
@@ -264,6 +309,16 @@ func glb_load(path) (g) {
                     g.v = append(g.v, x)
                     g.v = append(g.v, y)
                     g.v = append(g.v, z)
+                    if len(jarr) > 0 {
+                        g.jn = append(g.jn, jarr[vi * 4])
+                        g.jn = append(g.jn, jarr[vi * 4 + 1])
+                        g.jn = append(g.jn, jarr[vi * 4 + 2])
+                        g.jn = append(g.jn, jarr[vi * 4 + 3])
+                        g.wt = append(g.wt, warr[vi * 4])
+                        g.wt = append(g.wt, warr[vi * 4 + 1])
+                        g.wt = append(g.wt, warr[vi * 4 + 2])
+                        g.wt = append(g.wt, warr[vi * 4 + 3])
+                    }
                     if tslot >= 0 {
                         g.uv = append(g.uv, uvs[vi * 2])
                         g.uv = append(g.uv, uvs[vi * 2 + 1])
@@ -279,6 +334,7 @@ func glb_load(path) (g) {
                     q = q + 1
                 }
                 g.tex = append(g.tex, tslot)
+                g.mcls = append(g.mcls, mclass)
                 if tslot >= 0 { g.col = append(g.col, rgb(255, 255, 255)) } else { g.col = append(g.col, cols[mat]) }
                 g.em = append(g.em, ems[mat])
                 t = t + 3
@@ -287,6 +343,7 @@ func glb_load(path) (g) {
         }
         mi = mi + 1
     }
+    if len(g.jn) > 0 && ghas(js, ".animations[0].channels[0].sampler") { g = glb_anim(g, p, binoff, doc, js) }
     free(p)
     if cnt > 0 {
         g.cx = sx / float(cnt)
@@ -296,7 +353,7 @@ func glb_load(path) (g) {
 }
 
 // instance a model: uniform scale to `height`, base on y0, centred on (x,z), rotated by yaw about Y
-func glb_inst(m, g, x, y0, z, yaw, height, bright, armdown, tint, ph, amp) (r) {
+func glb_inst(m, g, x, y0, z, yaw, height, bright, armdown, tint, ph, amp, tau, skin) (r) {
     r = m
     if g.ok == 0 { return r }
     sc := height / (g.maxy - g.miny)
@@ -309,15 +366,44 @@ func glb_inst(m, g, x, y0, z, yaw, height, bright, armdown, tint, ph, amp) (r) {
         r.texs = append(r.texs, g.imgs[ti])
         ti = ti + 1
     }
+    sm := []float{}
+    if skin == 1 && g.anim == 1 { sm = pose_mats(g, tau) }
     t := 0
     while t < nt {
         pv := []float{}
         q := 0
         while q < 3 {
-            ax := (g.v[t * 9 + q * 3] - g.cx) * sc
-            ay := (g.v[t * 9 + q * 3 + 1] - g.miny) * sc
-            az := (g.v[t * 9 + q * 3 + 2] - g.cz) * sc
-            if armdown == 1 && ay > 1.0 {
+            px0 := g.v[t * 9 + q * 3]
+            py0 := g.v[t * 9 + q * 3 + 1]
+            pz0 := g.v[t * 9 + q * 3 + 2]
+            if len(sm) > 0 {
+                vi4 := (t * 3 + q) * 4
+                sx := 0.0
+                sy := 0.0
+                sz := 0.0
+                wsum := 0.0
+                wi := 0
+                while wi < 4 {
+                    wgt := g.wt[vi4 + wi]
+                    if wgt > 0.0 {
+                        jb := g.jn[vi4 + wi] * 12
+                        sx = sx + wgt * (sm[jb] * px0 + sm[jb + 1] * py0 + sm[jb + 2] * pz0 + sm[jb + 3])
+                        sy = sy + wgt * (sm[jb + 4] * px0 + sm[jb + 5] * py0 + sm[jb + 6] * pz0 + sm[jb + 7])
+                        sz = sz + wgt * (sm[jb + 8] * px0 + sm[jb + 9] * py0 + sm[jb + 10] * pz0 + sm[jb + 11])
+                        wsum = wsum + wgt
+                    }
+                    wi = wi + 1
+                }
+                if wsum > 0.0 {
+                    px0 = sx / wsum
+                    py0 = sy / wsum
+                    pz0 = sz / wsum
+                }
+            }
+            ax := (px0 - g.cx) * sc
+            ay := (py0 - g.miny) * sc
+            az := (pz0 - g.cz) * sc
+            if armdown == 1 && ay > 1.0 && len(sm) == 0 {
                 sgx := 1.0
                 if ax < 0.0 { sgx = 0.0 - 1.0 }
                 rx := absf(ax) - 0.17
@@ -329,7 +415,7 @@ func glb_inst(m, g, x, y0, z, yaw, height, bright, armdown, tint, ph, amp) (r) {
                     ay = 1.38 + ny
                 }
             }
-            if amp > 0.0 {
+            if amp > 0.0 && len(sm) == 0 {
                 sphs := sin(ph) * amp
                 if ay < 0.92 {
                     lsg := 1.0
@@ -351,7 +437,9 @@ func glb_inst(m, g, x, y0, z, yaw, height, bright, armdown, tint, ph, amp) (r) {
         }
         c := g.col[t]
         if bright != 100 && g.em[t] == 0 { c = scale3(c, bright) }
-        if tint >= 0 && g.em[t] == 0 { c = mix(c, tint, 70) }
+        if tint >= 0 && g.em[t] == 0 {
+            if len(g.mcls) > t && g.mcls[t] == 1 { c = mix(c, scale3(tint, 62), 235) } else if len(g.mcls) > t && g.mcls[t] == 2 { c = skin_tone((cr(tint) + cg(tint)) % 3) } else if len(g.mcls) <= t { c = mix(c, tint, 70) }
+        }
         r = tri(r, pv[0], pv[1], pv[2], pv[3], pv[4], pv[5], pv[6], pv[7], pv[8], c, 0, g.em[t])
         if g.tex[t] >= 0 {
             nn := len(r.tex) - 1
@@ -364,4 +452,170 @@ func glb_inst(m, g, x, y0, z, yaw, height, bright, armdown, tint, ph, amp) (r) {
         }
         t = t + 1
     }
+}
+
+func acc_f(p, binoff, doc, ai, i) (v) {
+    a := doc.accessors[ai]
+    vw := doc.bufferViews[a.bufferView]
+    v = peek_f32(p, binoff + vw.byteOffset + a.byteOffset + i * 4)
+}
+
+// rest pose, inverse bind matrices and the first animation clip (rotation per joint, translation on joint 0)
+func glb_anim(g, p, binoff, doc, js) (r) {
+    r = g
+    nj := 0
+    while ghas(js, ".skins[0].joints[" + str(nj) + "]") { nj = nj + 1 }
+    r.nj = nj
+    j := 0
+    while j < nj {
+        r.parent = append(r.parent, 0 - 1)
+        r.rt = append(r.rt, 0.0)
+        r.rt = append(r.rt, 0.0)
+        r.rt = append(r.rt, 0.0)
+        j = j + 1
+    }
+    j = 0
+    while j < nj {
+        nd := doc.nodes[j]
+        if len(nd.translation) == 3 {
+            r.rt[j * 3] = nd.translation[0]
+            r.rt[j * 3 + 1] = nd.translation[1]
+            r.rt[j * 3 + 2] = nd.translation[2]
+        }
+        c := 0
+        while c < len(nd.children) {
+            if nd.children[c] < nj { r.parent[nd.children[c]] = j }
+            c = c + 1
+        }
+        j = j + 1
+    }
+    iacc := int(gnum(js, ".skins[0].inverseBindMatrices", 0.0 - 1.0))
+    k := 0
+    while k < nj * 16 {
+        r.ibm = append(r.ibm, acc_f(p, binoff, doc, iacc, k))
+        k = k + 1
+    }
+    tin := int(gnum(js, ".animations[0].samplers[0].input", 0.0))
+    nk := doc.accessors[tin].count
+    r.nk = nk
+    k = 0
+    while k < nk {
+        r.times = append(r.times, acc_f(p, binoff, doc, tin, k))
+        k = k + 1
+    }
+    k = 0
+    while k < nj * nk * 4 {
+        r.arot = append(r.arot, 0.0)
+        k = k + 1
+    }
+    k = 0
+    while k < nk * 3 {
+        r.atr = append(r.atr, 0.0)
+        k = k + 1
+    }
+    ch := 0
+    while ghas(js, ".animations[0].channels[" + str(ch) + "].sampler") {
+        cb := ".animations[0].channels[" + str(ch) + "]"
+        node := int(gnum(js, cb + ".target.node", 0.0 - 1.0))
+        spth, _ := json_get(js, cb + ".target.path")
+        sm := int(gnum(js, cb + ".sampler", 0.0))
+        oacc := int(gnum(js, ".animations[0].samplers[" + str(sm) + "].output", 0.0))
+        if node >= 0 && node < nj {
+            if spth == "\"rotation\"" {
+                kk := 0
+                while kk < nk * 4 {
+                    r.arot[node * nk * 4 + kk] = acc_f(p, binoff, doc, oacc, kk)
+                    kk = kk + 1
+                }
+            } else if spth == "\"translation\"" && node == 0 {
+                kk := 0
+                while kk < nk * 3 {
+                    r.atr[kk] = acc_f(p, binoff, doc, oacc, kk)
+                    kk = kk + 1
+                }
+            }
+        }
+        ch = ch + 1
+    }
+    r.anim = 1
+}
+
+// affine 3x4 (row-major r00 r01 r02 tx r10 ... ) product a * b
+func aff_mul(a, b) (o) {
+    o = []float{}
+    row := 0
+    while row < 3 {
+        col := 0
+        while col < 3 {
+            o = append(o, a[row * 4] * b[col] + a[row * 4 + 1] * b[4 + col] + a[row * 4 + 2] * b[8 + col])
+            col = col + 1
+        }
+        o = append(o, a[row * 4] * b[3] + a[row * 4 + 1] * b[7] + a[row * 4 + 2] * b[11] + a[row * 4 + 3])
+        row = row + 1
+    }
+}
+func quat_aff(qx, qy, qz, qw, tx, ty, tz) (m) {
+    m = []float{1.0 - 2.0 * (qy * qy + qz * qz), 2.0 * (qx * qy - qz * qw), 2.0 * (qx * qz + qy * qw), tx, 2.0 * (qx * qy + qz * qw), 1.0 - 2.0 * (qx * qx + qz * qz), 2.0 * (qy * qz - qx * qw), ty, 2.0 * (qx * qz - qy * qw), 2.0 * (qy * qz + qx * qw), 1.0 - 2.0 * (qx * qx + qy * qy), tz}
+}
+
+// skinning matrices (world * inverse bind) at clip time tau; root motion removed (the figure is moved by the sim)
+func pose_mats(g, tau) (sm) {
+    nk := g.nk
+    dur := g.times[nk - 1]
+    t := tau - floor(tau / dur) * dur
+    k := 0
+    while k + 2 < nk && g.times[k + 1] <= t { k = k + 1 }
+    f := (t - g.times[k]) / (g.times[k + 1] - g.times[k])
+    world := [][]float{}
+    sm = []float{}
+    j := 0
+    while j < g.nj {
+        b0 := (j * nk + k) * 4
+        b1 := (j * nk + k + 1) * 4
+        qx := g.arot[b0]
+        qy := g.arot[b0 + 1]
+        qz := g.arot[b0 + 2]
+        qw := g.arot[b0 + 3]
+        rx := g.arot[b1]
+        ry := g.arot[b1 + 1]
+        rz := g.arot[b1 + 2]
+        rw := g.arot[b1 + 3]
+        if qx * rx + qy * ry + qz * rz + qw * rw < 0.0 {
+            rx = 0.0 - rx
+            ry = 0.0 - ry
+            rz = 0.0 - rz
+            rw = 0.0 - rw
+        }
+        nx := qx + (rx - qx) * f
+        ny := qy + (ry - qy) * f
+        nz := qz + (rz - qz) * f
+        nw := qw + (rw - qw) * f
+        nn := sqrt(nx * nx + ny * ny + nz * nz + nw * nw)
+        if nn < 0.000001 { nn = 1.0 }
+        tx := g.rt[j * 3]
+        ty := g.rt[j * 3 + 1]
+        tz := g.rt[j * 3 + 2]
+        if j == 0 { ty = g.atr[k * 3 + 1] + (g.atr[(k + 1) * 3 + 1] - g.atr[k * 3 + 1]) * f }
+        lm := quat_aff(nx / nn, ny / nn, nz / nn, nw / nn, tx, ty, tz)
+        w := lm
+        if g.parent[j] >= 0 { w = aff_mul(world[g.parent[j]], lm) }
+        world = append(world, w)
+        ib := []float{g.ibm[j * 16], g.ibm[j * 16 + 4], g.ibm[j * 16 + 8], g.ibm[j * 16 + 12], g.ibm[j * 16 + 1], g.ibm[j * 16 + 5], g.ibm[j * 16 + 9], g.ibm[j * 16 + 13], g.ibm[j * 16 + 2], g.ibm[j * 16 + 6], g.ibm[j * 16 + 10], g.ibm[j * 16 + 14]}
+        s := aff_mul(w, ib)
+        q := 0
+        while q < 12 {
+            sm = append(sm, s[q])
+            q = q + 1
+        }
+        j = j + 1
+    }
+}
+
+func gmodel_empty() (g) {
+    g = GModel{[]float{}, []int{}, []int{}, 0.0, 0.0, 0.0, 0.0, 0, "", []float{}, []int{}, []int{}, []Img{}, []int{}, []float{}, []int{}, 0, []int{}, []float{}, []float{}, 0, []float{}, []float{}, []float{}, 0}
+}
+
+func skin_tone(k) (c) {
+    a := []int{rgb(118, 80, 62), rgb(146, 102, 78), rgb(92, 62, 50)}
+    c = a[k % 3]
 }

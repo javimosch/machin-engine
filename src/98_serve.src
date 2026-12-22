@@ -1,0 +1,84 @@
+// serve: a live viewer. One process owns the simulation state (camera + tick); a browser page sends held keys,
+// the server advances the sim, renders the frame and answers with a PNG. Single-threaded on purpose (state lives here).
+func qpar(line, key) (v) {
+    v = ""
+    q := split(line, "?")
+    if len(q) < 2 { return v }
+    pr := split(split(q[1], " ")[0], "&")
+    k := 0
+    while k < len(pr) {
+        kv := split(pr[k], "=")
+        if len(kv) == 2 && kv[0] == key { v = kv[1] }
+        k = k + 1
+    }
+}
+
+func viewer_html() (h) {
+    h = "<!doctype html><meta charset=utf-8><title>machin engine</title><style>html,body{margin:0;background:#05060a;height:100%;overflow:hidden}canvas{width:100vw;height:100vh;object-fit:contain;image-rendering:pixelated;display:block}#hud{position:fixed;left:8px;top:6px;color:#9fe;font:12px monospace;text-shadow:0 0 3px #000;white-space:pre}</style><canvas id=c width=352 height=192></canvas><div id=hud></div><script>"
+    h = h + "const c=document.getElementById('c'),x=c.getContext('2d'),hud=document.getElementById('hud');let keys={},busy=false,help=true,fps=0,last=performance.now(),py=0,pp=0,locked=false;"
+    h = h + "const map={w:1,s:2,a:4,d:8,ArrowLeft:16,ArrowRight:32,e:64,q:128,Shift:256,ArrowUp:1,ArrowDown:2};"
+    h = h + "addEventListener('keydown',e=>{keys[e.key.length==1?e.key.toLowerCase():e.key]=1;if(e.key=='r')fetch('/reset');if(e.key=='h')help=!help;e.preventDefault()});addEventListener('keyup',e=>{delete keys[e.key.length==1?e.key.toLowerCase():e.key]});"
+    h = h + "c.addEventListener('click',()=>c.requestPointerLock());document.addEventListener('pointerlockchange',()=>{locked=document.pointerLockElement===c});addEventListener('mousemove',e=>{if(locked){py+=e.movementX*0.12;pp-=e.movementY*0.12}});"
+    h = h + "async function loop(){if(busy)return;busy=true;const now=performance.now();let n=Math.max(1,Math.min(8,Math.round((now-last)/16.7)));let b=0;for(const k in keys)b|=(map[k]||0);"
+    h = h + "if(Math.abs(py)>0.3){b|=py>0?32:16;n=Math.max(n,Math.min(8,Math.ceil(Math.abs(py))));py-=Math.sign(py)*Math.min(Math.abs(py),n)}else py=0;"
+    h = h + "if(Math.abs(pp)>0.1){b|=pp>0?64:128;n=Math.max(n,Math.min(8,Math.ceil(Math.abs(pp)/0.2)));pp-=Math.sign(pp)*Math.min(Math.abs(pp),n*0.2)}else pp=0;"
+    h = h + "try{const r=await fetch('/step?bits='+b+'&n='+n);const info=r.headers.get('X-Info')||'';const bm=await createImageBitmap(await r.blob());x.drawImage(bm,0,0);const t2=performance.now();fps=0.9*fps+0.1*1000/(t2-last);last=t2;hud.textContent=(help?'WASD move  mouse look (click the image)  arrows turn  Q/E look  Shift run  R reset  H hide\\n':'')+info+'  '+fps.toFixed(0)+' fps'}catch(e){hud.textContent='server gone'}busy=false}"
+    h = h + "setInterval(loop,16);</script>"
+}
+
+func serve_cmd(a) {
+    ctx := ctx_load(a[2], a[3])
+    if len(ctx.err) > 0 {
+        println("{\"error\":" + json(ctx.err) + "}")
+        exit(1)
+    }
+    port := parse_int(opt(a, "--port", "8780"))
+    host := opt(a, "--host", "127.0.0.1")
+    server := listen_on(host, port)
+    if server < 0 {
+        println("{\"error\":\"cannot bind " + host + ":" + str(port) + "\"}")
+        exit(1)
+    }
+    println("{\"serving\":\"http://" + host + ":" + str(port) + "/\"}")
+    flush()
+    f := fb_new(352, 192)
+    mir := fb_new(352, 192)
+    cs := cam_start(ctx.al)
+    tick := 0
+    while true {
+        conn := accept(server)
+        arena {
+            req := read(conn)
+            line := split(req, "\n")[0]
+            if len(line) > 8 && line[0:8] == "GET /ste" {
+                bits := parse_int(qpar(line, "bits"))
+                n := parse_int(qpar(line, "n"))
+                if n < 1 { n = 1 }
+                if n > 8 { n = 8 }
+                refused := ""
+                i := 0
+                while i < n {
+                    r := step_ev(ctx.al, cs, bits, tick)
+                    cs = r.s
+                    if len(r.ev) > 0 { refused = r.ev }
+                    tick = tick + 1
+                    i = i + 1
+                }
+                render_street(ctx.sc, ctx.al, cam_of(cs), f, mir, tick)
+                info := "t=" + str(tick) + " " + clock_str(ctx.sc, tick) + "  x=" + fnum(float(cs.x) / 1600.0) + " z=" + fnum(float(cs.z) / 1600.0) + " yaw=" + str(cs.yaw / 100)
+                if len(refused) > 0 { info = info + "   [" + refused + "]" }
+                png := png_bytes(352, 192, f.px)
+                write(conn, "HTTP/1.1 200 OK\r\nContent-Type: image/png\r\nContent-Length: " + str(len(png)) + "\r\nCache-Control: no-store\r\nX-Info: " + info + "\r\nConnection: close\r\n\r\n")
+                write_bytes(conn, png)
+            } else if len(line) > 10 && line[0:10] == "GET /reset" {
+                cs = cam_start(ctx.al)
+                tick = 0
+                write(conn, "HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok")
+            } else {
+                body := viewer_html()
+                write(conn, "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: " + str(len(body)) + "\r\nConnection: close\r\n\r\n" + body)
+            }
+            close(conn)
+        }
+    }
+}

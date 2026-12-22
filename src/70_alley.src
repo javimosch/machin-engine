@@ -81,6 +81,49 @@ func pal_umb(t) (c) {
     a := []int{rgb(70, 220, 255), rgb(255, 90, 200), rgb(255, 190, 70), rgb(90, 130, 255), rgb(255, 120, 160), rgb(150, 255, 230)}
     c = a[t % 6]
 }
+// 64 x 64 brick wall in a tone: mortar lines, per-brick shade, a little grain and vertical stains
+func tex_wall(tone) (im) {
+    base := pal_wall(tone)
+    px := []int{}
+    y := 0
+    while y < 64 {
+        x := 0
+        while x < 64 {
+            row := y / 8
+            off := (row % 2) * 8
+            bx := (x + off) % 16
+            v := 100 + hh(row * 7 + (x + off) / 16, tone + 3) % 38 - 14 + hh(x, y) % 9 - 4
+            stain := hh(x / 3, tone + 11) % 100
+            if stain < 12 { v = v - 18 }
+            c := scale3(base, v)
+            if y % 8 == 0 || bx == 0 { c = scale3(base, 48) }
+            px = append(px, 255 * 16777216 + c)
+            x = x + 1
+        }
+        y = y + 1
+    }
+    im = Img{64, 64, px}
+}
+
+// corrugated metal shutter: horizontal ridges, rust streaks
+func tex_shutter() (im) {
+    px := []int{}
+    y := 0
+    while y < 64 {
+        x := 0
+        while x < 64 {
+            ridge := (y % 6) * 100 / 6
+            v := 70 + ridge / 3 + hh(x / 2, y / 6) % 14 - 6
+            c := rgb(v * 12 / 10, v * 125 / 100, v * 145 / 100)
+            if hh(x / 4, 99) % 100 < 14 && y > 20 { c = rgb(v * 15 / 10, v * 95 / 100, v * 60 / 100) }
+            px = append(px, 255 * 16777216 + c)
+            x = x + 1
+        }
+        y = y + 1
+    }
+    im = Img{64, 64, px}
+}
+
 func pal_canopy(t) (c) {
     a := []int{rgb(40, 120, 130), rgb(56, 78, 160), rgb(140, 72, 120), rgb(36, 100, 150), rgb(96, 60, 150), rgb(60, 130, 110)}
     c = a[t % 6]
@@ -108,7 +151,7 @@ func add_wire(m, y, z, sag) (r) {
         y0 := y - sag * 4.0 * t0 * (1.0 - t0)
         y1 := y - sag * 4.0 * t1 * (1.0 - t1)
         r = quad(r, x0, y0, z, x1, y1, z, x1, y1 + 0.05, z, x0, y0 + 0.05, z, rgb(12, 14, 22), 0, 0)
-        if k % 3 == 1 {
+        if k % 3 == 1 && y > 5.0 {
             cl := pal_canopy(hh(k, int(z * 10.0)))
             m2 := (x0 + x1) / 2.0
             r = quad(r, m2 - 0.25, y0 - 0.02, z, m2 + 0.25, y1 - 0.02, z, m2 + 0.25, y1 - 0.9, z, m2 - 0.25, y0 - 0.8, z, scale3(cl, 140), 0, 0)
@@ -118,7 +161,7 @@ func add_wire(m, y, z, sag) (r) {
 }
 
 func load_alley(decpath) (al) {
-    al = Alley{mesh_new(), []int{}, []Light{}, []Walker{}, []Steam{}, 10.5, 0.35, 1.0, 0.35, []float{}, []float{}, []float{}, []float{}, []string{}, 0.0, 1.5, 0.0, 0.0, 0.0 - 1.2, 0, GModel{[]float{}, []int{}, []int{}, 0.0, 0.0, 0.0, 0.0, 0, "", []float{}, []int{}, []int{}, []Img{}}, GModel{[]float{}, []int{}, []int{}, 0.0, 0.0, 0.0, 0.0, 0, "", []float{}, []int{}, []int{}, []Img{}}, GModel{[]float{}, []int{}, []int{}, 0.0, 0.0, 0.0, 0.0, 0, "", []float{}, []int{}, []int{}, []Img{}}, ""}
+    al = Alley{mesh_new(), []int{}, []Light{}, []Walker{}, []Steam{}, 10.5, 0.35, 1.0, 0.35, []float{}, []float{}, []float{}, []float{}, []string{}, 0.0, 1.5, 0.0, 0.0, 0.0 - 1.2, 0, gmodel_empty(), gmodel_empty(), gmodel_empty(), ""}
     txt := read_file(decpath)
     if len(txt) == 0 {
         al.err = "cannot read " + decpath
@@ -126,6 +169,12 @@ func load_alley(decpath) (al) {
     }
     lines := split(txt, "\n")
     m := mesh_new()
+    tt0 := 0
+    while tt0 < 6 {
+        m.texs = append(m.texs, tex_wall(tt0))
+        tt0 = tt0 + 1
+    }
+    m.texs = append(m.texs, tex_shutter())
     li := 0
     while li < len(lines) {
         ln := lines[li]
@@ -163,7 +212,7 @@ func load_alley(decpath) (al) {
                     cy2 := cyy + 1.8
                     if cy2 > h { cy2 = h }
                     vv := 88 + hh(int(czz * 7.0) + int(cyy), int(px * 10.0)) % 28
-                    m = quad(m, fc, cyy, czz, fc, cyy, cz2, fc, cy2, cz2, fc, cy2, czz, scale3(pal_wall(tone), vv), 0, 0)
+                    m = quadt(m, fc, cyy, czz, fc, cyy, cz2, fc, cy2, cz2, fc, cy2, czz, rgb(vv * 2, vv * 2, vv * 2), tone % 6, (czz - (pz - w / 2.0)) / 2.0, cyy / 2.0, (cz2 - (pz - w / 2.0)) / 2.0, cy2 / 2.0)
                     czz = cz2
                 }
                 cyy = cyy + 1.8
@@ -186,14 +235,12 @@ func load_alley(decpath) (al) {
                 }
                 fl = fl + 1
             }
-            // street-level shutters: alternating slats
-            sl := 0
-            while sl < 7 {
-                sc2 := rgb(60, 54, 78)
-                if sl % 2 == 1 { sc2 = rgb(38, 36, 56) }
-                m = quad(m, fx, float(sl) * 0.32, pz - w / 2.0 + 0.3, fx, float(sl) * 0.32, pz + w / 2.0 - 0.3, fx, float(sl) * 0.32 + 0.32, pz + w / 2.0 - 0.3, fx, float(sl) * 0.32 + 0.32, pz - w / 2.0 + 0.3, sc2, 0, 0)
-                sl = sl + 1
+            if pz - w / 2.0 < 0.0 - 2.0 {
+                nzf := pz - w / 2.0 - 0.02
+                m = quadt(m, px - d / 2.0, 0.0, nzf, px + d / 2.0, 0.0, nzf, px + d / 2.0, h, nzf, px - d / 2.0, h, nzf, rgb(200, 200, 200), tone % 6, 0.0, 0.0, d / 2.0, h / 2.0)
             }
+            // street-level shutter: one corrugated textured panel
+            m = quadt(m, fx, 0.0, pz - w / 2.0 + 0.3, fx, 0.0, pz + w / 2.0 - 0.3, fx, 2.2, pz + w / 2.0 - 0.3, fx, 2.2, pz - w / 2.0 + 0.3, rgb(210, 210, 210), 6, 0.0, 0.0, (w - 0.6) / 1.2, 2.2 / 1.0)
         } else if kind == "stall" {
             w := kv3(parts, "size", 0, 3.0)
             tone := kvi(parts, "tone", 0)
@@ -270,8 +317,29 @@ func load_alley(decpath) (al) {
             lxp := px - sgn * 0.5
             if hang == 1 { lxp = px }
             al = add_light(al, lxp, y, pz - 0.8, scale3(sc, 75), 7.0)
+        } else if kind == "neon" {
+            nlen := kvf(parts, "len", 2.5)
+            ny0 := kvf(parts, "y", 3.0)
+            ncol := pal_neon(kvi(parts, "col", 0))
+            nx := px - sgn * 0.06
+            m = quad(m, nx, ny0 - 0.05, pz - nlen / 2.0, nx, ny0 - 0.05, pz + nlen / 2.0, nx, ny0 + 0.05, pz + nlen / 2.0, nx, ny0 + 0.05, pz - nlen / 2.0, ncol, 0, 1)
+            al = add_light(al, nx - sgn * 0.5, ny0, pz, scale3(ncol, 85), 6.5)
         } else if kind == "wire" {
-            m = add_wire(m, kvf(parts, "y", 7.0), pz, kvf(parts, "sag", 0.5))
+            wy := kvf(parts, "y", 7.0)
+            wsag := kvf(parts, "sag", 0.5)
+            m = add_wire(m, wy, pz, wsag)
+            // string lights: bulbs along the sag curve, a light every third one
+            bk := 1
+            while bk < 10 {
+                bt := float(bk) / 10.0
+                bx := 0.0 - 2.45 + 4.9 * bt
+                by := wy - wsag * 4.0 * bt * (1.0 - bt) - 0.08
+                bc := rgb(255, 214, 140)
+                if bk % 3 == 1 { bc = rgb(255, 90, 190) } else if bk % 3 == 2 { bc = rgb(80, 220, 255) }
+                m = box(m, bx, by, pz, 0.05, 0.06, 0.05, 0.0, bc, 0, 1)
+                if bk % 3 == 0 { al = add_light(al, bx, by - 0.3, pz, scale3(bc, 70), 4.5) }
+                bk = bk + 1
+            }
         } else if kind == "steam" {
             al.steams = append(al.steams, Steam{px, kvf(parts, "y", 1.2), pz, kvf(parts, "size", 1.5)})
         } else if kind == "walker" {
@@ -282,7 +350,6 @@ func load_alley(decpath) (al) {
             al.bikex = px
             al.bikez = pz
             al.bikespeed = kvf(parts, "speed", 0.35)
-            al = add_coll(al, px - 0.2, px + 0.2, pz - 0.7, pz + 0.7, "motorbike")
             if kvi(parts, "yaw", 0) == 180 { al.bikedir = 0.0 - 1.0 }
         } else if kind == "camera" {
             al.camx = px
@@ -294,7 +361,7 @@ func load_alley(decpath) (al) {
         } else if kind == "glb" {
             gm := al.shopa
             if kvs(parts, "model") == "shop_b" { gm = al.shopb }
-            m = glb_inst(m, gm, px, 0.0, pz, kvf(parts, "yaw", 0.0) * 0.0174533, kvf(parts, "height", 20.0), 160, 0, 0 - 1, 0.0, 0.0)
+            m = glb_inst(m, gm, px, 0.0, pz, kvf(parts, "yaw", 0.0) * 0.0174533, kvf(parts, "height", 20.0), 160, 0, 0 - 1, 0.0, 0.0, 0.0, 0)
         } else if kind == "tarp" {
             tw := kvf(parts, "w", 3.0)
             ty1 := kvf(parts, "y1", 3.4)
@@ -340,18 +407,23 @@ func load_alley(decpath) (al) {
     al = add_coll(al, 0.0 - 4.0, 4.0, 0.0 - 8.5, 0.0 - 6.5, "near_end_cap")
     al = add_coll(al, 0.0 - 8.0, 9.0, 77.0, 87.0, "far_tower")
     al.m = m
-    al.shade = shade_mesh(m, al.lights, 0.0, 1.65, 0.0 - 3.0)
+    al.shade = shade_mesh(m, al.lights, 0.0, 1.65, 0.0 - 3.0, 1)
 }
 
-func shade_mesh(m, lights, cx, cy, cz) (out) {
+// 3 lit colours per triangle (one per vertex). smooth=0 lights the centroid once (moving figures: cheaper).
+func shade_mesh(m, lights, cx, cy, cz, smooth) (out) {
     out = []int{}
     n := len(m.col)
     t := 0
     while t < n {
         base := m.col[t]
-        if m.em[t] == 1 { out = append(out, base)
+        if m.em[t] == 1 {
+            out = append(out, base)
+            out = append(out, base)
+            out = append(out, base)
             t = t + 1
-            continue }
+            continue
+        }
         ax := m.v[t * 9]
         ay := m.v[t * 9 + 1]
         az := m.v[t * 9 + 2]
@@ -377,30 +449,52 @@ func shade_mesh(m, lights, cx, cy, cz) (out) {
             ny = 0.0 - ny
             nz = 0.0 - nz
         }
-        // cold ambient plus a faint top-down sky term
-        rr := 58.0 + 16.0 * ny
-        gg := 72.0 + 18.0 * ny
-        bb := 110.0 + 22.0 * ny
-        k := 0
-        while k < len(lights) {
-            l := lights[k]
-            dx := l.x - gx
-            dy := l.y - gy
-            dz := l.z - gz
-            dd := sqrt(dx * dx + dy * dy + dz * dz)
-            if dd < l.rad && dd > 0.001 {
-                lam := (nx * dx + ny * dy + nz * dz) / dd
-                if lam > 0.0 {
-                    at := 1.0 - dd / l.rad
-                    at = at * at * lam * 0.8
-                    rr = rr + float(l.r) * at
-                    gg = gg + float(l.g) * at
-                    bb = bb + float(l.b) * at
-                }
+        vcnt := 3
+        if smooth == 0 { vcnt = 1 }
+        q := 0
+        while q < vcnt {
+            px := gx
+            py := gy
+            pz := gz
+            if smooth == 1 {
+                px = m.v[t * 9 + q * 3]
+                py = m.v[t * 9 + q * 3 + 1]
+                pz = m.v[t * 9 + q * 3 + 2]
+                // pull the shading point slightly toward the centroid so flat edges do not over-brighten
+                px = px * 0.85 + gx * 0.15
+                py = py * 0.85 + gy * 0.15
+                pz = pz * 0.85 + gz * 0.15
             }
-            k = k + 1
+            rr := 50.0 + 16.0 * ny
+            gg := 60.0 + 18.0 * ny
+            bb := 96.0 + 22.0 * ny
+            k := 0
+            while k < len(lights) {
+                l := lights[k]
+                dx := l.x - px
+                dy := l.y - py
+                dz := l.z - pz
+                dd := sqrt(dx * dx + dy * dy + dz * dz)
+                if dd < l.rad && dd > 0.001 {
+                    lam := (nx * dx + ny * dy + nz * dz) / dd
+                    if lam > 0.0 {
+                        at := 1.0 - dd / l.rad
+                        at = at * at * lam * 0.8
+                        rr = rr + float(l.r) * at
+                        gg = gg + float(l.g) * at
+                        bb = bb + float(l.b) * at
+                    }
+                }
+                k = k + 1
+            }
+            lc := rgb(int(float(cr(base)) * rr / 255.0 * 1.7), int(float(cg(base)) * gg / 255.0 * 1.7), int(float(cb(base)) * bb / 255.0 * 1.7))
+            out = append(out, lc)
+            if smooth == 0 {
+                out = append(out, lc)
+                out = append(out, lc)
+            }
+            q = q + 1
         }
-        out = append(out, rgb(int(float(cr(base)) * rr / 255.0 * 1.7), int(float(cg(base)) * gg / 255.0 * 1.7), int(float(cb(base)) * bb / 255.0 * 1.7)))
         t = t + 1
     }
 }

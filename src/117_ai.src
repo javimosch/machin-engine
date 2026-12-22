@@ -191,7 +191,7 @@ func world_step(o, tick) (r) {
 }
 
 // ray against plates and enemies and the terrain: [distance, kind (0 terrain/none, 1 plate, 2 enemy body, 3 enemy head), index]
-func fps_ray(ex, ey, ez, dx, dy, dz, thit, en, st) (res) {
+func fps_ray(ex, ey, ez, dx, dy, dz, thit, en, st, sh) (res) {
     best := 400.0
     kind := 0
     idx := 0
@@ -224,6 +224,23 @@ func fps_ray(ex, ey, ez, dx, dy, dz, thit, en, st) (res) {
             }
         }
         k = k + 1
+    }
+    if sh[4] > 0.5 {
+        // the ship: rotate the ray into its frame (yaw only: it sits level on its gear)
+        yc := cos(sh[3])
+        ys := sin(sh[3])
+        rx := ex - sh[0]
+        rz := ez - sh[2]
+        lox := rx * yc - rz * ys
+        loz := rx * ys + rz * yc
+        ldx := dx * yc - dz * ys
+        ldz := dx * ys + dz * yc
+        t := ray_box(lox, ey - sh[1], loz, ldx, dy, ldz, 0.0, 0.0, 0.0, 7.2, 1.8, 8.8)
+        if t > 0.0 && t < best {
+            best = t
+            kind = 5
+            idx = 0
+        }
     }
     if len(st) >= 4 && st[2] > 0 {
         mx := float(st[0]) / 1000.0
@@ -291,6 +308,40 @@ func tank_step(o, s, bin, tick, dyw, dpt) (r) {
     nvz := fz * vf - fx * vl
     nx := x + nvx * dt
     nz := z + nvz * dt
+    // the parked ship is solid: push the tank out of its hull box (tank radius ~2.6 m); a hard hit damages the ship (and a little the tank)
+    shb := ship_box(s)
+    rammed := 0
+    if shb[4] > 0.5 {
+        yc := cos(shb[3])
+        ys := sin(shb[3])
+        rx := nx - shb[0]
+        rz := nz - shb[2]
+        lx := rx * yc - rz * ys
+        lz := rx * ys + rz * yc
+        wx := 7.0 + 2.6
+        wz := 8.6 + 2.6
+        if absf(lx) < wx && absf(lz) < wz {
+            px := wx - absf(lx)
+            pz := wz - absf(lz)
+            nlx := lx
+            nlz := lz
+            if px < pz {
+                if lx < 0.0 { nlx = 0.0 - wx } else { nlx = wx }
+            } else {
+                if lz < 0.0 { nlz = 0.0 - wz } else { nlz = wz }
+            }
+            // back to the world frame
+            nx = shb[0] + nlx * yc + nlz * ys
+            nz = shb[2] - nlx * ys + nlz * yc
+            // closing speed along the pushed axis
+            cl := 0.0
+            if px < pz { cl = absf(nvx * yc - nvz * ys) } else { cl = absf(nvx * ys + nvz * yc) }
+            if cl > 3.0 { rammed = int(cl * cl * 0.9) }
+            nvx = nvx * 0.2
+            nvz = nvz * 0.2
+            vf = vf * 0.2
+        }
+    }
     g0 := tr_ground(x, z)
     g1 := tr_ground(nx, nz)
     if g1 < WATER_LEVEL() + 0.2 || g1 - g0 > 0.55 * sqrt(nvx * nvx + nvz * nvz) * dt + 0.02 {
@@ -299,6 +350,13 @@ func tank_step(o, s, bin, tick, dyw, dpt) (r) {
         nx = x
         nz = z
         vf = 0.0
+    }
+    if rammed > 0 {
+        r = ship_hurt(r, rammed, tick)
+        tk[8] = tk[8] - rammed / 6
+        r.dm = 6
+        r.rc = r.rc + 40
+        tk[12] = tk[12] + 500
     }
     tk[0] = int(nx * 1000.0)
     tk[1] = int(nz * 1000.0)
@@ -336,7 +394,7 @@ func tank_step(o, s, bin, tick, dyw, dpt) (r) {
         ox := nx + dx * 2.5
         oy := float(tk[2]) / 1000.0 + 1.6 + dy * 2.5
         oz := nz + dz * 2.5
-        res := fps_ray(ox, oy, oz, dx, dy, dz, s.thit, s.en, s.st)
+        res := fps_ray(ox, oy, oz, dx, dy, dz, s.thit, s.en, s.st, ship_box(s))
         t := res[0]
         ix := ox + dx * t
         iy := oy + dy * t
@@ -372,6 +430,7 @@ func tank_step(o, s, bin, tick, dyw, dpt) (r) {
             r.thit = s.thit | (1 << int(res[2]))
             r.hm = 14
         }
+        if int(res[1]) == 5 { r = ship_hurt(r, 60, tick) }
         if int(res[1]) == 4 && len(s.st) >= 4 {
             mgy := tr_ground(float(s.st[0]) / 1000.0, float(s.st[1]) / 1000.0)
             r = mast_break(r, iy - mgy, dx, dz, tick)
@@ -427,7 +486,7 @@ func pm_lift(p, n) {
     i := 0
     while i < n * 3 {
         c := p.sh[i]
-        p.sh[i] = rgb(clampi(cr(c) * 3 / 2 + 46, 0, 255), clampi(cg(c) * 3 / 2 + 50, 0, 255), clampi(cb(c) * 3 / 2 + 44, 0, 255))
+        p.sh[i] = rgb(clampi(cr(c) * 5 / 4 + 30, 0, 255), clampi(cg(c) * 5 / 4 + 34, 0, 255), clampi(cb(c) * 5 / 4 + 28, 0, 255))
         i = i + 1
     }
 }

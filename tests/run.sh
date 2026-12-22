@@ -69,6 +69,8 @@ o=$($L --bot lslook --ticks 101 --every 100 | tail -1); echo "$o" | grep -q ' hp
 o=$($L --bot lscrouch --ticks 121 --every 120 | tail -1); echo "$o" | grep -q ' p=3389,1125,147[34] ' && echo "$o" | grep -q ' en=11100 ' && ok "crouch: slow and quiet (enemy stays unaware)" || bad "crouch: $o"
 o=$($L --bot lstag --ticks 30 --every 29 | tail -1); echo "$o" | grep -q ' en=11100 ' && ok "tag: E tags the enemy under the crosshair, it stays unaware" || bad "tag: $o"
 o=$($E fly-trace --scn land-tank --bot lsmast --ticks 301 --every 300 | tail -1); echo "$o" | grep -q ' mast=1 ' && echo "$o" | grep -q ' deb=29 ' && ok "destruction: a cannon shell breaks the mast into 29 physics chunks" || bad "mast: $o"
+o=$($E fly-trace --scn land-tank --bot lsram --ticks 301 --every 300 | tail -1); echo "$o" | grep -q ' ship=43 ' && ok "tank rams the parked ship: it is solid and takes damage" || bad "ram: $o"
+o=$($E fly-trace --scn land-tank --bot lsship --ticks 201 --every 200 | tail -1); echo "$o" | grep -q ' ship=-1 ' && echo "$o" | grep -q ' deb=24 ' && ok "two cannon shells break the ship into 24 chunks" || bad "ship break: $o"
 # eject: seat, parachute, soft landing on foot; the wreck is left alone (no respawn)
 o=$($E fly-trace --bot eject --ticks 4201 --every 4200 | tail -1)
 echo "$o" | grep -q 'ej=3' && echo "$o" | grep -q 'crashes=0' && ok "eject: seat, canopy, safe landing on foot" || bad "eject: $o"

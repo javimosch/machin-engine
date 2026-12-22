@@ -123,7 +123,7 @@ func render_fly(rig, s, tick) {
     draw_mesh(f, cam, rig.trees.tm, rig.trees.tsh, 0, rig.mir, tick, ntr)
     ngr := grass_emit(rig.gr, cam, rig.cache, tick)
     if ngr > 0 { draw_mesh(f, cam, rig.gr.m, rig.gr.sh, 0, rig.mir, tick, ngr) }
-    if s.view == 1 || s.ej > 0 { ship_draw(f, rig.ship, s, cam, tick, rig.mir) }
+    if (s.view == 1 || s.ej > 0) && !ship_dead(s) { ship_draw(f, rig.ship, s, cam, tick, rig.mir) }
     if s.ej > 0 && s.ej != 5 && (s.ej != 3 || s.view == 1) { pilot_draw(f, rig.pm, s, cam, tick, rig.mir) }
     fps_world_draw(f, rig.fx, s, cam, tick, rig.mir)
     enemies_draw(f, rig.en, s, cam, tick, rig.mir)

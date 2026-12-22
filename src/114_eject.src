@@ -175,7 +175,7 @@ func pilot_step(s, bin, tick) (o) {
             }
         }
         // U again, close to the ship: climb back in
-        if bu && d0 < 169.0 {
+        if bu && d0 < 169.0 && !ship_dead(s) {
             o.ej = 0
             o.et = 0
             o.hy = 0

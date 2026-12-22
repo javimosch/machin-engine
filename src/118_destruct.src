@@ -10,7 +10,12 @@ func mast0(s) (v) {
     if len(s.st) >= 4 { v = s.st[2] }
 }
 
-func mast_new(x, z) (st) { st = []int{int(x * 1000.0), int(z * 1000.0), 8, 1} }
+func ship0(s) (v) {
+    v = 0 - 1
+    if len(s.st) >= 6 && s.st[5] == 0 { v = s.st[4] }
+}
+
+func mast_new(x, z) (st) { st = []int{int(x * 1000.0), int(z * 1000.0), 8, 1, 100, 0} }
 
 func mast_height(st) (h) {
     h = float(st[2]) * 2.0
@@ -35,6 +40,73 @@ func db_add(db, x, y, z, vx, vy, vz, yaw, tilt, sy, stl, kind) (r) {
 }
 
 func rnd(a, b, m) (v) { v = float(hh(a, b) % 2001) / 1000.0 - 1.0 }
+
+func ship_dead(s) (d) {
+    d = len(s.st) >= 6 && s.st[5] == 1
+}
+
+// the parked ship as an oriented box: {x, y, z, yaw rad, alive}
+func ship_box(s) (b) {
+    al := 0.0
+    if len(s.st) >= 6 && s.st[5] == 0 { al = 1.0 }
+    b = []float{float(s.x) / 1000.0, float(s.y) / 1000.0, float(s.z) / 1000.0, float(s.yaw) * 0.01 * 0.0174533, al}
+}
+
+// the ship breaks apart: hull plates, wings, engines, the canopy and shards fly off from its centre
+func ship_break(o, tick) (r) {
+    r = o
+    if len(o.st) < 6 || o.st[5] == 1 { return }
+    st := ints_copy(o.st)
+    st[5] = 1
+    st[4] = 0
+    db := ints_copy(o.db)
+    sx := float(o.x) / 1000.0
+    sy := float(o.y) / 1000.0
+    sz := float(o.z) / 1000.0
+    yw := float(o.yaw) * 0.01 * 0.0174533
+    cs := cos(yw)
+    sn := sin(yw)
+    i := 0
+    while i < 14 {
+        sd := tick * 3 + i * 19
+        // local offset in the ship frame
+        lx := rnd(sd, 1, 0) * 4.5
+        lz := rnd(sd, 2, 0) * 6.0
+        wx := sx + lx * cs + lz * sn
+        wz := sz - lx * sn + lz * cs
+        kind := 3
+        if i % 5 == 1 { kind = 4 }
+        if i % 5 == 3 { kind = 5 }
+        if i == 0 { kind = 6 }
+        vx := lx * 1.4 + rnd(sd, 3, 0) * 2.0
+        vz := lz * 1.1 + rnd(sd, 4, 0) * 2.0
+        db = db_add(db, wx, sy + 0.5, wz, vx * cs + vz * sn, 5.0 + (rnd(sd, 5, 0) + 1.0) * 4.0, 0.0 - vx * sn + vz * cs, int(rnd(sd, 6, 0) * 18000.0), 0, int(rnd(sd, 7, 0) * 600.0), int(rnd(sd, 8, 0) * 1200.0), kind)
+        i = i + 1
+    }
+    i = 0
+    while i < 10 {
+        sd := tick * 5 + i * 23
+        db = db_add(db, sx + rnd(sd, 1, 0) * 3.0, sy + 0.5, sz + rnd(sd, 2, 0) * 4.0, rnd(sd, 3, 0) * 9.0, 4.0 + (rnd(sd, 4, 0) + 1.0) * 5.0, rnd(sd, 5, 0) * 9.0, int(rnd(sd, 6, 0) * 9000.0), 0, int(rnd(sd, 7, 0) * 1500.0), int(rnd(sd, 8, 0) * 1500.0), 2)
+        i = i + 1
+    }
+    r.st = st
+    r.db = db
+    r.hm = 14
+    r.ti = 12
+    r.ix = o.x
+    r.iy = o.y
+    r.iz = o.z
+}
+
+// damage to the ship; at zero it breaks
+func ship_hurt(o, dmg, tick) (r) {
+    r = o
+    if len(o.st) < 6 || o.st[5] == 1 { return }
+    st := ints_copy(o.st)
+    st[4] = st[4] - dmg
+    r.st = st
+    if st[4] <= 0 { r = ship_break(r, tick) }
+}
 
 // a shell hit the mast at height hy above the ground, travelling along (dx, dz): everything from that segment up breaks off
 func mast_break(o, hy, dx, dz, tick) (r) {
@@ -111,6 +183,7 @@ func db_step(db) (r) {
             gy := tr_ground(x, z)
             hh2 := 0.2
             if r[b + 10] == 2 { hh2 = 0.08 }
+            if r[b + 10] >= 3 { hh2 = 0.3 }
             if y < gy + hh2 {
                 y = gy + hh2
                 if vy < 0.0 { vy = 0.0 - vy * 0.28 }
@@ -233,6 +306,14 @@ func destruct_draw(f, p, s, cam, tick, mir) {
             pm_boxt(p, t0, kc, 0.0, 0.0, 0.0, 0.17, 1.0, 0.35, col, tl)
         } else if kd == 1 {
             pm_boxt(p, t0, kc, 0.0, 0.0, 0.0, 1.3, 0.25, 0.12, rgb(70, 74, 86), tl)
+        } else if kd == 3 {
+            pm_boxt(p, t0, kc, 0.0, 0.0, 0.0, 1.5, 0.22, 1.2, rgb(150, 158, 172), tl)
+        } else if kd == 4 {
+            pm_boxt(p, t0, kc, 0.0, 0.0, 0.0, 2.6, 0.1, 1.3, rgb(118, 128, 150), tl)
+        } else if kd == 5 {
+            pm_boxt(p, t0, kc, 0.0, 0.0, 0.0, 0.55, 0.55, 1.2, rgb(90, 94, 106), tl)
+        } else if kd == 6 {
+            pm_boxt(p, t0, kc, 0.0, 0.0, 0.0, 0.9, 0.5, 1.4, rgb(120, 190, 220), tl)
         } else {
             pm_boxt(p, t0, kc, 0.0, 0.0, 0.0, 0.08, 0.2, 0.08, rgb(120, 120, 126), tl)
         }

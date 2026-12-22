@@ -39,6 +39,10 @@ func bot_pick(a, s, t) (b) {
     if nm == "lsmast" { b = 0
         if t == 1 { b = 16 * 65536 / 10 * 0 + 322 * 65536 }
         if t >= 5 && t < 8 { b = FPS_FIRE() } }
+    if nm == "lsram" { b = 2 | 256 }
+    if nm == "lsship" { b = 0
+        if t == 1 || t == 2 { b = 1647 * 65536 }
+        if (t >= 6 && t < 9) || (t >= 100 && t < 103) { b = FPS_FIRE() } }
     if nm == "lsrun" { b = 1 | 256 }
     if nm == "lswalk" { b = 1 }
     if nm == "lskill" { b = 0
@@ -66,7 +70,7 @@ func fly_trace_cmd(a) {
         s = ship_step(s, bot_pick(a, s, t), t)
         if t % every == 0 {
             sp := sqrt(float(s.vx) * float(s.vx) + float(s.vy) * float(s.vy) + float(s.vz) * float(s.vz)) / 1000.0
-            println("t=" + str(t) + " spd=" + str(int(sp)) + " alt=" + str(s.y / 1000) + " agl=" + str(s.agl / 1000) + " vs=" + str(s.vy / 1000) + " pit=" + str(s.pit / 100) + " rol=" + str(s.rol / 100) + " aoa=" + str(s.aoa / 100) + " g=" + str(s.gl / 100) + " thr=" + str(s.thr / 10) + " crashes=" + str(s.crashes) + " dpad=" + str(int(sqrt((PAD_X() - float(s.x) / 1000.0) * (PAD_X() - float(s.x) / 1000.0) + (PAD_Z() - float(s.z) / 1000.0) * (PAD_Z() - float(s.z) / 1000.0)))) + " ej=" + str(s.ej) + " p=" + str(s.ex / 1000) + "," + str(s.ey / 1000) + "," + str(s.ez / 1000) + " pv=" + str(s.evy / 1000) + " gear=" + str(s.gear / 10) + " gct=" + str(s.gct) + " en=" + str(en0(s)) + " ph=" + str(s.ph) + " tk=" + str(tk0(s)) + " mast=" + str(mast0(s)) + " deb=" + str(len(s.db) / 12) + " hp=" + str(s.hp) + " am=" + str(s.am) + " th=" + str(s.thit) + " sh=" + str(s.shots) + " st=" + str(s.steps) + " c=" + str(s.g0) + "," + str(s.g1) + "," + str(s.g2))
+            println("t=" + str(t) + " spd=" + str(int(sp)) + " alt=" + str(s.y / 1000) + " agl=" + str(s.agl / 1000) + " vs=" + str(s.vy / 1000) + " pit=" + str(s.pit / 100) + " rol=" + str(s.rol / 100) + " aoa=" + str(s.aoa / 100) + " g=" + str(s.gl / 100) + " thr=" + str(s.thr / 10) + " crashes=" + str(s.crashes) + " dpad=" + str(int(sqrt((PAD_X() - float(s.x) / 1000.0) * (PAD_X() - float(s.x) / 1000.0) + (PAD_Z() - float(s.z) / 1000.0) * (PAD_Z() - float(s.z) / 1000.0)))) + " ej=" + str(s.ej) + " p=" + str(s.ex / 1000) + "," + str(s.ey / 1000) + "," + str(s.ez / 1000) + " pv=" + str(s.evy / 1000) + " gear=" + str(s.gear / 10) + " gct=" + str(s.gct) + " en=" + str(en0(s)) + " ph=" + str(s.ph) + " tk=" + str(tk0(s)) + " ship=" + str(ship0(s)) + " mast=" + str(mast0(s)) + " deb=" + str(len(s.db) / 12) + " hp=" + str(s.hp) + " am=" + str(s.am) + " th=" + str(s.thit) + " sh=" + str(s.shots) + " st=" + str(s.steps) + " c=" + str(s.g0) + "," + str(s.g1) + "," + str(s.g2))
         }
         t = t + 1
     }

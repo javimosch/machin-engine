@@ -175,7 +175,18 @@ func fps_world_draw(f, p, s, cam, tick, mir) {
         }
         i = i + 1
     }
-    draw_mesh(f, cam, p.m, p.sh, 0, mir, tick, 144)
+    zi := 144 * 9
+    while zi < 156 * 9 {
+        p.m.v[zi] = 0.0
+        zi = zi + 1
+    }
+    if s.c4s == 1 {
+        k[0] = float(s.c4x) / 1000.0
+        k[1] = float(s.c4y) / 1000.0
+        k[2] = float(s.c4z) / 1000.0
+        pm_box(p, 144, k, 0.0, 0.12, 0.0, 0.22, 0.12, 0.16, rgb(96, 108, 70))
+    }
+    draw_mesh(f, cam, p.m, p.sh, 0, mir, tick, 156)
 }
 
 // the rifle as boxes in camera space (x right, y up, z forward), drawn over everything after clearing the depth buffer
@@ -314,6 +325,15 @@ func fps_hud(f, cam, s, tick) {
         }
         draw_text(f, 262, 168, "RIFLE " + amtxt, acol, 1, 240)
         draw_text(f, 262, 158, "PLATES " + str(fps_popcount(s.thit)) + "/6", teal, 1, 240)
+    }
+    if s.ej == 3 {
+        ct := "C4 " + str(s.c4n)
+        if s.c4s == 1 {
+            cdx := float(s.c4x) / 1000.0 - float(s.ex) / 1000.0
+            cdz := float(s.c4z) / 1000.0 - float(s.ez) / 1000.0
+            ct = ct + "  CHARGE " + str(int(sqrt(cdx * cdx + cdz * cdz))) + "M  H DETONATE"
+        } else if s.c4n > 0 { ct = ct + "  G PLACE" }
+        draw_text(f, 8, 158, ct, amber, 1, 240)
     }
     hc := teal
     if s.ph < 35 { hc = red }

@@ -80,6 +80,7 @@ func en_damage(en, i, dmg) (r) {
 
 func world_step(o, tick) (r) {
     r = o
+    if len(o.fx) > 0 { r.fx = fx_prune(o.fx, tick) }
     if len(o.db) > 0 { r.db = db_step(o.db) }
     if len(o.en) == 0 { return }
     px := float(o.x) / 1000.0
@@ -374,6 +375,7 @@ func tank_step(o, s, bin, tick, dyw, dpt) (r) {
         iz := oz + dz * t
         tk[9] = 80
         tk[11] = 10
+        if t < 299.0 { r.fx = fx_add(r.fx, 0, ix, iy + 1.5, iz, tick, 11.0, 78) }
         r.shots = s.shots + 1
         r.ti = 12
         r.ix = int(ix * 1000.0)

@@ -15,6 +15,7 @@ type FlRig struct {
     en PilotModel
     tkm PilotModel
     ds PilotModel
+    fxs FxSys
 }
 
 func flrig_new() (r) {
@@ -24,7 +25,7 @@ func flrig_new() (r) {
         tsh = append(tsh, 0)
         i = i + 1
     }
-    r = FlRig{fb_new(352, 192), cm_alloc(70000), tsh, cmc_new(), fb_new(1, 1), trees_new(), cockpit_new(), ship_model_new(), pilot_model_new(), grass_new(), pilot_model_new(), pilot_model_new(), pm_alloc(288), pm_alloc(96), pm_alloc(900)}
+    r = FlRig{fb_new(352, 192), cm_alloc(70000), tsh, cmc_new(), fb_new(1, 1), trees_new(), cockpit_new(), ship_model_new(), pilot_model_new(), grass_new(), pm_alloc(160), pilot_model_new(), pm_alloc(288), pm_alloc(96), pm_alloc(900), fx_new()}
 }
 
 func line_px(f, x0, y0, x1, y1, col, a) {
@@ -129,6 +130,7 @@ func render_fly(rig, s, tick) {
     enemies_draw(f, rig.en, s, cam, tick, rig.mir)
     tank_draw(f, rig.tkm, s, cam, tick, rig.mir)
     destruct_draw(f, rig.ds, s, cam, tick, rig.mir)
+    fx_draw(f, rig.fxs, s, cam, tick, rig.mir)
     water_pass(f, v, cam, tick)
     haze_pass(f, v, cam.focal, cam.zs)
     fl_particles(f, cam, s, tick)

@@ -151,6 +151,7 @@ func pilot_step(s, bin, tick) (o) {
                 o.en = en3
             }
         }
+        o = c4_step(o, s, bin, tick)
         o.nz = 0
         if moved > 0.0 { o.nz = 1500 }
         if moved > 0.035 { o.nz = 5000 }

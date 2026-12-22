@@ -21,7 +21,7 @@ type PPlan struct {
 func scn_known(kind) (k) {
     k = []string{}
     if kind == "ship" { k = []string{"agl", "mode", "speed", "pitch", "frame"} }
-    if kind == "player" { k = []string{"frame"} }
+    if kind == "player" { k = []string{"frame", "c4"} }
     if kind == "soldier" { k = []string{"state", "hp", "tagged", "frame"} }
     if kind == "hovertank" { k = []string{"hull", "frame"} }
     if kind == "mast" { k = []string{"segments", "array", "frame"} }
@@ -129,6 +129,7 @@ func scn_build(lines) (s) {
                 s.eyw = int(kvf(parts, "yaw", 0.0) * 100.0)
                 s.hy = 0
                 s.hp = 0
+                s.c4n = kvi(parts, "c4", 0)
             } else if kind == "soldier" {
                 q := scn_xz(parts, 0.0, 0.0)
                 st := 1

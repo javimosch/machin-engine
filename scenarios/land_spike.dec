@@ -3,7 +3,7 @@
 world .
 seed 7
 place prop ship      at=0,-30      yaw=0 agl=2.7 mode=parked
-place prop player    at=-10.5,-30  yaw=0
+place prop player    at=-10.5,-30  yaw=0 c4=2
 place prop soldier   at=-10.5,-12  yaw=0 state=watching hp=100 tagged=1 hear_walk=5 hear_run=10 hear_shot=40
 place prop hovertank at=-4.5,-13.5 yaw=0 hull=300
 place prop mast      at=2,9        segments=8 array=1

@@ -1,0 +1,113 @@
+// C4 satchel: G on foot puts a charge on the ground 1.8 m ahead (G again within 3 m picks it up), H detonates it. The blast is local:
+// the mast breaks from the charge's height, the ship takes damage, soldiers and plates within range go down, you hurt yourself too.
+func C4_PLACE() (b) { b = 17592186044416 }
+func C4_BOOM() (b) { b = 35184372088832 }
+
+// a charge went off at (x, y, z): effects, damage, debris
+func blast(o, x, y, z, tick) (r) {
+    r = o
+    r.bm = o.bm + 1
+    r.fx = fx_add(r.fx, 0, x, y + 2.5, z, tick, 18.0, 78)
+    r.fx = fx_add(r.fx, 2, x, y, z, tick, 12.0, 700)
+    // the mast
+    if len(o.st) >= 4 && o.st[2] > 0 {
+        mx := float(o.st[0]) / 1000.0
+        mz := float(o.st[1]) / 1000.0
+        d := sqrt((mx - x) * (mx - x) + (mz - z) * (mz - z))
+        if d < 11.0 {
+            gy := tr_ground(mx, mz)
+            hy := y - gy
+            if hy < 0.0 { hy = 0.0 }
+            ux := mx - x
+            uz := mz - z
+            ul := sqrt(ux * ux + uz * uz) + 0.001
+            r = mast_break(r, hy, ux / ul, uz / ul, tick)
+        }
+    }
+    // the ship
+    sb := ship_box(o)
+    if sb[4] > 0.5 {
+        d := sqrt((sb[0] - x) * (sb[0] - x) + (sb[2] - z) * (sb[2] - z))
+        if d < 22.0 {
+            dmg := 130
+            if d > 13.0 { dmg = 60 }
+            r = ship_hurt(r, dmg, tick)
+        }
+    }
+    // soldiers
+    en := ints_copy(r.en)
+    k := 0
+    while k < len(en) / 10 {
+        if en[k * 10] > 0 {
+            ex := float(en[k * 10 + 1]) / 1000.0 - x
+            ez := float(en[k * 10 + 2]) / 1000.0 - z
+            if ex * ex + ez * ez < 100.0 {
+                en[k * 10 + 4] = 0
+                en[k * 10] = 0
+                en[k * 10 + 7] = 0
+            } else if ex * ex + ez * ez < 400.0 { en[k * 10] = 2 }
+        }
+        k = k + 1
+    }
+    r.en = en
+    // plates
+    q := 0
+    while q < 6 {
+        pp := fps_plate(q)
+        if (pp[0] - x) * (pp[0] - x) + (pp[1] - z) * (pp[1] - z) < 64.0 { r.thit = r.thit | (1 << q) }
+        q = q + 1
+    }
+    // the tank takes a beating, you too
+    if len(o.tk) >= 12 {
+        tx := float(o.tk[0]) / 1000.0
+        tz := float(o.tk[1]) / 1000.0
+        if (tx - x) * (tx - x) + (tz - z) * (tz - z) < 100.0 {
+            tk := ints_copy(r.tk)
+            tk[8] = tk[8] - 120
+            tk[12] = tk[12] + 2500
+            r.tk = tk
+        }
+    }
+    px := float(o.ex) / 1000.0
+    pz := float(o.ez) / 1000.0
+    if o.ej == 5 && len(o.tk) >= 12 {
+        px = float(o.tk[0]) / 1000.0
+        pz = float(o.tk[1]) / 1000.0
+    }
+    pd := sqrt((px - x) * (px - x) + (pz - z) * (pz - z))
+    if pd < 14.0 && (o.ej == 3 || o.ej == 5) {
+        r.ph = r.ph - int(110.0 * (1.0 - pd / 14.0))
+        r.rc = r.rc + 260
+        r.dm = 12
+    }
+}
+
+// G / H on foot
+func c4_step(o, s, bin, tick) (r) {
+    r = o
+    if (bin / C4_PLACE()) % 2 == 1 {
+        x := float(o.ex) / 1000.0
+        z := float(o.ez) / 1000.0
+        if s.c4s == 1 {
+            cx := float(s.c4x) / 1000.0
+            cz := float(s.c4z) / 1000.0
+            if (cx - x) * (cx - x) + (cz - z) * (cz - z) < 9.0 {
+                r.c4s = 0
+                r.c4n = s.c4n + 1
+            }
+        } else if s.c4n > 0 {
+            hd := float(o.eyw) * 0.01 * 0.0174533
+            px := x + sin(hd) * 1.8
+            pz := z + cos(hd) * 1.8
+            r.c4x = int(px * 1000.0)
+            r.c4z = int(pz * 1000.0)
+            r.c4y = int(tr_ground(px, pz) * 1000.0)
+            r.c4s = 1
+            r.c4n = s.c4n - 1
+        }
+    }
+    if (bin / C4_BOOM()) % 2 == 1 && s.c4s == 1 {
+        r.c4s = 0
+        r = blast(r, float(s.c4x) / 1000.0, float(s.c4y) / 1000.0, float(s.c4z) / 1000.0, tick)
+    }
+}

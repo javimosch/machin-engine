@@ -28,6 +28,12 @@ func mast0(s) (v) {
 // one number for the whole simulated state, slices included (a dangling or stale slice changes it)
 func world_hash(s) (h) {
     h = ship_hash(s)
+    h = hh(h, hh(s.c4n + 7, hh(s.c4s + 7, hh(s.bm + 7, hh(s.c4x + 1000000, s.c4z + 1000000)))))
+    k0 := 0
+    while k0 < len(s.fx) {
+        h = hh(h, s.fx[k0] + 1000000)
+        k0 = k0 + 1
+    }
     h = hh(h, hh(s.ej + 7, hh(s.ph + 7, hh(s.am + 7, hh(s.thit + 7, s.shots + 7)))))
     h = hh(h, hh(s.ex + 1000000, hh(s.ey + 1000000, hh(s.ez + 1000000, hh(s.eyw + 100000, s.hp + 100000)))))
     k := 0
@@ -135,6 +141,10 @@ func ship_break(o, tick) (r) {
     r.db = db
     r.hm = 14
     r.ti = 12
+    r.fx = fx_add(r.fx, 0, sx, sy + 3.0, sz, tick, 36.0, 78)
+    r.fx = fx_add(r.fx, 1, sx + 2.0, sy - 1.0, sz, tick, 9.0, 3000)
+    r.fx = fx_add(r.fx, 1, sx - 3.0, sy - 1.0, sz + 2.0, tick, 7.0, 2600)
+    r.fx = fx_add(r.fx, 2, sx, sy, sz, tick, 22.0, 3200)
     r.ix = o.x
     r.iy = o.y
     r.iz = o.z
@@ -195,6 +205,9 @@ func mast_break(o, hy, dx, dz, tick) (r) {
     r.st = st
     r.db = db
     r.hm = 14
+    r.fx = fx_add(r.fx, 0, mx, gy + 2.0 * float(k) + 2.0, mz, tick, 16.0, 78)
+    r.fx = fx_add(r.fx, 1, mx, gy + 2.0 * float(k), mz, tick, 5.0, 2400)
+    r.fx = fx_add(r.fx, 2, mx, gy + 2.0 * float(k), mz, tick, 12.0, 2600)
 }
 
 // one tick of debris physics

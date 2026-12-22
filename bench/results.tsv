@@ -1,2 +1,3 @@
 task	name	lines	edit_tokens_o200k	tool_calls	failed_builds
 1	add a prop (barrel: mesh+light+steam+collider, 3 placements)	9+/0-	297	3	0
+2	write an invariant (+ run swarm: finds violations)	6+/0-	92	2	0

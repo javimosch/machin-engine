@@ -51,7 +51,7 @@ func sim_to(ctx, bits, n, window) (st) {
     last_applied := 0 - 1
     t := 0
     while t <= n && t < len(bits) {
-        r := step_ev(ctx.al, cs, bits[t])
+        r := step_ev(ctx.al, cs, bits[t], t)
         if len(r.ev) > 0 && t >= n - window { evs = evs + "{\"tick\":" + str(t) + ",\"event\":" + json(r.ev) + "},"
         }
         cs = r.s
@@ -138,7 +138,7 @@ func why_input(ctx, bits, n, name) (j) {
     streak := false
     t := 0
     while t <= n && t < len(bits) {
-        r := step_ev(ctx.al, cs, bits[t])
+        r := step_ev(ctx.al, cs, bits[t], t)
         if (bits[t] & bit) != 0 && len(r.ev) > 0 {
             if !streak { first_refused = t }
             streak = true
@@ -210,7 +210,7 @@ func resume_cmd(a) {
     t := n + 1
     checked := 0
     while t < len(rr.bits) {
-        cs = step_ev(ctx.al, cs, rr.bits[t]).s
+        cs = step_ev(ctx.al, cs, rr.bits[t], t).s
         k := 0
         while k < len(rr.cks) {
             q := split(rr.cks[k], " ")

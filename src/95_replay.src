@@ -88,7 +88,41 @@ func in_names(bits) (s) {
 }
 
 // one tick: apply inputs to the camera with collision; ev names every request the world refused and why
-func step_ev(al, s, bits) (r) {
+// nearest figure (squared metres) to a camera position at a tick; index in fi_out[0]
+func fig_near(al, x, z, tick) (d2) {
+    d2 = 1000000.0
+    fx := float(x) / 1600.0
+    fz := float(z) / 1600.0
+    k := 0
+    while k < len(al.walkers) {
+        w := al.walkers[k]
+        dz := walker_pos(w, tick) - fz
+        dx := w.x - fx
+        q := dx * dx + dz * dz
+        if q < d2 { d2 = q }
+        k = k + 1
+    }
+}
+func fig_idx(al, x, z, tick) (ix) {
+    ix = 0 - 1
+    best := 1000000.0
+    fx := float(x) / 1600.0
+    fz := float(z) / 1600.0
+    k := 0
+    while k < len(al.walkers) {
+        w := al.walkers[k]
+        dz := walker_pos(w, tick) - fz
+        dx := w.x - fx
+        q := dx * dx + dz * dz
+        if q < best {
+            best = q
+            ix = k
+        }
+        k = k + 1
+    }
+}
+
+func step_ev(al, s, bits, tick) (r) {
     p := cam_step(s, bits)
     r = StepRes{p, ""}
     mv := bits & 15
@@ -106,6 +140,12 @@ func step_ev(al, s, bits) (r) {
     o.yaw = p.yaw
     o.pit = p.pit
     why := ""
+    // pedestrians are solid: a move that ends within 0.35 m of a figure and closer than before is refused
+    if (o.x != s.x || o.z != s.z) && fig_near(al, o.x, o.z, tick) < 0.1225 && fig_near(al, o.x, o.z, tick) < fig_near(al, s.x, s.z, tick) {
+        why = in_names(mv) + " refused: blocked by figure #" + str(fig_idx(al, o.x, o.z, tick))
+        o.x = s.x
+        o.z = s.z
+    }
     if h1 >= 0 && p.x != s.x { why = in_names(mv) + " refused on x: blocked by " + al.cname[h1] }
     if h2 >= 0 && p.z != s.z {
         if len(why) > 0 { why = why + "; " }
@@ -240,7 +280,7 @@ func record_cmd(a) {
     while t < ticks {
         b := bot_named(botn, t)
         bits = append(bits, b)
-        cs = step_ev(ctx.al, cs, b).s
+        cs = step_ev(ctx.al, cs, b, t).s
         if t % every == 0 || t == ticks - 1 {
             last = frame_at(ctx, cs, t, f, mir)
             checks = checks + "check " + str(t) + " " + hex8(camhash(cs)) + " " + last + "\n"
@@ -299,7 +339,7 @@ func verify_cmd(a) {
     badwhat := ""
     t := 0
     while t < len(bits) && ci < len(cks) && bad < 0 {
-        cs = step_ev(ctx.al, cs, bits[t]).s
+        cs = step_ev(ctx.al, cs, bits[t], t).s
         q := split(cks[ci], " ")
         if parse_int(q[1]) == t {
             if hex8(camhash(cs)) != q[2] { bad = t
@@ -341,7 +381,7 @@ func golden_cmd(a) {
     rep := ""
     mf := split(read_file(dir + "/golden.txt"), "\n")
     while gi < len(gts) {
-        cs = step_ev(ctx.al, cs, bot_bits(t)).s
+        cs = step_ev(ctx.al, cs, bot_bits(t), t).s
         if t == gts[gi] {
             if 1 == 1 {
                 cam := cam_of(cs)

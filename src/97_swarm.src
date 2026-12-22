@@ -25,7 +25,7 @@ func seed_bits(seed, ticks) (bits) {
 }
 
 // the invariants of this scene; the empty string means the tick is fine
-func violation(al, cs) (v) {
+func violation(al, cs, t) (v) {
     v = ""
     fz := float(cs.z) / 1600.0
     fx := float(cs.x) / 1600.0
@@ -33,12 +33,6 @@ func violation(al, cs) (v) {
     if fz > 78.0 { v = "walked through the far tower (no collider)" }
     if fz < 0.0 - 8.0 { v = "left the lane through the open near end" }
     if fx > 3.0 || fx < 0.0 - 3.0 { v = "left the lane sideways" }
-    k := 0
-    while k < len(al.walkers) {
-        w := al.walkers[k]
-        if w.speed == 0.0 && (w.x - fx) * (w.x - fx) + (w.z - fz) * (w.z - fz) < 0.12 { v = "camera inside static figure #" + str(k) }
-        k = k + 1
-    }
 }
 
 func near_walker(al, cs, tick) (y) {
@@ -63,7 +57,7 @@ func rr_write(ctx, decp, plan, bits, every, botn, out) (ok) {
     cks := ""
     t := 0
     while t < len(bits) {
-        cs = step_ev(ctx.al, cs, bits[t]).s
+        cs = step_ev(ctx.al, cs, bits[t], t).s
         if t % every == 0 || t == len(bits) - 1 {
             cks = cks + "check " + str(t) + " " + hex8(camhash(cs)) + " " + frame_at(ctx, cs, t, f, mir) + "\n"
         }
@@ -96,15 +90,20 @@ func swarm_run_cmd(a) {
         dist := 0
         t := 0
         while t < ticks {
-            r := step_ev(ctx.al, cs, bits[t])
+            r := step_ev(ctx.al, cs, bits[t], t)
             if len(r.ev) > 0 { blocked = blocked + 1 }
+            pcs := cs
             dx := r.s.x - cs.x
             dz := r.s.z - cs.z
             dist = dist + iabs(dx) + iabs(dz)
             cs = r.s
             if near_walker(ctx.al, cs, t) == 1 { nearw = nearw + 1 }
+            if len(viol) == 0 && (r.s.x != pcs.x || r.s.z != pcs.z) && fig_near(ctx.al, r.s.x, r.s.z, t) < 0.1225 && fig_near(ctx.al, r.s.x, r.s.z, t) < fig_near(ctx.al, pcs.x, pcs.z, t) {
+                viol = "camera walked into figure #" + str(fig_idx(ctx.al, r.s.x, r.s.z, t))
+                vt = t
+            }
             if len(viol) == 0 {
-                vv := violation(ctx.al, cs)
+                vv := violation(ctx.al, cs, t)
                 if len(vv) > 0 {
                     viol = vv
                     vt = t

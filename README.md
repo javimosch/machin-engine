@@ -1,4 +1,4 @@
-# eng-read — machin engine seed (headless, deterministic, software 3D)
+# machin-engine (eng-read): headless deterministic software-3D engine seed, in machin
 A decor-plan reader and software renderer written in machin (MFL, >= 0.153). 352x192, integer pixel path, no GPU.
 Scene source of truth: `alley/alley.dec` (decor source; `place prop ...` lines, composed plan in `alley/out`).
 
@@ -24,3 +24,5 @@ A run is a pure function of (scene text, plan text, input bitmasks): camera stat
 Replay file: text, run-length input bitmasks, scene/plan text hashes, a camera-state hash and a 64-bit frame hash per checkpoint.
 Determinism: same results on rbm4 and p22 (goldens recorded on rbm4 pass on p22).
 Needs `./data` -> a dir containing world/ (terroir world), fx/smoke_a.png(+json), glb/{ped_coat,shop_a,shop_b}.glb (not committed; MT-tool outputs, noncommercial licences).
+
+Benchmark: bench/RESULTS.md. Architecture: ENGINE.md.

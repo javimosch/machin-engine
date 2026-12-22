@@ -228,6 +228,7 @@ func load_alley(decpath) (al) {
             al = add_coll(al, px - 0.25, px + 0.25, pz - 0.25, pz + 0.25, "crate@" + str(int(pz * 10.0) / 10) + sidename(sgn))
             m = box(m, px, 0.25, pz, 0.25, 0.25, 0.25, kvf(parts, "yaw", 0.0) * 0.01745, scale3(pal_wall(tone), 120), 0, 0)
         } else if kind == "stool" {
+            al = add_coll(al, px - 0.2, px + 0.2, pz - 0.2, pz + 0.2, "stool@" + str(int(pz * 10.0) / 10) + sidename(sgn))
             m = box(m, px, 0.3, pz, 0.04, 0.3, 0.04, 0.0, rgb(20, 20, 28), 0, 0)
             m = box(m, px, 0.62, pz, 0.17, 0.03, 0.17, 0.0, rgb(150, 54, 96), 0, 0)
         } else if kind == "lantern" {
@@ -304,6 +305,8 @@ func load_alley(decpath) (al) {
             m = quad(m, xa, ty1, pz - tw / 2.0, xa, ty1, pz + tw / 2.0, xb, ty2, pz + tw / 2.0, xb, ty2, pz - tw / 2.0, pal_canopy(tt), 0, 0)
             // angular fold: a second panel hanging off the edge, differently lit
             m = quad(m, xb, ty2, pz - tw / 2.0, xb, ty2, pz + tw / 2.0, xb - sgn * 0.1, ty2 - 0.7, pz + tw / 2.0 - 0.4, xb - sgn * 0.1, ty2 - 0.7, pz - tw / 2.0 + 0.4, scale3(pal_canopy(tt + 3), 85), 0, 0)
+            al = add_coll(al, xb - 0.05, xb + 0.05, pz - tw / 2.0 + 0.05, pz - tw / 2.0 + 0.15, "tarp_pole@" + str(int(pz)) + sidename(sgn))
+            al = add_coll(al, xb - 0.05, xb + 0.05, pz + tw / 2.0 - 0.15, pz + tw / 2.0 - 0.05, "tarp_pole@" + str(int(pz)) + sidename(sgn))
             m = box(m, xb, 1.05, pz - tw / 2.0 + 0.1, 0.03, 1.05, 0.03, 0.0, rgb(24, 24, 32), 0, 0)
             m = box(m, xb, 1.05, pz + tw / 2.0 - 0.1, 0.03, 1.05, 0.03, 0.0, rgb(24, 24, 32), 0, 0)
         } else if kind == "ac" {

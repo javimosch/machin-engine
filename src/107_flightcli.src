@@ -29,6 +29,7 @@ func bot_pick(a, s, t) (b) {
     if nm == "stall" { b = fly_bot_stall(s, t) }
     if nm == "eject" { b = fly_bot_eject(s, t) }
     if nm == "roll" { b = fly_bot_roll(s, t) }
+    if nm == "walk" { b = fly_bot_walk(s, t) }
     if nm == "pad" { b = fly_bot_pad(s, t) }
     if nm == "rollq" { b = fly_bot_rollq(s, t) }
 }

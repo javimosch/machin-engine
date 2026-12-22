@@ -19,6 +19,29 @@ func pilot_spawn(s) (o) {
     o.thr = 0
 }
 
+// U with the ship landed and nearly stopped: step out on its left side, the ship stays parked (brakes on, gear held)
+func pilot_dismount(o, s) (r) {
+    r = o
+    hs := sqrt(float(s.vx) * float(s.vx) + float(s.vz) * float(s.vz)) / 1000.0
+    if s.gct < 2 || hs > 3.0 || iabs(s.vy) > 1500 { return }
+    q := []float{float(o.qx) / 1000000.0, float(o.qy) / 1000000.0, float(o.qz) / 1000000.0, float(o.qw) / 1000000.0}
+    sd := qrot(q[0], q[1], q[2], q[3], 0.0 - 10.5, 0.0, 0.0)
+    x := float(o.x) / 1000.0 + sd[0]
+    z := float(o.z) / 1000.0 + sd[2]
+    r.ej = 3
+    r.et = 0
+    r.ex = int(x * 1000.0)
+    r.ez = int(z * 1000.0)
+    r.ey = int(tr_ground(x, z) * 1000.0)
+    r.evx = 0
+    r.evy = 0
+    r.evz = 0
+    r.eyw = s.yaw
+    r.hy = 0
+    r.hp = 0
+    r.thr = 0
+}
+
 func pilot_step(s, bin, tick) (o) {
     o = s
     dt := 1.0 / 60.0
@@ -36,6 +59,46 @@ func pilot_step(s, bin, tick) (o) {
         o.hp = o.hp - o.hp / 7
     }
     o.et = s.et + 1
+    if s.ej == 3 {
+        // on foot: mouse/arrows turn and look, WASD walk (F runs); steep slopes, water and the ship hull block
+        if !head {
+            o.eyw = s.eyw + dyw * 5
+            o.hp = clampi(s.hp + dpt * 5, 0 - 6000, 6000)
+        }
+        x := float(s.ex) / 1000.0
+        z := float(s.ez) / 1000.0
+        hd := float(o.eyw) * 0.01 * 0.0174533
+        sp := 3.0
+        if (bin & 256) != 0 { sp = 6.5 }
+        fwd := 0.0
+        sid := 0.0
+        if (bin & 1) != 0 { fwd = fwd + 1.0 }
+        if (bin & 2) != 0 { fwd = fwd - 0.6 }
+        if (bin & 8) != 0 { sid = sid + 0.8 }
+        if (bin & 4) != 0 { sid = sid - 0.8 }
+        nx := x + (sin(hd) * fwd + cos(hd) * sid) * sp / 60.0
+        nz := z + (cos(hd) * fwd - sin(hd) * sid) * sp / 60.0
+        g0 := tr_ground(x, z)
+        g1 := tr_ground(nx, nz)
+        sx := float(s.x) / 1000.0
+        sz := float(s.z) / 1000.0
+        d2 := (nx - sx) * (nx - sx) + (nz - sz) * (nz - sz)
+        d0 := (x - sx) * (x - sx) + (z - sz) * (z - sz)
+        ok := g1 - g0 < sp / 60.0 * 1.3 && g1 > WATER_LEVEL() + 0.3 && (d2 > 72.0 || d2 >= d0)
+        if ok { x = nx
+            z = nz }
+        o.ex = int(x * 1000.0)
+        o.ez = int(z * 1000.0)
+        o.ey = int(tr_ground(x, z) * 1000.0)
+        // U again, close to the ship: climb back in
+        if (bin / 4398046511104) % 2 == 1 && s.et > 60 && d0 < 169.0 {
+            o.ej = 0
+            o.et = 0
+            o.hy = 0
+            o.hp = 0
+        }
+        return
+    }
     if s.ej < 3 {
         x := float(s.ex) / 1000.0
         y := float(s.ey) / 1000.0

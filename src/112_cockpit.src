@@ -398,6 +398,8 @@ func fl_hud_pilot(f, s, tick) {
         draw_text(f, 290, 35, "VS " + str(int(vs)), vcol, 1, 230)
         draw_text(f, 290, 44, "AGL " + str(int(agl)), teal, 1, 230)
     } else {
-        draw_text(f, 8, 35, "R  NEW SHIP", amber, 1, 230)
+        if s.ej == 3 {
+            draw_text(f, 8, 35, "WASD WALK  F RUN  U BOARD SHIP (NEAR)  R NEW SHIP", amber, 1, 330)
+        } else { draw_text(f, 8, 35, "R  NEW SHIP", amber, 1, 230) }
     }
 }

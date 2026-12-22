@@ -232,6 +232,8 @@ func ship_step(s, bits0, tick) (o) {
     bin := bits0
     bits := bits0 % 1099511627776
     eject := (bits0 / 1099511627776) % 2 == 1
+    halt := (bits0 / 2199023255552) % 2 == 1
+    dis := (bits0 / 4398046511104) % 2 == 1
     if s.ej > 0 || eject { bits = 0 }
     dt := 1.0 / 60.0
     m := SH_MASS()
@@ -260,9 +262,11 @@ func ship_step(s, bits0, tick) (o) {
     // throttle: -30 % (reverse) .. 100 %
     if (bits & 1) != 0 { o.thr = clampi(o.thr + 8, 0 - 300, 1000) }
     if (bits & 2) != 0 { o.thr = clampi(o.thr - 8, 0 - 300, 1000) }
+    if halt && s.ej == 0 { o.thr = 0 }
     // landing gear: 0..1000 extension, ~2 s to move
     gt := 0
     if (bits & 16384) != 0 { gt = 1000 }
+    if s.ej > 0 || eject { gt = o.gear }
     if o.gear < gt { o.gear = clampi(o.gear + 8, 0, 1000) } else if o.gear > gt { o.gear = clampi(o.gear - 8, 0, 1000) }
     if s.ej > 0 || eject {
         gt = o.gear
@@ -344,6 +348,11 @@ func ship_step(s, bits0, tick) (o) {
         }
         fw[1] = fw[1] + m * 9.81 + m * 1.6 * (vcmd - vy)
     }
+    // halt: the thrusters cancel the horizontal speed (up to 6 m/s2), a parking-brake for the air too
+    if halt && s.ej == 0 {
+        fw[0] = fw[0] + m * clampf(0.0 - vx * 1.5, 0.0 - 6.0, 6.0)
+        fw[2] = fw[2] + m * clampf(0.0 - vz * 1.5, 0.0 - 6.0, 6.0)
+    }
     // angular control: rate commands from the stick (analog) and keys, followed by a limited-torque PD controller
     dyw := (bits / 65536) % 4096
     if dyw >= 2048 { dyw = dyw - 4096 }
@@ -393,7 +402,9 @@ func ship_step(s, bits0, tick) (o) {
     tby = tby + qd * S * bspan * 0.35 * beta - qd * S * bspan * 0.8 * bspan / (2.0 * V + 20.0) * wb[1] * 0.4
     tbz = tbz - qd * S * bspan * 0.4 * bspan / (2.0 * V + 20.0) * wb[2] * 0.4
     tw := qrot(qx, qy, qz, qw, tbx, tby, tbz)
-    gf := gear_forces(o.gear, qx, qy, qz, qw, px, py, pz, vx, vy, vz, wx, wy, wz, bits, cmdyaw / 0.9)
+    gbits := bits
+    if s.ej > 0 { gbits = bits | 32768 }
+    gf := gear_forces(o.gear, qx, qy, qz, qw, px, py, pz, vx, vy, vz, wx, wy, wz, gbits, cmdyaw / 0.9)
     jx_ship_force(fw[0] + gf[0], fw[1] + gf[1], fw[2] + gf[2], tw[0] + gf[3], tw[1] + gf[4], tw[2] + gf[5])
     jx_step(dt)
     imp := jx_impact()
@@ -423,10 +434,12 @@ func ship_step(s, bits0, tick) (o) {
         o.gct = 0
         o = ship_read(o, tick)
     }
-    if s.ej > 0 {
-        o = pilot_step(o, bin, tick)
-    } else if eject {
+    if s.ej == 0 && eject {
         o = pilot_spawn(o)
+    } else if s.ej == 0 && dis {
+        o = pilot_dismount(o, s)
+    } else if s.ej > 0 {
+        o = pilot_step(o, bin, tick)
     }
 }
 
@@ -442,16 +455,21 @@ func fl_cam_of(s, tick) (c) {
         pt := float(s.hp) * 0.01 * 0.0174533 - 0.12
         cx := float(s.ex) / 1000.0
         cy := float(s.ey) / 1000.0 + 0.9
+        if s.ej == 3 { cy = cy + 0.75 }
         cz := float(s.ez) / 1000.0
         if s.ej == 1 || s.view == 1 {
             dback := 9.0
-            if s.ej >= 2 {
+            if s.ej == 3 {
+                dback = 4.5
+                pt = pt + 0.12
+            } else if s.ej >= 2 {
                 dback = 14.0
                 pt = pt + 0.3
             } else { pt = pt - 0.1 }
             cx = cx - sin(hd) * dback
             cz = cz - cos(hd) * dback
             cy = cy + 3.0
+            if s.ej == 3 { cy = cy - 1.6 }
         }
         c = Cam{cx, cy, cz, hd, pt, 352.0 / 2.0 / tan(32.0 * 0.0174533), 352, 192, cos(hd), sin(hd), cos(pt), sin(pt), 1.0, 0.0, 100000000.0}
         return
@@ -577,6 +595,14 @@ func fly_bot_eject(s, t) (b) {
     if s.ej == 2 && s.et > 100 { b = b + 1 }
 }
 
+// land rolling with the halt assist, step out at t=600, walk forward 3 s, turn around-ish (stay close), board again at t=1200
+func fly_bot_walk(s, t) (b) {
+    b = 16384 + 2199023255552
+    if s.gct >= 1 { b = b | 32768 }
+    if t == 600 { b = b + 4398046511104 }
+    if t > 600 && t < 700 { b = 1 }
+    if t == 1200 { b = 4398046511104 }
+}
 func fly_bot_roll(s, t) (b) {
     b = 16384
     if s.gct >= 1 { b = b | 32768 }

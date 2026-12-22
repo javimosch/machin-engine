@@ -49,6 +49,11 @@ o=$($E fly-trace --bot roll --at 3400,1455,27,0,30 --ticks 361 --every 360 | tai
 echo "$o" | grep -q 'crashes=0' && echo "$o" | grep -q 'gct=3' && echo "$o" | grep -q 'spd=[0-2] ' && ok "gear: rolling landing on the pad stops without a crash" || bad "gear landing: $o"
 o=$($E fly-trace --bot roll --at 3400,1455,140,0,0 --ticks 121 --every 120 | tail -1)
 echo "$o" | grep -q 'crashes=1' && ok "gear: a 14 m drop still crashes" || bad "gear hard drop: $o"
+# halt + dismount + walk + board: lands rolling with HALT, steps out at t=600 (ej=3), walks, boards at t=1200 (ej=0)
+o=$($E fly-trace --bot walk --at 3400,1455,27,0,30 --ticks 801 --every 800 | tail -1)
+echo "$o" | grep -q 'ej=3' && echo "$o" | grep -q 'spd=0 ' && ok "dismount: halt, step out, walk on foot" || bad "dismount: $o"
+o=$($E fly-trace --bot walk --at 3400,1455,27,0,30 --ticks 1301 --every 1300 | tail -1)
+echo "$o" | grep -q 'ej=0' && echo "$o" | grep -q 'crashes=0' && ok "board: back in the ship after walking" || bad "board: $o"
 # eject: seat, parachute, soft landing on foot; the wreck is left alone (no respawn)
 o=$($E fly-trace --bot eject --ticks 4201 --every 4200 | tail -1)
 echo "$o" | grep -q 'ej=3' && echo "$o" | grep -q 'crashes=0' && ok "eject: seat, canopy, safe landing on foot" || bad "eject: $o"

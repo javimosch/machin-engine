@@ -32,11 +32,12 @@ func umbrella_mesh(m, x, z, umb) (r) {
 func absf(v) (r) { r = v
     if v < 0.0 { r = 0.0 - v } }
 
+// figures walk a loop the whole length of the lane and wrap at the two closed ends (behind the near wall / inside the far haze)
 func wrapz(z0, dz) (r) {
-    span := 46.0
-    t := z0 - 4.0 + dz
+    span := 80.0
+    t := z0 + 3.0 + dz
     n := floor(t / span)
-    r = 4.0 + t - n * span
+    r = 0.0 - 3.0 + t - n * span
 }
 
 func dyn_mesh(al, tick, camz) (out) {

@@ -55,6 +55,13 @@ func cam_step(s, bits) (o) {
         o.z = o.z - fx }
     if (bits & IN_STRAFE_L()) != 0 { o.x = o.x - fz
         o.z = o.z + fx }
+    // analog look (mouse): bits 16..27 signed yaw delta, bits 28..39 signed pitch delta, in 0.05 degree units per tick
+    dyw := (bits / 65536) % 4096
+    if dyw >= 2048 { dyw = dyw - 4096 }
+    dpt := (bits / 268435456) % 4096
+    if dpt >= 2048 { dpt = dpt - 4096 }
+    o.yaw = o.yaw + dyw * 5
+    o.pit = clampi(o.pit + dpt * 5, 0 - 3000, 3000)
     if (bits & IN_TURN_L()) != 0 { o.yaw = o.yaw - 100 }
     if (bits & IN_TURN_R()) != 0 { o.yaw = o.yaw + 100 }
     if (bits & IN_PITCH_UP()) != 0 { o.pit = clampi(o.pit + 20, 0 - 3000, 3000) }
@@ -88,6 +95,10 @@ func in_names(bits) (s) {
             s = s + nm[k]
         }
         k = k + 1
+    }
+    if bits / 65536 != 0 {
+        if len(s) > 0 { s = s + "+" }
+        s = s + "LOOK"
     }
     if len(s) == 0 { s = "-" }
 }

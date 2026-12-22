@@ -66,14 +66,14 @@ for k in range(9):
     z=2+k*7+R.uniform(-1.5,1.5)
     L.append("place prop wire %s y=%.1f sag=%.2f"%(at(0,z),R.uniform(6.0,9.0),R.uniform(0.3,0.7)))
 # pedestrians in three lanes (x metres): same speed per lane, spacing = span/n, so nobody overlaps at any tick
-SPAN=46.0
+SPAN=80.0
 def lane(x,dirn,n,z0,umb_p,tag):
     for i in range(n):
-        zz=4.0+((z0-4.0+i*SPAN/n)%SPAN)
+        zz=-3.0+((z0+3.0+i*SPAN/n)%SPAN)
         umb=R.randrange(6) if R.random()<umb_p else -1
         L.append("place prop walker %s yaw=%d coat=%d umbrella=%d speed=1.30 phase=%.2f"%(at(x,zz),dirn,R.randrange(6),umb,R.random()))
-lane(-0.55,180,10,9.8+SPAN/20,0.8,'L')    # toward the camera, with the bike in between
-lane(0.55,0,10,6.0,0.8,'R')               # away
-lane(0.0,180,8,12.0,0.0,'C')
+lane(-0.55,180,8,9.8+SPAN/16,0.8,'L')    # toward the camera, with the bike in between
+lane(0.55,0,8,6.0,0.8,'R')               # away
+lane(0.0,180,4,12.0,0.0,'C')
 open('alley/alley.dec','w').write("\n".join(L)+"\n")
 print(len(L),"lines")

@@ -375,9 +375,9 @@ func shade_mesh(m, lights, cx, cy, cz) (out) {
             nz = 0.0 - nz
         }
         // cold ambient plus a faint top-down sky term
-        rr := 50.0 + 16.0 * ny
-        gg := 60.0 + 18.0 * ny
-        bb := 96.0 + 22.0 * ny
+        rr := 58.0 + 16.0 * ny
+        gg := 72.0 + 18.0 * ny
+        bb := 110.0 + 22.0 * ny
         k := 0
         while k < len(lights) {
             l := lights[k]

@@ -318,7 +318,7 @@ func render_street(sc, al, cam, f, mir, tick) {
     }
     q5 := now_ms()
     // depth fog toward the haze colour (visibility in metres)
-    fogc := rgb(38, 32, 74)
+    fogc := rgb(30, 52, 78)
     i := 0
     while i < W * H {
         zi2 := f.z[i]
@@ -330,7 +330,7 @@ func render_street(sc, al, cam, f, mir, tick) {
         i = i + 1
     }
     q6 := now_ms()
-    blur_add(f, 70)
+    blur_add(f, 95)
     q7 := now_ms()
     // rain streaks
     n := 320 * rain / 1000

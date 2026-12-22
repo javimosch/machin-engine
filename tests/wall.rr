@@ -5,8 +5,8 @@ ticks 200
 every 50
 bot wall
 inputs 1:40 4:160
-check 0 90f95fc1 6e12f4c7e29cdea6
-check 50 546b2bc6 f5dcbe084c906cbb
-check 100 1e995e21 28cd15af424e5ff5
-check 150 1e995e21 05f142b71faab0c8
-check 199 1e995e21 cffb6725783c007f
+check 0 90f95fc1 daf8db76be36350e
+check 50 546b2bc6 ff88ec724d042419
+check 100 1e995e21 10f77b21678d00b1
+check 150 1e995e21 f2d4a5291b5638d5
+check 199 1e995e21 5764be1f2e519cb5

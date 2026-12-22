@@ -27,7 +27,7 @@ Needs `./data` -> a dir containing world/ (terroir world), fx/smoke_a.png(+json)
 
 Benchmark: bench/RESULTS.md. Architecture: ENGINE.md.
 
-Flight: `eng-read fly-shot --tick N -o f.png`, `fly-trace --bot follow|land|stall`, `fly-record/fly-verify/fly-golden`, `fly-serve` (live, parallel renderers; see bench/fly-restart-p22.sh). Needs Jolt (ENGINE.md).
+Flight: `eng-read fly-shot --tick N -o f.png`, `fly-trace --bot follow|land|stall`, `fly-record/fly-verify/fly-golden`, `fly-serve` (live, parallel renderers). Needs Jolt (ENGINE.md).
 
 ## Licence and third-party
 Code: MIT (see LICENSE). `assets/skin/humanoid.skin`: from machin-carto-bauges (MIT). `assets/fx/*` are flipbooks baked with etincelle (PolyForm Noncommercial; sources in `assets/fx/land.fx`). Physics: JoltPhysics v5.2.0 (MIT), fetched by `jolt/build-jolt.sh`, not vendored. The two sample scenarios under `scenarios/` are demos of the `.dec` scenario format (decor).

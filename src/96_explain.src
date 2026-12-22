@@ -270,10 +270,10 @@ func profile_cmd(a) {
 }
 
 func json_prof(sc) (s) {
-    nm := []string{"dyn", "shade", "mirror", "main", "steam", "fog", "bloom", "rain_crt"}
+    nm := []string{"dyn", "shade", "mirror", "main", "steam", "fog", "bloom", "rain_crt", "main_clear_sky", "main_static", "main_dyn", "mirror_static"}
     s = "{"
     k := 0
-    while k < 8 {
+    while k < 12 {
         if k > 0 { s = s + "," }
         s = s + "\"" + nm[k] + "\":" + str(sc.prof[k])
         k = k + 1

@@ -48,6 +48,7 @@ type GModel struct {
     arot []float
     atr []float
     anim int
+    pcache [][]float
 }
 
 func lin2srgb(v) (c) {
@@ -538,6 +539,11 @@ func glb_anim(g, p, binoff, doc, js) (r) {
         ch = ch + 1
     }
     r.anim = 1
+    kq := 0
+    while kq < nk {
+        r.pcache = append(r.pcache, []float{})
+        kq = kq + 1
+    }
 }
 
 // affine 3x4 (row-major r00 r01 r02 tx r10 ... ) product a * b
@@ -612,10 +618,56 @@ func pose_mats(g, tau) (sm) {
 }
 
 func gmodel_empty() (g) {
-    g = GModel{[]float{}, []int{}, []int{}, 0.0, 0.0, 0.0, 0.0, 0, "", []float{}, []int{}, []int{}, []Img{}, []int{}, []float{}, []int{}, 0, []int{}, []float{}, []float{}, 0, []float{}, []float{}, []float{}, 0}
+    g = GModel{[]float{}, []int{}, []int{}, 0.0, 0.0, 0.0, 0.0, 0, "", []float{}, []int{}, []int{}, []Img{}, []int{}, []float{}, []int{}, 0, []int{}, []float{}, []float{}, 0, []float{}, []float{}, []float{}, 0, [][]float{}}
 }
 
 func skin_tone(k) (c) {
     a := []int{rgb(118, 80, 62), rgb(146, 102, 78), rgb(92, 62, 50)}
     c = a[k % 3]
+}
+
+// posed model-space vertices (nt*9 floats) for animation frame k, cached across instances and frames
+func posed_frame(g, k) (pv) {
+    pv = g.pcache[k]
+    if len(pv) > 0 { return pv }
+    sm := pose_mats(g, g.times[k])
+    pv = []float{}
+    nt := len(g.col)
+    t := 0
+    while t < nt {
+        q := 0
+        while q < 3 {
+            px0 := g.v[t * 9 + q * 3]
+            py0 := g.v[t * 9 + q * 3 + 1]
+            pz0 := g.v[t * 9 + q * 3 + 2]
+            vi4 := (t * 3 + q) * 4
+            sx := 0.0
+            sy := 0.0
+            sz := 0.0
+            wsum := 0.0
+            wi := 0
+            while wi < 4 {
+                wgt := g.wt[vi4 + wi]
+                if wgt > 0.0 {
+                    jb := g.jn[vi4 + wi] * 12
+                    sx = sx + wgt * (sm[jb] * px0 + sm[jb + 1] * py0 + sm[jb + 2] * pz0 + sm[jb + 3])
+                    sy = sy + wgt * (sm[jb + 4] * px0 + sm[jb + 5] * py0 + sm[jb + 6] * pz0 + sm[jb + 7])
+                    sz = sz + wgt * (sm[jb + 8] * px0 + sm[jb + 9] * py0 + sm[jb + 10] * pz0 + sm[jb + 11])
+                    wsum = wsum + wgt
+                }
+                wi = wi + 1
+            }
+            if wsum > 0.0 {
+                px0 = sx / wsum
+                py0 = sy / wsum
+                pz0 = sz / wsum
+            }
+            pv = append(pv, px0)
+            pv = append(pv, py0)
+            pv = append(pv, pz0)
+            q = q + 1
+        }
+        t = t + 1
+    }
+    g.pcache[k] = pv
 }

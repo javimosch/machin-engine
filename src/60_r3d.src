@@ -94,14 +94,16 @@ func box(m, cx, cy, cz, hx, hy, hz, yaw, col, kind, em) (r) {
     }
     wy := []float{cy - hy, cy - hy, cy - hy, cy - hy, cy + hy, cy + hy, cy + hy, cy + hy}
     r = m
-    fs := []int{0, 1, 2, 3, 4, 5, 6, 7, 0, 1, 5, 4, 1, 2, 6, 5, 2, 3, 7, 6, 3, 0, 4, 7}
+    fs := []int{0, 1, 2, 3, 4, 7, 6, 5, 0, 4, 5, 1, 3, 2, 6, 7, 1, 5, 6, 2, 0, 3, 7, 4}
     f := 0
     while f < 6 {
         a := fs[f * 4 + 0]
         b := fs[f * 4 + 1]
         c := fs[f * 4 + 2]
         d := fs[f * 4 + 3]
-        r = quad(r, wx[a], wy[a], wz[a], wx[b], wy[b], wz[b], wx[c], wy[c], wz[c], wx[d], wy[d], wz[d], col, kind, em)
+        qk := kind
+        if kind == 0 { qk = 3 }
+        r = quad(r, wx[a], wy[a], wz[a], wx[b], wy[b], wz[b], wx[c], wy[c], wz[c], wx[d], wy[d], wz[d], col, qk, em)
         f = f + 1
     }
 }
@@ -178,9 +180,48 @@ func to_cam(cam, x, y, z) (o) {
 
 // fill one projected triangle. sx,sy in 1/16 pixel; iz inverse depth ints
 // mode 0 plain colour, 1 wet ground (reads mirror fb), 2 translucent alpha, glow>0 writes emissive
-func fill(f, sx0, sy0, iz0, sx1, sy1, iz1, sx2, sy2, iz2, col, mode, alpha, glow, mir, tick, tx, vc) {
+func fdiv(a, b) (q) {
+    q = a / b
+    if a % b != 0 && a < 0 { q = q - 1 }
+}
+func cdiv(a, b) (q) { q = 0 - fdiv(0 - a, b) }
+
+// triangle fill: incremental edge functions and attributes, per-row span from the three half-planes (no per-pixel inside test)
+func fill(f, sx0, sy0, iz0, sx1, sy1, iz1, sx2, sy2, iz2, col, mode, alpha, glow, mir, tick, tx, vc, cull) {
     area := (sx1 - sx0) * (sy2 - sy0) - (sx2 - sx0) * (sy1 - sy0)
     if area == 0 { return }
+    if cull == 1 && area < 0 { return }
+    if cull == 2 && area > 0 { return }
+    c0 := vc.c0
+    c1 := vc.c1
+    c2 := vc.c2
+    tu0 := tx.u0
+    tv0 := tx.v0
+    tu1 := tx.u1
+    tv1 := tx.v1
+    tu2 := tx.u2
+    tv2 := tx.v2
+    if area < 0 {
+        area = 0 - area
+        t1 := sx1
+        sx1 = sx2
+        sx2 = t1
+        t1 = sy1
+        sy1 = sy2
+        sy2 = t1
+        t1 = iz1
+        iz1 = iz2
+        iz2 = t1
+        t1 = c1
+        c1 = c2
+        c2 = t1
+        t1 = tu1
+        tu1 = tu2
+        tu2 = t1
+        t1 = tv1
+        tv1 = tv2
+        tv2 = t1
+    }
     minx := sx0
     if sx1 < minx { minx = sx1 }
     if sx2 < minx { minx = sx2 }
@@ -198,28 +239,72 @@ func fill(f, sx0, sy0, iz0, sx1, sy1, iz1, sx2, sy2, iz2, col, mode, alpha, glow
     x1 := clampi(maxx / 16 + 1, 0, f.w - 1)
     y0 := clampi(miny / 16, 0, f.h - 1)
     y1 := clampi(maxy / 16 + 1, 0, f.h - 1)
+    s0 := sy1 - sy2
+    s1 := sy2 - sy0
+    s2 := sy0 - sy1
+    fa := float(area)
+    fs0 := float(s0) * 16.0 / fa
+    fs1 := float(s1) * 16.0 / fa
+    fs2 := float(s2) * 16.0 / fa
+    zs := fs0 * float(iz0) + fs1 * float(iz1) + fs2 * float(iz2)
+    rs := 0.0
+    gs := 0.0
+    bs := 0.0
+    if vc.on == 1 {
+        rs = fs0 * float(cr(c0)) + fs1 * float(cr(c1)) + fs2 * float(cr(c2))
+        gs = fs0 * float(cg(c0)) + fs1 * float(cg(c1)) + fs2 * float(cg(c2))
+        bs = fs0 * float(cb(c0)) + fs1 * float(cb(c1)) + fs2 * float(cb(c2))
+    }
+    us := 0.0
+    vs := 0.0
+    if tx.on == 1 {
+        us = fs0 * float(tu0) + fs1 * float(tu1) + fs2 * float(tu2)
+        vs = fs0 * float(tv0) + fs1 * float(tv1) + fs2 * float(tv2)
+    }
     py := y0
     while py <= y1 {
-        px := x0
-        while px <= x1 {
-            qx := px * 16 + 8
-            qy := py * 16 + 8
-            w0 := (sx1 - qx) * (sy2 - qy) - (sx2 - qx) * (sy1 - qy)
-            w1 := (sx2 - qx) * (sy0 - qy) - (sx0 - qx) * (sy2 - qy)
+        qy := py * 16 + 8
+        cc0 := sx1 * (sy2 - qy) - sx2 * (sy1 - qy)
+        cc1 := sx2 * (sy0 - qy) - sx0 * (sy2 - qy)
+        cc2 := area - cc0 - cc1
+        lo := x0
+        hi := x1
+        ok := 1
+        if s0 == 0 { if cc0 < 0 { ok = 0 } } else if s0 > 0 { lo = maxi(lo, cdiv(cdiv(0 - cc0, s0) - 8, 16)) } else { hi = mini(hi, fdiv(fdiv(cc0, 0 - s0) - 8, 16)) }
+        if s1 == 0 { if cc1 < 0 { ok = 0 } } else if s1 > 0 { lo = maxi(lo, cdiv(cdiv(0 - cc1, s1) - 8, 16)) } else { hi = mini(hi, fdiv(fdiv(cc1, 0 - s1) - 8, 16)) }
+        if s2 == 0 { if cc2 < 0 { ok = 0 } } else if s2 > 0 { lo = maxi(lo, cdiv(cdiv(0 - cc2, s2) - 8, 16)) } else { hi = mini(hi, fdiv(fdiv(cc2, 0 - s2) - 8, 16)) }
+        if ok == 1 && lo <= hi {
+            qx := lo * 16 + 8
+            w0 := s0 * qx + cc0
+            w1 := s1 * qx + cc1
             w2 := area - w0 - w1
-            inside := 0
-            if area > 0 { if w0 >= 0 && w1 >= 0 && w2 >= 0 { inside = 1 } } else { if w0 <= 0 && w1 <= 0 && w2 <= 0 { inside = 1 } }
-            if inside == 1 {
-                iz := (w0 * iz0 + w1 * iz1 + w2 * iz2) / area
-                at := py * f.w + px
+            fw0 := float(w0) / fa
+            fw1 := float(w1) / fa
+            fw2 := float(w2) / fa
+            zf := fw0 * float(iz0) + fw1 * float(iz1) + fw2 * float(iz2)
+            rf := 0.0
+            gf := 0.0
+            bf := 0.0
+            if vc.on == 1 {
+                rf = fw0 * float(cr(c0)) + fw1 * float(cr(c1)) + fw2 * float(cr(c2))
+                gf = fw0 * float(cg(c0)) + fw1 * float(cg(c1)) + fw2 * float(cg(c2))
+                bf = fw0 * float(cb(c0)) + fw1 * float(cb(c1)) + fw2 * float(cb(c2))
+            }
+            uf := 0.0
+            vf := 0.0
+            if tx.on == 1 {
+                uf = fw0 * float(tu0) + fw1 * float(tu1) + fw2 * float(tu2)
+                vf = fw0 * float(tv0) + fw1 * float(tv1) + fw2 * float(tv2)
+            }
+            px := lo
+            at := py * f.w + px
+            while px <= hi {
+                iz := int(zf)
                 if iz > f.z[at] {
                     pcol := col
-                    if vc.on == 1 {
-                        pcol = rgb((w0 * cr(vc.c0) + w1 * cr(vc.c1) + w2 * cr(vc.c2)) / area, (w0 * cg(vc.c0) + w1 * cg(vc.c1) + w2 * cg(vc.c2)) / area, (w0 * cb(vc.c0) + w1 * cb(vc.c1) + w2 * cb(vc.c2)) / area)
-                    }
+                    if vc.on == 1 { pcol = rgb(int(rf), int(gf), int(bf)) }
                     out := pcol
                     if mode == 1 {
-                        // puddle mask: blocky noise makes some cobbles mirror-like and some dull
                         nz := hh(px / 4 + 17, py / 3 + 5) % 100
                         refl := 28
                         if nz < 42 { refl = 82 }
@@ -238,10 +323,8 @@ func fill(f, sx0, sy0, iz0, sx1, sy1, iz1, sx2, sy2, iz2, col, mode, alpha, glow
                         if glow > 0 { f.e[at] = mix(f.e[at], pcol, alpha) }
                     } else {
                         if tx.on == 1 {
-                            uu := (w0 * tx.u0 + w1 * tx.u1 + w2 * tx.u2) / area
-                            vv := (w0 * tx.v0 + w1 * tx.v1 + w2 * tx.v2) / area
-                            ix := ((uu * tx.im.w) / 1024) % tx.im.w
-                            iy := ((vv * tx.im.h) / 1024) % tx.im.h
+                            ix := ((int(uf) * tx.im.w) / 1024) % tx.im.w
+                            iy := ((int(vf) * tx.im.h) / 1024) % tx.im.h
                             if ix < 0 { ix = ix + tx.im.w }
                             if iy < 0 { iy = iy + tx.im.h }
                             tc := tx.im.px[iy * tx.im.w + ix] % 16777216
@@ -252,12 +335,23 @@ func fill(f, sx0, sy0, iz0, sx1, sy1, iz1, sx2, sy2, iz2, col, mode, alpha, glow
                         if glow > 0 { f.e[at] = out } else { f.e[at] = 0 }
                     }
                 }
+                zf = zf + zs
+                rf = rf + rs
+                gf = gf + gs
+                bf = bf + bs
+                uf = uf + us
+                vf = vf + vs
+                px = px + 1
+                at = at + 1
             }
-            px = px + 1
         }
         py = py + 1
     }
 }
+func maxi(a, b) (r) { r = a
+    if b > a { r = b } }
+func mini(a, b) (r) { r = a
+    if b < a { r = b } }
 
 func proj_x(cam, x, z) (s) { s = int((float(cam.w) / 2.0 + x / z * cam.focal) * 16.0) }
 func proj_y(cam, y, z) (s) { s = int((float(cam.h) / 2.0 - y / z * cam.focal) * 16.0) }
@@ -289,7 +383,7 @@ func draw_tri(f, cam, a, b, c, col, mode, alpha, glow, mir, tick) {
         p0 := ps[0]
         p1 := ps[j]
         p2 := ps[j + 1]
-        fill(f, proj_x(cam, p0[0], p0[2]), proj_y(cam, p0[1], p0[2]), int(1048576.0 / p0[2]), proj_x(cam, p1[0], p1[2]), proj_y(cam, p1[1], p1[2]), int(1048576.0 / p1[2]), proj_x(cam, p2[0], p2[2]), proj_y(cam, p2[1], p2[2]), int(1048576.0 / p2[2]), col, mode, alpha, glow, mir, tick, txo, vco)
+        fill(f, proj_x(cam, p0[0], p0[2]), proj_y(cam, p0[1], p0[2]), int(1048576.0 / p0[2]), proj_x(cam, p1[0], p1[2]), proj_y(cam, p1[1], p1[2]), int(1048576.0 / p1[2]), proj_x(cam, p2[0], p2[2]), proj_y(cam, p2[1], p2[2]), int(1048576.0 / p2[2]), col, mode, alpha, glow, mir, tick, txo, vco, 0)
         j = j + 1
     }
 }

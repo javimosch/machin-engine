@@ -175,7 +175,7 @@ place prop lantern at=2000.90,1994.40 y=2.5 col=3
 place prop stool at=2000.95,1993.90
 place prop stool at=2000.95,1993.00
 place prop stool at=2000.95,1991.90
-place prop bike at=1999.45,1990.20 yaw=180 speed=0.50
+place prop bike at=1999.45,1990.20 yaw=180 speed=1.30
 place prop ac at=1997.70,1996.50 y=5.9 side=L
 place prop ac at=2002.30,1994.00 y=4.8 side=R
 place prop ac at=1997.70,1990.50 y=4.7 side=L
@@ -192,8 +192,6 @@ place prop pipe at=2002.33,1986.20 side=R h=9
 place prop barrel at=2001.90,1997.40
 place prop barrel at=1998.10,1988.20
 place prop barrel at=2001.90,1983.50
-place prop glb at=2008.20,1960.00 yaw=-90 model=shop_a height=24
-place prop glb at=1991.80,1954.00 yaw=90 model=shop_b height=24
 place prop wire at=2000.00,1996.80 y=3.7 sag=0.47
 place prop wire at=2000.00,1994.60 y=4.4 sag=0.32
 place prop wire at=2000.00,1992.00 y=3.7 sag=0.39
@@ -207,31 +205,31 @@ place prop wire at=2000.00,1962.05 y=8.3 sag=0.32
 place prop wire at=2000.00,1954.54 y=6.3 sag=0.50
 place prop wire at=2000.00,1949.58 y=6.8 sag=0.55
 place prop wire at=2000.00,1942.66 y=8.4 sag=0.56
-place prop walker at=1999.45,1987.90 yaw=180 coat=5 umbrella=-1 speed=0.50 phase=0.07
-place prop walker at=1999.45,1983.30 yaw=180 coat=0 umbrella=-1 speed=0.50 phase=0.26
-place prop walker at=1999.45,1978.70 yaw=180 coat=4 umbrella=5 speed=0.50 phase=0.59
-place prop walker at=1999.45,1974.10 yaw=180 coat=2 umbrella=0 speed=0.50 phase=0.72
-place prop walker at=1999.45,1969.50 yaw=180 coat=2 umbrella=0 speed=0.50 phase=0.52
-place prop walker at=1999.45,1964.90 yaw=180 coat=0 umbrella=5 speed=0.50 phase=0.91
-place prop walker at=1999.45,1960.30 yaw=180 coat=5 umbrella=-1 speed=0.50 phase=0.64
-place prop walker at=1999.45,1955.70 yaw=180 coat=1 umbrella=-1 speed=0.50 phase=0.45
-place prop walker at=1999.45,1951.10 yaw=180 coat=0 umbrella=4 speed=0.50 phase=0.71
-place prop walker at=1999.45,1992.50 yaw=180 coat=5 umbrella=-1 speed=0.50 phase=0.07
-place prop walker at=2000.55,1994.00 yaw=0 coat=2 umbrella=-1 speed=0.50 phase=0.58
-place prop walker at=2000.55,1989.40 yaw=0 coat=3 umbrella=-1 speed=0.50 phase=0.04
-place prop walker at=2000.55,1984.80 yaw=0 coat=3 umbrella=5 speed=0.50 phase=0.08
-place prop walker at=2000.55,1980.20 yaw=0 coat=4 umbrella=-1 speed=0.50 phase=0.52
-place prop walker at=2000.55,1975.60 yaw=0 coat=4 umbrella=4 speed=0.50 phase=0.94
-place prop walker at=2000.55,1971.00 yaw=0 coat=2 umbrella=1 speed=0.50 phase=0.04
-place prop walker at=2000.55,1966.40 yaw=0 coat=4 umbrella=-1 speed=0.50 phase=0.83
-place prop walker at=2000.55,1961.80 yaw=0 coat=3 umbrella=4 speed=0.50 phase=0.92
-place prop walker at=2000.55,1957.20 yaw=0 coat=0 umbrella=3 speed=0.50 phase=0.92
-place prop walker at=2000.55,1952.60 yaw=0 coat=5 umbrella=2 speed=0.50 phase=0.20
-place prop walker at=2000.00,1988.00 yaw=180 coat=1 umbrella=-1 speed=0.50 phase=0.60
-place prop walker at=2000.00,1982.25 yaw=180 coat=4 umbrella=-1 speed=0.50 phase=0.73
-place prop walker at=2000.00,1976.50 yaw=180 coat=0 umbrella=-1 speed=0.50 phase=0.87
-place prop walker at=2000.00,1970.75 yaw=180 coat=2 umbrella=-1 speed=0.50 phase=0.18
-place prop walker at=2000.00,1965.00 yaw=180 coat=4 umbrella=-1 speed=0.50 phase=0.01
-place prop walker at=2000.00,1959.25 yaw=180 coat=1 umbrella=-1 speed=0.50 phase=0.11
-place prop walker at=2000.00,1953.50 yaw=180 coat=4 umbrella=-1 speed=0.50 phase=0.27
-place prop walker at=2000.00,1993.75 yaw=180 coat=0 umbrella=-1 speed=0.50 phase=0.44
+place prop walker at=1999.45,1987.90 yaw=180 coat=5 umbrella=-1 speed=1.30 phase=0.07
+place prop walker at=1999.45,1983.30 yaw=180 coat=0 umbrella=-1 speed=1.30 phase=0.26
+place prop walker at=1999.45,1978.70 yaw=180 coat=4 umbrella=5 speed=1.30 phase=0.59
+place prop walker at=1999.45,1974.10 yaw=180 coat=2 umbrella=0 speed=1.30 phase=0.72
+place prop walker at=1999.45,1969.50 yaw=180 coat=2 umbrella=0 speed=1.30 phase=0.52
+place prop walker at=1999.45,1964.90 yaw=180 coat=0 umbrella=5 speed=1.30 phase=0.91
+place prop walker at=1999.45,1960.30 yaw=180 coat=5 umbrella=-1 speed=1.30 phase=0.64
+place prop walker at=1999.45,1955.70 yaw=180 coat=1 umbrella=-1 speed=1.30 phase=0.45
+place prop walker at=1999.45,1951.10 yaw=180 coat=0 umbrella=4 speed=1.30 phase=0.71
+place prop walker at=1999.45,1992.50 yaw=180 coat=5 umbrella=-1 speed=1.30 phase=0.07
+place prop walker at=2000.55,1994.00 yaw=0 coat=2 umbrella=-1 speed=1.30 phase=0.58
+place prop walker at=2000.55,1989.40 yaw=0 coat=3 umbrella=-1 speed=1.30 phase=0.04
+place prop walker at=2000.55,1984.80 yaw=0 coat=3 umbrella=5 speed=1.30 phase=0.08
+place prop walker at=2000.55,1980.20 yaw=0 coat=4 umbrella=-1 speed=1.30 phase=0.52
+place prop walker at=2000.55,1975.60 yaw=0 coat=4 umbrella=4 speed=1.30 phase=0.94
+place prop walker at=2000.55,1971.00 yaw=0 coat=2 umbrella=1 speed=1.30 phase=0.04
+place prop walker at=2000.55,1966.40 yaw=0 coat=4 umbrella=-1 speed=1.30 phase=0.83
+place prop walker at=2000.55,1961.80 yaw=0 coat=3 umbrella=4 speed=1.30 phase=0.92
+place prop walker at=2000.55,1957.20 yaw=0 coat=0 umbrella=3 speed=1.30 phase=0.92
+place prop walker at=2000.55,1952.60 yaw=0 coat=5 umbrella=2 speed=1.30 phase=0.20
+place prop walker at=2000.00,1988.00 yaw=180 coat=1 umbrella=-1 speed=1.30 phase=0.60
+place prop walker at=2000.00,1982.25 yaw=180 coat=4 umbrella=-1 speed=1.30 phase=0.73
+place prop walker at=2000.00,1976.50 yaw=180 coat=0 umbrella=-1 speed=1.30 phase=0.87
+place prop walker at=2000.00,1970.75 yaw=180 coat=2 umbrella=-1 speed=1.30 phase=0.18
+place prop walker at=2000.00,1965.00 yaw=180 coat=4 umbrella=-1 speed=1.30 phase=0.01
+place prop walker at=2000.00,1959.25 yaw=180 coat=1 umbrella=-1 speed=1.30 phase=0.11
+place prop walker at=2000.00,1953.50 yaw=180 coat=4 umbrella=-1 speed=1.30 phase=0.27
+place prop walker at=2000.00,1993.75 yaw=180 coat=0 umbrella=-1 speed=1.30 phase=0.44

@@ -13,17 +13,17 @@ func qpar(line, key) (v) {
     }
 }
 
-func viewer_html() (h) {
+func viewer_html(peers) (h) {
     h = "<!doctype html><meta charset=utf-8><title>machin engine</title><style>html,body{margin:0;background:#05060a;height:100%;overflow:hidden}canvas{width:100vw;height:100vh;object-fit:contain;image-rendering:pixelated;display:block}#hud{position:fixed;left:8px;top:6px;color:#9fe;font:12px monospace;text-shadow:0 0 3px #000;white-space:pre}</style><canvas id=c width=352 height=192></canvas><div id=hud></div><script>"
-    h = h + "const c=document.getElementById('c'),x=c.getContext('2d'),hud=document.getElementById('hud');let keys={},busy=false,help=true,fps=0,last=performance.now(),py=0,pp=0,locked=false;"
+    h = h + "const P=[" + peers + "];const c=document.getElementById('c'),x=c.getContext('2d'),hud=document.getElementById('hud');"
+    h = h + "let keys={},help=true,py=0,pp=0,locked=false,S=[],sent=P.map(()=>0),busy=P.map(()=>false),shown=-1,info='',t0=performance.now(),issued=0,fcount=0,fps=0,lastf=performance.now();"
     h = h + "const map={w:1,s:2,a:4,d:8,ArrowLeft:16,ArrowRight:32,e:64,q:128,Shift:256,ArrowUp:1,ArrowDown:2};"
-    h = h + "addEventListener('keydown',e=>{keys[e.key.length==1?e.key.toLowerCase():e.key]=1;if(e.key=='r')fetch('/reset');if(e.key=='h')help=!help;e.preventDefault()});addEventListener('keyup',e=>{delete keys[e.key.length==1?e.key.toLowerCase():e.key]});"
+    h = h + "addEventListener('keydown',e=>{keys[e.key.length==1?e.key.toLowerCase():e.key]=1;if(e.key=='r')S.push('R');if(e.key=='h')help=!help;e.preventDefault()});addEventListener('keyup',e=>{delete keys[e.key.length==1?e.key.toLowerCase():e.key]});"
     h = h + "c.addEventListener('click',()=>c.requestPointerLock());document.addEventListener('pointerlockchange',()=>{locked=document.pointerLockElement===c});addEventListener('mousemove',e=>{if(locked){py+=e.movementX*0.12;pp-=e.movementY*0.12}});"
-    h = h + "async function loop(){if(busy)return;busy=true;const now=performance.now();let n=Math.max(1,Math.min(8,Math.round((now-last)/16.7)));let b=0;for(const k in keys)b|=(map[k]||0);"
-    h = h + "if(Math.abs(py)>0.3){b|=py>0?32:16;n=Math.max(n,Math.min(8,Math.ceil(Math.abs(py))));py-=Math.sign(py)*Math.min(Math.abs(py),n)}else py=0;"
-    h = h + "if(Math.abs(pp)>0.1){b|=pp>0?64:128;n=Math.max(n,Math.min(8,Math.ceil(Math.abs(pp)/0.2)));pp-=Math.sign(pp)*Math.min(Math.abs(pp),n*0.2)}else pp=0;"
-    h = h + "try{const r=await fetch('/step?bits='+b+'&n='+n);const info=r.headers.get('X-Info')||'';const bm=await createImageBitmap(await r.blob());x.drawImage(bm,0,0);const t2=performance.now();fps=0.9*fps+0.1*1000/(t2-last);last=t2;hud.textContent=(help?'WASD move  mouse look (click the image)  arrows turn  Q/E look  Shift run  R reset  H hide\\n':'')+info+'  '+fps.toFixed(0)+' fps'}catch(e){hud.textContent='server gone'}busy=false}"
-    h = h + "setInterval(loop,16);</script>"
+    h = h + "function mkstep(){const due=Math.floor((performance.now()-t0)*0.06)-issued;if(due<1)return;const n=Math.min(due,8);issued+=n;let b=0;for(const k in keys)b|=(map[k]||0);"
+    h = h + "if(Math.abs(py)>0.3){b|=py>0?32:16;py-=Math.sign(py)*Math.min(Math.abs(py),n)}else py=0;if(Math.abs(pp)>0.1){b|=pp>0?64:128;pp-=Math.sign(pp)*Math.min(Math.abs(pp),n*0.2)}else pp=0;S.push(b+':'+n)}"
+    h = h + "async function pump(i){if(busy[i]||sent[i]>=S.length)return;busy[i]=true;const upto=S.length;const q=S.slice(sent[i],upto).join(',');try{const r=await fetch('http://'+location.hostname+':'+P[i]+'/adv?from='+sent[i]+'&steps='+q);const inf=r.headers.get('X-Info')||'';const sq=parseInt(r.headers.get('X-Seq')||'0');const buf=new Uint8ClampedArray(await r.arrayBuffer());sent[i]=upto;if(sq>shown){shown=sq;info=inf;x.putImageData(new ImageData(buf,352,192),0,0);fcount++}}catch(e){info='server '+P[i]+' gone'}busy[i]=false}"
+    h = h + "setInterval(()=>{mkstep();for(let i=0;i<P.length;i++)pump(i)},4);setInterval(()=>{const n=performance.now();fps=fcount*1000/(n-lastf);fcount=0;lastf=n;hud.textContent=(help?'WASD move  mouse look (click the image)  arrows turn  Q/E look  Shift run  R reset  H hide\\n':'')+info+'  '+fps.toFixed(0)+' fps  ('+P.length+' renderers)'},500);</script>"
 }
 
 func serve_cmd(a) {
@@ -45,37 +45,61 @@ func serve_cmd(a) {
     mir := fb_new(352, 192)
     cs := cam_start(ctx.al)
     tick := 0
+    applied := 0
+    peers := opt(a, "--peers", str(port))
     while true {
         conn := accept(server)
         arena {
             req := read(conn)
             line := split(req, "\n")[0]
-            if len(line) > 8 && line[0:8] == "GET /ste" {
-                bits := parse_int(qpar(line, "bits"))
-                n := parse_int(qpar(line, "n"))
-                if n < 1 { n = 1 }
-                if n > 8 { n = 8 }
+            if len(line) > 8 && line[0:8] == "GET /adv" {
+                from := parse_int(qpar(line, "from"))
+                toks := split(qpar(line, "steps"), ",")
                 refused := ""
-                i := 0
-                while i < n {
-                    r := step_ev(ctx.al, cs, bits, tick)
-                    cs = r.s
-                    if len(r.ev) > 0 { refused = r.ev }
-                    tick = tick + 1
-                    i = i + 1
+                ti := 0
+                while ti < len(toks) {
+                    idx := from + ti
+                    if idx >= applied {
+                        if toks[ti] == "R" {
+                            cs = cam_start(ctx.al)
+                            tick = 0
+                        } else {
+                            pr := split(toks[ti], ":")
+                            if len(pr) == 2 {
+                                bits := parse_int(pr[0])
+                                n := parse_int(pr[1])
+                                i := 0
+                                while i < n {
+                                    r := step_ev(ctx.al, cs, bits, tick)
+                                    cs = r.s
+                                    if len(r.ev) > 0 { refused = r.ev }
+                                    tick = tick + 1
+                                    i = i + 1
+                                }
+                            }
+                        }
+                        applied = idx + 1
+                    }
+                    ti = ti + 1
                 }
                 render_street(ctx.sc, ctx.al, cam_of(cs), f, mir, tick)
                 info := "t=" + str(tick) + " " + clock_str(ctx.sc, tick) + "  x=" + fnum(float(cs.x) / 1600.0) + " z=" + fnum(float(cs.z) / 1600.0) + " yaw=" + str(cs.yaw / 100)
                 if len(refused) > 0 { info = info + "   [" + refused + "]" }
-                png := png_bytes(352, 192, f.px)
-                write(conn, "HTTP/1.1 200 OK\r\nContent-Type: image/png\r\nContent-Length: " + str(len(png)) + "\r\nCache-Control: no-store\r\nX-Info: " + info + "\r\nConnection: close\r\n\r\n")
-                write_bytes(conn, png)
+                rawp := alloc(352 * 192 * 4)
+                pi := 0
+                while pi < 352 * 192 {
+                    pv := f.px[pi]
+                    poke_i32(rawp, pi * 4, (pv % 256) * 65536 + (pv / 256 % 256) * 256 + (pv / 65536 % 256) - 16777216)
+                    pi = pi + 1
+                }
+                rawb := ptr_bytes(rawp, 352 * 192 * 4)
+                free(rawp)
+                write(conn, "HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nContent-Length: " + str(len(rawb)) + "\r\nCache-Control: no-store\r\nAccess-Control-Allow-Origin: *\r\nAccess-Control-Expose-Headers: X-Info, X-Seq\r\nX-Seq: " + str(applied) + "\r\nX-Info: " + info + "\r\nConnection: close\r\n\r\n")
+                write_bytes(conn, rawb)
             } else if len(line) > 10 && line[0:10] == "GET /reset" {
-                cs = cam_start(ctx.al)
-                tick = 0
                 write(conn, "HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok")
             } else {
-                body := viewer_html()
+                body := viewer_html(peers)
                 write(conn, "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: " + str(len(body)) + "\r\nConnection: close\r\n\r\n" + body)
             }
             close(conn)

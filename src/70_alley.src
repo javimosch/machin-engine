@@ -29,6 +29,8 @@ type Alley struct {
     cz0 []float
     cz1 []float
     cname []string
+    dm Mesh
+    dsh []int
     camx float
     camy float
     camz float
@@ -161,7 +163,7 @@ func add_wire(m, y, z, sag) (r) {
 }
 
 func load_alley(decpath) (al) {
-    al = Alley{mesh_new(), []int{}, []Light{}, []Walker{}, []Steam{}, 10.5, 0.35, 1.0, 0.35, []float{}, []float{}, []float{}, []float{}, []string{}, 0.0, 1.5, 0.0, 0.0, 0.0 - 1.2, 0, gmodel_empty(), gmodel_empty(), gmodel_empty(), ""}
+    al = Alley{mesh_new(), []int{}, []Light{}, []Walker{}, []Steam{}, 10.5, 0.35, 1.0, 0.35, []float{}, []float{}, []float{}, []float{}, []string{}, mesh_new(), []int{}, 0.0, 1.5, 0.0, 0.0, 0.0 - 1.2, 0, gmodel_empty(), gmodel_empty(), gmodel_empty(), ""}
     txt := read_file(decpath)
     if len(txt) == 0 {
         al.err = "cannot read " + decpath
@@ -406,6 +408,13 @@ func load_alley(decpath) (al) {
     al = add_coll(al, 2.45, 4.0, 0.0 - 8.0, 0.0 - 3.0, "near_end_wall_R")
     al = add_coll(al, 0.0 - 4.0, 4.0, 0.0 - 8.5, 0.0 - 6.5, "near_end_cap")
     al = add_coll(al, 0.0 - 8.0, 9.0, 77.0, 87.0, "far_tower")
+    al.dm = dyn_alloc(50000)
+    al.dsh = []int{}
+    dsi := 0
+    while dsi < 150000 {
+        al.dsh = append(al.dsh, 0)
+        dsi = dsi + 1
+    }
     al.m = m
     al.shade = shade_mesh(m, al.lights, 0.0, 1.65, 0.0 - 3.0, 1)
 }

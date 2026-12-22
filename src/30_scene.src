@@ -79,7 +79,7 @@ func class_ix(c) (k) {
 }
 
 func load_scene(dir, region) (sc) {
-    sc = Scene{0, 0, 60, 25, []int{}, []int{}, []int{}, []Lot{}, []Road{}, []float{}, []float{}, []float{}, []float{}, Img{0, 0, []int{}}, 0.0, 0.0, 0.0, 0.0, "", []int{0, 0, 0, 0, 0, 0, 0, 0}}
+    sc = Scene{0, 0, 60, 25, []int{}, []int{}, []int{}, []Lot{}, []Road{}, []float{}, []float{}, []float{}, []float{}, Img{0, 0, []int{}}, 0.0, 0.0, 0.0, 0.0, "", []int{0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}}
     pj := read_file(dir + "/plan.json")
     if len(pj) == 0 || !json_valid(pj) {
         sc.err = "no plan.json in " + dir

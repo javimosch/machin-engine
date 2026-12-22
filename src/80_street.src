@@ -1,7 +1,6 @@
 // street: the frame pipeline. pure function of (alley, plan state, tick).
-func figure(m, x, z, yawdir, coat, tsec, speed, phase, umb, gm) (r) {
+func figure_boxes(m, x, z, yawdir, coat, tsec, speed, phase) (r) {
     r = m
-    // walking: legs swing opposite, body bobs; yawdir +1 away from camera, -1 toward it
     ph := (tsec * speed * 1.8 + phase) * 6.2832
     sw := sin(ph) * 0.22
     bob := absf(sin(ph)) * 0.03
@@ -9,28 +8,24 @@ func figure(m, x, z, yawdir, coat, tsec, speed, phase, umb, gm) (r) {
     cc := pal_coat(coat)
     trousers := scale3(cc, 55)
     skin := rgb(150, 110, 96)
-    if gm.ok == 1 {
-        yw := 0.0
-        if yawdir < 0 { yw = 3.14159 }
-        r = glb_inst(r, gm, x, 0.0, z, yw, 1.72, 150, 1, pal_coat(coat), ph, 0.0, (tsec * speed / 0.73) + phase * 2.5333, 1)
-    } else {
     r = box(r, x - 0.1, 0.42 + bob, z + d * sw, 0.065, 0.42, 0.08, 0.0, trousers, 0, 0)
     r = box(r, x + 0.1, 0.42 + bob, z - d * sw, 0.065, 0.42, 0.08, 0.0, trousers, 0, 0)
     r = box(r, x, 1.12 + bob, z, 0.22, 0.33, 0.13, 0.0, cc, 0, 0)
     r = box(r, x, 1.6 + bob, z, 0.1, 0.11, 0.1, 0.0, skin, 0, 0)
     r = box(r, x - 0.29, 1.1 + bob, z - d * sw * 0.8, 0.05, 0.3, 0.06, 0.0, cc, 0, 0)
     r = box(r, x + 0.29, 1.1 + bob, z + d * sw * 0.8, 0.05, 0.3, 0.06, 0.0, cc, 0, 0)
-    }
-    if umb >= 0 {
-        uc := pal_umb(umb)
-        r = box(r, x + 0.1, 1.5, z, 0.012, 0.55, 0.012, 0.0, rgb(30, 30, 40), 0, 0)
-        k := 0
-        while k < 8 {
-            a0 := float(k) * 0.7854
-            a1 := float(k + 1) * 0.7854
-            r = tri(r, x + 0.1, 2.14, z, x + 0.1 + cos(a0) * 0.5, 1.98, z + sin(a0) * 0.5, x + 0.1 + cos(a1) * 0.5, 1.98, z + sin(a1) * 0.5, uc, 2, 1)
-            k = k + 1
-        }
+}
+
+func umbrella_mesh(m, x, z, umb) (r) {
+    r = m
+    uc := pal_umb(umb)
+    r = box(r, x + 0.1, 1.5, z, 0.012, 0.55, 0.012, 0.0, rgb(30, 30, 40), 0, 0)
+    k := 0
+    while k < 8 {
+        a0 := float(k) * 0.7854
+        a1 := float(k + 1) * 0.7854
+        r = tri(r, x + 0.1, 2.14, z, x + 0.1 + cos(a0) * 0.5, 1.98, z + sin(a0) * 0.5, x + 0.1 + cos(a1) * 0.5, 1.98, z + sin(a1) * 0.5, uc, 2, 1)
+        k = k + 1
     }
 }
 
@@ -51,9 +46,8 @@ func dyn_mesh(al, tick, camz) (out) {
     while k < len(al.walkers) {
         w := al.walkers[k]
         zz := wrapz(w.z, float(w.dir) * w.speed * tsec)
-        gm := al.ped
-        if zz - camz > 15.0 { gm = gmodel_empty() }
-        out = figure(out, w.x, zz, w.dir, w.coat, tsec, w.speed, w.phase, w.umb, gm)
+        if zz - camz > 15.0 || zz - camz < 0.0 - 4.0 || al.ped.ok == 0 { out = figure_boxes(out, w.x, zz, w.dir, w.coat, tsec, w.speed, w.phase) }
+        if w.umb >= 0 { out = umbrella_mesh(out, w.x, zz, w.umb) }
         k = k + 1
     }
     // the bike (hero): frame, wheels, fork, handlebar, headlight toward bd, rider
@@ -100,28 +94,60 @@ func sky_px(y, h) (c) {
 func blur_add(f, strength) {
     w := f.w
     h := f.h
-    tmp := []int{}
-    i := 0
-    while i < w * h {
-        tmp = append(tmp, 0)
-        i = i + 1
-    }
+    hw := w / 2
+    hh2 := h / 2
+    t0 := []int{}
     y := 0
-    while y < h {
+    while y < hh2 {
         x := 0
-        while x < w {
+        while x < hw {
+            e0 := f.e[(y * 2) * w + x * 2]
+            e1 := f.e[(y * 2) * w + x * 2 + 1]
+            e2 := f.e[(y * 2 + 1) * w + x * 2]
+            e3 := f.e[(y * 2 + 1) * w + x * 2 + 1]
+            t0 = append(t0, rgb((cr(e0) + cr(e1) + cr(e2) + cr(e3)) / 4, (cg(e0) + cg(e1) + cg(e2) + cg(e3)) / 4, (cb(e0) + cb(e1) + cb(e2) + cb(e3)) / 4))
+            x = x + 1
+        }
+        y = y + 1
+    }
+    t1 := []int{}
+    y = 0
+    while y < hh2 {
+        x := 0
+        while x < hw {
             sr := 0
             sg := 0
             sb := 0
             d := 0 - 3
             while d <= 3 {
-                e := f.e[y * w + clampi(x + d, 0, w - 1)]
+                e := t0[y * hw + clampi(x + d, 0, hw - 1)]
                 sr = sr + cr(e)
                 sg = sg + cg(e)
                 sb = sb + cb(e)
                 d = d + 1
             }
-            tmp[y * w + x] = rgb(sr / 7, sg / 7, sb / 7)
+            t1 = append(t1, rgb(sr / 7, sg / 7, sb / 7))
+            x = x + 1
+        }
+        y = y + 1
+    }
+    t2 := []int{}
+    y = 0
+    while y < hh2 {
+        x := 0
+        while x < hw {
+            sr := 0
+            sg := 0
+            sb := 0
+            d := 0 - 3
+            while d <= 3 {
+                e := t1[clampi(y + d, 0, hh2 - 1) * hw + x]
+                sr = sr + cr(e)
+                sg = sg + cg(e)
+                sb = sb + cb(e)
+                d = d + 1
+            }
+            t2 = append(t2, rgb(sr / 7 * strength / 100, sg / 7 * strength / 100, sb / 7 * strength / 100))
             x = x + 1
         }
         y = y + 1
@@ -130,19 +156,9 @@ func blur_add(f, strength) {
     while y < h {
         x := 0
         while x < w {
-            sr := 0
-            sg := 0
-            sb := 0
-            d := 0 - 3
-            while d <= 3 {
-                e := tmp[clampi(y + d, 0, h - 1) * w + x]
-                sr = sr + cr(e)
-                sg = sg + cg(e)
-                sb = sb + cb(e)
-                d = d + 1
-            }
             c := f.px[y * w + x]
-            f.px[y * w + x] = rgb(cr(c) + sr / 7 * strength / 100, cg(c) + sg / 7 * strength / 100, cb(c) + sb / 7 * strength / 100)
+            e := t2[(y / 2) * hw + x / 2]
+            f.px[y * w + x] = rgb(cr(c) + cr(e), cg(c) + cg(e), cb(c) + cb(e))
             x = x + 1
         }
         y = y + 1
@@ -159,12 +175,12 @@ type StreetCtx struct {
     dp int
 }
 
-func draw_mesh(f, cam, m, shade, mirror, mir, tick) {
-    n := len(m.col)
+func draw_mesh(f, cam, m, shade, mirror, mir, tick, n) {
+    txo := tx_off()
     t := 0
     while t < n {
         kind := m.kind[t]
-        if mirror == 1 && kind != 0 { t = t + 1
+        if mirror == 1 && (kind == 1 || kind == 2) { t = t + 1
             continue }
         col := shade[t * 3]
         sc1 := shade[t * 3 + 1]
@@ -221,11 +237,16 @@ func draw_mesh(f, cam, m, shade, mirror, mir, tick) {
         if az < 0.15 && bz < 0.15 && cz2 < 0.15 { t = t + 1
             continue }
         if az >= 0.15 && bz >= 0.15 && cz2 >= 0.15 {
-            txx := tx_off()
+            txx := txo
+            cullm := 0
+            if kind == 3 {
+                cullm = CULLSIGN()
+                if mirror == 1 { cullm = 3 - CULLSIGN() }
+            }
             if m.tex[t] >= 0 && mirror == 0 {
                 txx = Tx{1, int(m.uv[t * 6] * 1024.0), int(m.uv[t * 6 + 1] * 1024.0), int(m.uv[t * 6 + 2] * 1024.0), int(m.uv[t * 6 + 3] * 1024.0), int(m.uv[t * 6 + 4] * 1024.0), int(m.uv[t * 6 + 5] * 1024.0), m.texs[m.tex[t]]}
             }
-            fill(f, proj_x(cam, ax, az), proj_y(cam, ay, az), int(1048576.0 / az), proj_x(cam, bx, bz), proj_y(cam, by, bz), int(1048576.0 / bz), proj_x(cam, cx2, cz2), proj_y(cam, cy2, cz2), int(1048576.0 / cz2), col, mode, 150, m.em[t], mir, tick, txx, Vc{1, col, sc1, sc2})
+            fill(f, proj_x(cam, ax, az), proj_y(cam, ay, az), int(1048576.0 / az), proj_x(cam, bx, bz), proj_y(cam, by, bz), int(1048576.0 / bz), proj_x(cam, cx2, cz2), proj_y(cam, cy2, cz2), int(1048576.0 / cz2), col, mode, 150, m.em[t], mir, tick, txx, Vc{1, col, sc1, sc2}, cullm)
         } else {
             draw_tri(f, cam, []float{ax, ay, az}, []float{bx, by, bz}, []float{cx2, cy2, cz2}, col, mode, 150, m.em[t], mir, tick)
         }
@@ -255,11 +276,15 @@ func render_street(sc, al, cam, f, mir, tick) {
         k = k + 1
     }
     dshade := shade_mesh(dm, lights, cam.x, cam.y, cam.z, 0)
+    nfast := dyn_fast(al, tick, cam.z, lights, al.dm, al.dsh)
     q2 := now_ms()
     // pass A: mirror image into mir
     fb_clear(mir, rgb(14, 22, 34))
-    draw_mesh(mir, cam, al.m, al.shade, 1, mir, tick)
-    draw_mesh(mir, cam, dm, dshade, 1, mir, tick)
+    pm0 := now_ms()
+    draw_mesh(mir, cam, al.m, al.shade, 1, mir, tick, len(al.m.col))
+    pm1 := now_ms()
+    draw_mesh(mir, cam, dm, dshade, 1, mir, tick, len(dm.col))
+    draw_mesh(mir, cam, al.dm, al.dsh, 1, mir, tick, nfast)
     q3 := now_ms()
     // pass B: sky, ground and geometry
     fb_clear(f, 0)
@@ -273,22 +298,31 @@ func render_street(sc, al, cam, f, mir, tick) {
         }
         y = y + 1
     }
-    draw_mesh(f, cam, al.m, al.shade, 0, mir, tick)
-    draw_mesh(f, cam, dm, dshade, 0, mir, tick)
+    pm2 := now_ms()
+    draw_mesh(f, cam, al.m, al.shade, 0, mir, tick, len(al.m.col))
+    pm3 := now_ms()
+    draw_mesh(f, cam, dm, dshade, 0, mir, tick, len(dm.col))
+    draw_mesh(f, cam, al.dm, al.dsh, 0, mir, tick, nfast)
     q4 := now_ms()
+    pm4 := now_ms()
+    sc.prof[8] = pm2 - q3
+    sc.prof[9] = pm3 - pm2
+    sc.prof[10] = pm4 - pm3
+    sc.prof[11] = pm1 - pm0
     // steam: etincelle flipbook billboards, depth-tested, alpha blended
     LIFE := 200
     s := 0
     while s < len(al.steams) && sc.sheet.w > 0 {
         st := al.steams[s]
         j := 0
-        while j < 3 {
+        while j < 2 {
             age := (tick + hh(s, j) % LIFE) % LIFE
             fr := age * 64 / LIFE
             cc := to_cam(cam, st.x, st.y + float(age) * 0.012, st.z)
             if cc[2] > 0.5 {
                 zi := int(1048576.0 / cc[2])
                 sz := int(st.size * 1.6 * (1.0 + float(age) / 100.0) * cam.focal / cc[2])
+                if sz > 48 { sz = 48 }
                 if sz > 2 {
                     sx0 := int(float(W) / 2.0 + cc[0] / cc[2] * cam.focal)
                     sy0 := int(float(H) / 2.0 - cc[1] / cc[2] * cam.focal)
@@ -397,3 +431,135 @@ func bike_z(al, tsec) (z) {
     z = al.bikez
     if al.bikespeed > 0.0 { z = wrapz(al.bikez, al.bikedir * al.bikespeed * tsec) }
 }
+
+// ---- fast dynamic figures: cached posed frames written in place into a preallocated mesh, lit with the lights near each figure
+func dyn_alloc(maxtris) (dm) {
+    dm = mesh_new()
+    i := 0
+    while i < maxtris * 9 {
+        dm.v = append(dm.v, 0.0)
+        i = i + 1
+    }
+    i = 0
+    while i < maxtris {
+        dm.col = append(dm.col, 0)
+        dm.kind = append(dm.kind, 0)
+        dm.em = append(dm.em, 0)
+        dm.tex = append(dm.tex, 0 - 1)
+        i = i + 1
+    }
+}
+
+func dyn_fast(al, tick, camz, lights, dm, dsh) (n) {
+    n = 0
+    g := al.ped
+    if g.ok == 0 || g.anim == 0 { return n }
+    tsec := float(tick) / 60.0
+    nt := len(g.col)
+    dur := g.times[g.nk - 1]
+    sc := 1.72 / (g.maxy - g.miny)
+    k := 0
+    while k < len(al.walkers) {
+        w := al.walkers[k]
+        zz := wrapz(w.z, float(w.dir) * w.speed * tsec)
+        if zz - camz > 15.0 || zz - camz < 0.0 - 4.0 { k = k + 1
+            continue }
+        tau := tsec * w.speed / 0.73 + w.phase * dur
+        tau = tau - floor(tau / dur) * dur
+        fk := int(tau / dur * float(g.nk - 1))
+        pv := posed_frame(g, fk)
+        yw := 0.0
+        if w.dir < 0 { yw = 3.14159 }
+        cs := cos(yw)
+        sn := sin(yw)
+        // lights that can reach this figure
+        sel := []int{}
+        li := 0
+        while li < len(lights) {
+            l := lights[li]
+            ddx := l.x - w.x
+            ddz := l.z - zz
+            if ddx * ddx + ddz * ddz < (l.rad + 1.2) * (l.rad + 1.2) { sel = append(sel, li) }
+            li = li + 1
+        }
+        tint := pal_coat(w.coat)
+        t := 0
+        while t < nt {
+            q := 0
+            while q < 3 {
+                ax := (pv[t * 9 + q * 3] - g.cx) * sc
+                ay := (pv[t * 9 + q * 3 + 1] - g.miny) * sc
+                az := (pv[t * 9 + q * 3 + 2] - g.cz) * sc
+                dm.v[n * 9 + q * 3] = w.x + ax * cs + az * sn
+                dm.v[n * 9 + q * 3 + 1] = ay
+                dm.v[n * 9 + q * 3 + 2] = zz - ax * sn + az * cs
+                q = q + 1
+            }
+            c := g.col[t]
+            cls := g.mcls[t]
+            if g.em[t] == 0 {
+                c = scale3(c, 150)
+                if cls == 1 { c = mix(c, scale3(tint, 62), 235) } else if cls == 2 { c = skin_tone((cr(tint) + cg(tint)) % 3) }
+            }
+            dm.col[n] = c
+            dm.kind[n] = 3
+            dm.em[n] = g.em[t]
+            // flat lighting at the centroid from the nearby lights only
+            ux := dm.v[n * 9 + 3] - dm.v[n * 9]
+            uy := dm.v[n * 9 + 4] - dm.v[n * 9 + 1]
+            uz := dm.v[n * 9 + 5] - dm.v[n * 9 + 2]
+            vx := dm.v[n * 9 + 6] - dm.v[n * 9]
+            vy := dm.v[n * 9 + 7] - dm.v[n * 9 + 1]
+            vz := dm.v[n * 9 + 8] - dm.v[n * 9 + 2]
+            nx := uy * vz - uz * vy
+            ny := uz * vx - ux * vz
+            nz := ux * vy - uy * vx
+            nl := sqrt(nx * nx + ny * ny + nz * nz) + 0.000001
+            nx = nx / nl
+            ny = ny / nl
+            nz = nz / nl
+            gx := (dm.v[n * 9] + dm.v[n * 9 + 3] + dm.v[n * 9 + 6]) / 3.0
+            gy := (dm.v[n * 9 + 1] + dm.v[n * 9 + 4] + dm.v[n * 9 + 7]) / 3.0
+            gz := (dm.v[n * 9 + 2] + dm.v[n * 9 + 5] + dm.v[n * 9 + 8]) / 3.0
+            if nx * (0.0 - gx) + ny * (1.5 - gy) + nz * (camz - gz) < 0.0 {
+                nx = 0.0 - nx
+                ny = 0.0 - ny
+                nz = 0.0 - nz
+            }
+            lc := c
+            if g.em[t] == 0 {
+                rr := 50.0 + 16.0 * ny
+                gg := 60.0 + 18.0 * ny
+                bb := 96.0 + 22.0 * ny
+                si := 0
+                while si < len(sel) {
+                    l := lights[sel[si]]
+                    dx := l.x - gx
+                    dy := l.y - gy
+                    dz := l.z - gz
+                    dd := sqrt(dx * dx + dy * dy + dz * dz)
+                    if dd < l.rad && dd > 0.001 {
+                        lam := (nx * dx + ny * dy + nz * dz) / dd
+                        if lam > 0.0 {
+                            at := 1.0 - dd / l.rad
+                            at = at * at * lam * 0.8
+                            rr = rr + float(l.r) * at
+                            gg = gg + float(l.g) * at
+                            bb = bb + float(l.b) * at
+                        }
+                    }
+                    si = si + 1
+                }
+                lc = rgb(int(float(cr(c)) * rr / 255.0 * 1.7), int(float(cg(c)) * gg / 255.0 * 1.7), int(float(cb(c)) * bb / 255.0 * 1.7))
+            }
+            dsh[n * 3] = lc
+            dsh[n * 3 + 1] = lc
+            dsh[n * 3 + 2] = lc
+            n = n + 1
+            t = t + 1
+        }
+        k = k + 1
+    }
+}
+
+func CULLSIGN() (c) { c = 1 }

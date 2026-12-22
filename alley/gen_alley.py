@@ -50,7 +50,7 @@ H.append("place prop lantern %s y=2.3 col=1"%at(0.85,7.4))
 H.append("place prop lantern %s y=2.5 col=3"%at(0.9,5.6))
 for zz in (6.1,7.0,8.1):
     H.append("place prop stool %s"%at(0.95,zz))
-H.append("place prop bike %s yaw=180 speed=0.50"%at(-0.55,9.8))
+H.append("place prop bike %s yaw=180 speed=1.30"%at(-0.55,9.8))
 for z0,s0 in ((3.5,-1),(6.0,1),(9.5,-1),(11,1),(15,1)):
     H.append("place prop ac %s y=%.1f side=%s"%(at(s0*2.3,z0),R.uniform(4.2,7.5),'L' if s0<0 else 'R'))
 for z0 in (2.2,5.3,8.9,12.4):
@@ -59,8 +59,7 @@ for z0 in (2.2,5.3,8.9,12.4):
 for bz,bs in ((2.6,1),(11.8,-1),(16.5,1)):
     H.append("place prop barrel %s"%at(bs*1.9,bz))
 L.extend(H)
-L.append("place prop glb %s yaw=-90 model=shop_a height=24"%at(8.2,40))
-L.append("place prop glb %s yaw=90 model=shop_b height=24"%at(-8.2,46))
+# pignon shophouses (place prop glb ... model=shop_a|shop_b) are kept out of the default alley: ~half the static triangles, invisible from the lane
 for hz in (3.2,5.4,8.0,11.0):
     L.append("place prop wire %s y=%.1f sag=%.2f"%(at(0,hz),R.uniform(3.6,4.4),R.uniform(0.25,0.5)))
 for k in range(9):
@@ -72,7 +71,7 @@ def lane(x,dirn,n,z0,umb_p,tag):
     for i in range(n):
         zz=4.0+((z0-4.0+i*SPAN/n)%SPAN)
         umb=R.randrange(6) if R.random()<umb_p else -1
-        L.append("place prop walker %s yaw=%d coat=%d umbrella=%d speed=0.50 phase=%.2f"%(at(x,zz),dirn,R.randrange(6),umb,R.random()))
+        L.append("place prop walker %s yaw=%d coat=%d umbrella=%d speed=1.30 phase=%.2f"%(at(x,zz),dirn,R.randrange(6),umb,R.random()))
 lane(-0.55,180,10,9.8+SPAN/20,0.8,'L')    # toward the camera, with the bike in between
 lane(0.55,0,10,6.0,0.8,'R')               # away
 lane(0.0,180,8,12.0,0.0,'C')

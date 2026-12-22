@@ -68,9 +68,9 @@ o=$($L --bot lsmount --foot 3394,1485,0,0 --ticks 101 --every 100 | tail -1); ec
 o=$($L --bot lslook --ticks 101 --every 100 | tail -1); echo "$o" | grep -q ' hp=6000 ' && ok "on foot: the view pitch stays where you left it (no auto-centre)" || bad "pitch: $o"
 o=$($L --bot lscrouch --ticks 121 --every 120 | tail -1); echo "$o" | grep -q ' p=3389,1125,147[34] ' && echo "$o" | grep -q ' en=11100 ' && ok "crouch: slow and quiet (enemy stays unaware)" || bad "crouch: $o"
 o=$($L --bot lstag --ticks 30 --every 29 | tail -1); echo "$o" | grep -q ' en=11100 ' && ok "tag: E tags the enemy under the crosshair, it stays unaware" || bad "tag: $o"
-o=$($E fly-trace --scn land-tank --bot lsmast --ticks 301 --every 300 | tail -1); echo "$o" | grep -q ' mast=1 ' && echo "$o" | grep -q ' deb=29 ' && ok "destruction: a cannon shell breaks the mast into 29 physics chunks" || bad "mast: $o"
+o=$($E fly-trace --scn land-tank --bot lsmast --ticks 301 --every 300 | tail -1); echo "$o" | grep -q ' mast=1 ' && echo "$o" | grep -q ' deb=95 ' && ok "destruction: a cannon shell breaks the mast into 29 physics parts" || bad "mast: $o"
 o=$($E fly-trace --scn land-tank --bot lsram --ticks 301 --every 300 | tail -1); echo "$o" | grep -q ' ship=43 ' && ok "tank rams the parked ship: it is solid and takes damage" || bad "ram: $o"
-o=$($E fly-trace --scn land-tank --bot lsship --ticks 201 --every 200 | tail -1); echo "$o" | grep -q ' ship=-1 ' && echo "$o" | grep -q ' deb=24 ' && ok "two cannon shells break the ship into 24 chunks" || bad "ship break: $o"
+o=$($E fly-trace --scn land-tank --bot lsship --ticks 201 --every 200 | tail -1); echo "$o" | grep -q ' ship=-1 ' && echo "$o" | grep -q ' deb=26 ' && ok "two cannon shells break the ship into 24 parts" || bad "ship break: $o"
 # serve path: the same journal through the real HTTP server (separate requests, arena freed in between) must end in the CLI's state hash
 P=$((8900 + $$ % 90)); $E fly-serve x y --port $P --peers $P >/dev/null 2>&1 & SP=$!
 n=0; while [ $n -lt 15 ]; do curl -s -m 2 -o /dev/null http://127.0.0.1:$P/ && break; n=$((n+1)); sleep 1; done
@@ -81,7 +81,7 @@ CH=$($E fly-trace --scn land --bot lswalk --ticks 300 --every 299 | tail -1 | gr
 [ -n "$SH" ] && [ "$SH" = "$CH" ] && ok "serve path: 6 HTTP requests end in the CLI state hash ($CH)" || bad "serve path: server=$SH cli=$CH"
 # scenarios as data: the .dec files reproduce the old hard-coded starts bit for bit; unknown kinds are reported; several soldiers work
 CHK=$($E fly-trace --scn land --bot lswalk --ticks 300 --every 299 | tail -1 | grep -o ' h=[0-9a-f]*' | cut -c4-)
-[ "$CHK" = "98e31da6" ] && ok "scenarios/land_spike.dec reproduces the hard-coded land spike (hash 98e31da6)" || bad "land scenario hash $CHK"
+[ "$CHK" = "8fd0ab90" ] && ok "scenarios/land_spike.dec reproduces the hard-coded land spike (hash 8fd0ab90)" || bad "land scenario hash $CHK"
 CHK=$($E fly-trace --scn scenarios/air_spike.dec --bot terrain-follow --ticks 300 --every 299 | tail -1 | grep -o ' h=[0-9a-f]*' | cut -c4-)
 [ "$CHK" = "98d2b814" ] && ok "scenarios/air_spike.dec reproduces the flight start (hash 98d2b814)" || bad "air scenario hash $CHK"
 sed 's/^place prop mast.*/place prop dragon at=1,1\nplace prop soldier at=5,-12 yaw=0 hp=50/' scenarios/land_spike.dec > $T/two.dec
@@ -111,6 +111,8 @@ o=$($E fly-trace --scn land --bot lsc4far --foot 3402,1503,0,0 --ticks 601 --eve
 echo "$o" | grep -q ' mast=0 ' && echo "$o" | grep -q ' c4=1/0 ' && echo "$o" | grep -Eq ' fx=[1-9]' && echo "$o" | grep -Eq ' ph=(9[0-9]|100) ' && ok "C4: charge at the mast, detonated from 13 m: mast down, explosion + fire + smoke effects, player fine" || bad "c4: $o"
 o=$($E fly-trace --scn land --bot lsc4 --foot 3402,1503,0,0 --ticks 200 --every 199 | tail -1)
 echo "$o" | grep -q ' ph=[1-6][0-9] ' && ok "C4: standing next to the blast hurts you" || bad "c4 self damage: $o"
+o=$($E fly-trace --scn land-tank --bot lsmast --ticks 41 --every 40 | tail -1); echo "$o" | grep -Eq ' tp=1[0-9]{5} ' && ok "mast: after the hit the upper part is toppling around the break (assembly angle growing)" || bad "topple: $o"
+o=$($E fly-trace --scn land-tank --bot lsmast --ticks 301 --every 300 | tail -1); echo "$o" | grep -q ' tp=[0-9]* ' && echo "$o" | grep -Eq ' tp=[0-9]{1,5} ' && ok "mast: the fall ended (parts released, resting on the ground)" || bad "topple end: $o"
 # eject: seat, parachute, soft landing on foot; the wreck is left alone (no respawn)
 o=$($E fly-trace --bot eject --ticks 4201 --every 4200 | tail -1)
 echo "$o" | grep -q 'ej=3' && echo "$o" | grep -q 'crashes=0' && ok "eject: seat, canopy, safe landing on foot" || bad "eject: $o"

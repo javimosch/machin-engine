@@ -5,12 +5,12 @@ type FxSys struct {
     sh []int
 }
 
-func FX_MAX() (n) { n = 24 }
+func FX_MAX() (n) { n = 40 }
 
 func fx_new() (g) {
     g = FxSys{mesh_new(), []int{}}
     i := 0
-    while i < 3 {
+    while i < 4 {
         im := png_decode(read_file_bytes("assets/fx/" + fx_name(i) + ".png"))
         g.m.texs = append(g.m.texs, im)
         i = i + 1
@@ -43,13 +43,25 @@ func fx_name(k) (s) {
     s = "boom"
     if k == 1 { s = "fire" }
     if k == 2 { s = "smoke" }
+    if k == 3 { s = "dust" }
 }
 
-// where the effect's origin sits inside its frame (from the etincelle JSON): boom, fire, smoke
-func fx_pivot(k) (p) {
-    p = []float{0.472, 0.742}
-    if k == 1 { p = []float{0.431, 0.989} }
-    if k == 2 { p = []float{0.424, 0.985} }
+// per kind: columns, frames, pivot x, pivot y (from the etincelle JSON), ticks per frame (0 = loop at 24 fps), additive (1) or alpha (0)
+func fx_spec(k) (p) {
+    p = []float{8.0, 64.0, 0.457, 0.724, 3.0, 1.0}
+    if k == 1 { p = []float{6.0, 36.0, 0.431, 0.989, 0.0, 1.0} }
+    if k == 2 { p = []float{6.0, 36.0, 0.424, 0.985, 0.0, 0.0} }
+    if k == 3 { p = []float{7.0, 48.0, 0.638, 0.794, 5.0, 0.0} }
+}
+
+// a whole blast: fireball (3.2 s), a rolling dust cloud, then three smoke columns that rise and grow, and embers; scale 1 = a 9 m fireball
+func fx_blast(fx, x, y, z, tick, sc) (r) {
+    r = fx_add(fx, 0, x, y + 2.0 * sc, z, tick, 14.0 * sc, 200)
+    r = fx_add(r, 3, x, y, z, tick, 15.0 * sc, 250)
+    r = fx_add(r, 2, x, y, z, tick + 25, 9.0 * sc, 1000)
+    r = fx_add(r, 2, x + 1.5 * sc, y, z - 1.0 * sc, tick + 60, 12.0 * sc, 1100)
+    r = fx_add(r, 2, x - 1.0 * sc, y, z + 1.5 * sc, tick + 100, 15.0 * sc, 1200)
+    if sc >= 0.8 { r = fx_add(r, 1, x, y, z, tick + 40, 4.0 * sc, 700) }
 }
 
 func fx_add(fx, kind, x, y, z, tick, size_m, life) (r) {
@@ -133,14 +145,29 @@ func fx_draw(f, g, s, cam, tick, mir) {
         kind := s.fx[e]
         age := tick - s.fx[e + 4]
         if age < 0 { continue }
+        spec := fx_spec(kind)
+        cols := int(spec[0])
+        nfr := int(spec[1])
         fr := 0
-        if kind == 0 { fr = age / 2 } else { fr = (age * 24 / 60) % 36 }
-        if fr > 35 { fr = 35 }
+        if spec[4] > 0.5 { fr = age / int(spec[4]) } else { fr = (age * 24 / 60) % nfr }
+        if fr > nfr - 1 { fr = nfr - 1 }
         x := float(s.fx[e + 1]) / 1000.0
         y := float(s.fx[e + 2]) / 1000.0
         z := float(s.fx[e + 3]) / 1000.0
         sz := float(s.fx[e + 5]) / 100.0
-        pv := fx_pivot(kind)
+        if kind == 2 {
+            // smoke columns climb and billow
+            y = y + float(age) * 0.016
+            gw := float(age) / 420.0
+            if gw > 1.0 { gw = 1.0 }
+            sz = sz * (0.55 + 0.9 * gw)
+        }
+        if kind == 3 {
+            gw := float(age) / 140.0
+            if gw > 1.0 { gw = 1.0 }
+            sz = sz * (0.7 + 0.5 * gw)
+        }
+        pv := []float{spec[2], spec[3]}
         vx := cam.x - x
         vz := cam.z - z
         vl := sqrt(vx * vx + vz * vz) + 0.0001
@@ -151,12 +178,12 @@ func fx_draw(f, g, s, cam, tick, mir) {
         top := pv[1] * sz
         bot := (1.0 - pv[1]) * sz
         // TL TR BR / TL BR BL
-        c := fr % 6
-        rw := fr / 6
-        u0 := float(c) / 6.0
-        u1 := float(c + 1) / 6.0
-        v0 := float(rw) / 6.0
-        v1 := float(rw + 1) / 6.0
+        c := fr % cols
+        rw := fr / cols
+        u0 := float(c) / float(cols)
+        u1 := float(c + 1) / float(cols)
+        v0 := float(rw) / float(cols)
+        v1 := float(rw + 1) / float(cols)
         ax := x - rx * l
         az := z - rz * l
         bx := x + rx * r
@@ -194,7 +221,7 @@ func fx_draw(f, g, s, cam, tick, mir) {
         m.uv[(t + 1) * 6 + 4] = u0
         m.uv[(t + 1) * 6 + 5] = v1
         kk := 8
-        if kind == 2 { kk = 7 }
+        if spec[5] < 0.5 { kk = 7 }
         m.tex[t] = kind
         m.tex[t + 1] = kind
         m.kind[t] = kk

@@ -7,8 +7,7 @@ func C4_BOOM() (b) { b = 35184372088832 }
 func blast(o, x, y, z, tick) (r) {
     r = o
     r.bm = o.bm + 1
-    r.fx = fx_add(r.fx, 0, x, y + 2.5, z, tick, 18.0, 78)
-    r.fx = fx_add(r.fx, 2, x, y, z, tick, 12.0, 700)
+    r.fx = fx_blast(r.fx, x, y, z, tick, 1.0)
     // the mast
     if len(o.st) >= 4 && o.st[2] > 0 {
         mx := float(o.st[0]) / 1000.0
@@ -21,7 +20,7 @@ func blast(o, x, y, z, tick) (r) {
             ux := mx - x
             uz := mz - z
             ul := sqrt(ux * ux + uz * uz) + 0.001
-            r = mast_break(r, hy, ux / ul, uz / ul, tick)
+            r = mast_break_p(r, hy, ux / ul, uz / ul, tick, 1.6)
         }
     }
     // the ship

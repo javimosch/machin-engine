@@ -3,8 +3,8 @@ effect boom explosion
   time sunset
   grid 64
   size 96
-  frames 36
-  radius 0.7
+  frames 64
+  radius 0.9
   heat 3.0
   spread 1.4
   cool 0.9
@@ -29,3 +29,10 @@ effect smoke smoke
   rise 1.2
   color 0.16 0.16 0.17
   seed 83
+
+effect dust dust
+  time sunset
+  grid 64
+  size 96
+  frames 48
+  seed 84

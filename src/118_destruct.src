@@ -17,7 +17,12 @@ func trace_json(s, t) (j) {
     en = en + "]"
     tk := "null"
     if len(s.tk) >= 12 { tk = "{\"x\":" + str(s.tk[0]) + ",\"z\":" + str(s.tk[1]) + ",\"y\":" + str(s.tk[2]) + ",\"yaw\":" + str(s.tk[3]) + ",\"hull\":" + str(s.tk[8]) + ",\"occupied\":" + str(s.tk[10]) + "}" }
-    j = "{\"t\":" + str(t) + ",\"mode\":" + str(s.ej) + ",\"ship\":{\"x\":" + str(s.x) + ",\"y\":" + str(s.y) + ",\"z\":" + str(s.z) + ",\"hp\":" + str(ship0(s)) + "},\"pilot\":{\"x\":" + str(s.ex) + ",\"y\":" + str(s.ey) + ",\"z\":" + str(s.ez) + ",\"yaw\":" + str(s.eyw) + ",\"pitch\":" + str(s.hp) + ",\"crouch\":" + str(s.cr) + ",\"hp\":" + str(s.ph) + ",\"noise_mm\":" + str(s.nz) + ",\"ammo\":" + str(s.am) + ",\"shots\":" + str(s.shots) + ",\"steps\":" + str(s.steps) + "},\"enemies\":" + en + ",\"tank\":" + tk + ",\"mast\":" + str(mast0(s)) + ",\"debris\":" + str(len(s.db) / 12) + ",\"plates\":" + str(s.thit) + ",\"hash\":\"" + hex8(world_hash(s)) + "\"}"
+    j = "{\"t\":" + str(t) + ",\"mode\":" + str(s.ej) + ",\"ship\":{\"x\":" + str(s.x) + ",\"y\":" + str(s.y) + ",\"z\":" + str(s.z) + ",\"hp\":" + str(ship0(s)) + "},\"pilot\":{\"x\":" + str(s.ex) + ",\"y\":" + str(s.ey) + ",\"z\":" + str(s.ez) + ",\"yaw\":" + str(s.eyw) + ",\"pitch\":" + str(s.hp) + ",\"crouch\":" + str(s.cr) + ",\"hp\":" + str(s.ph) + ",\"noise_mm\":" + str(s.nz) + ",\"ammo\":" + str(s.am) + ",\"shots\":" + str(s.shots) + ",\"steps\":" + str(s.steps) + "},\"enemies\":" + en + ",\"tank\":" + tk + ",\"mast\":" + str(mast0(s)) + ",\"debris\":" + str(len(s.db) / 22) + ",\"plates\":" + str(s.thit) + ",\"hash\":\"" + hex8(world_hash(s)) + "\"}"
+}
+
+func topple0(s) (v) {
+    v = 0 - 1
+    if len(s.st) >= 14 { v = s.st[6] * 100000 + s.st[7] }
 }
 
 func mast0(s) (v) {
@@ -63,28 +68,11 @@ func ship0(s) (v) {
     if len(s.st) >= 6 && s.st[5] == 0 { v = s.st[4] }
 }
 
-func mast_new(x, z) (st) { st = []int{int(x * 1000.0), int(z * 1000.0), 8, 1, 100, 0} }
+func mast_new(x, z) (st) { st = []int{int(x * 1000.0), int(z * 1000.0), 8, 1, 100, 0, 0, 0, 0, 0, 0, 0, 0, 0} }
 
 func mast_height(st) (h) {
     h = float(st[2]) * 2.0
     if st[3] == 1 && st[2] == 8 { h = h + 1.0 }
-}
-
-func db_add(db, x, y, z, vx, vy, vz, yaw, tilt, sy, stl, kind) (r) {
-    r = db
-    if len(db) >= 64 * 12 { return }
-    r = append(r, int(x * 1000.0))
-    r = append(r, int(y * 1000.0))
-    r = append(r, int(z * 1000.0))
-    r = append(r, int(vx * 1000.0))
-    r = append(r, int(vy * 1000.0))
-    r = append(r, int(vz * 1000.0))
-    r = append(r, yaw)
-    r = append(r, tilt)
-    r = append(r, sy)
-    r = append(r, stl)
-    r = append(r, kind)
-    r = append(r, 0)
 }
 
 func rnd(a, b, m) (v) { v = float(hh(a, b) % 2001) / 1000.0 - 1.0 }
@@ -100,56 +88,6 @@ func ship_box(s) (b) {
     b = []float{float(s.x) / 1000.0, float(s.y) / 1000.0, float(s.z) / 1000.0, float(s.yaw) * 0.01 * 0.0174533, al}
 }
 
-// the ship breaks apart: hull plates, wings, engines, the canopy and shards fly off from its centre
-func ship_break(o, tick) (r) {
-    r = o
-    if len(o.st) < 6 || o.st[5] == 1 { return }
-    st := ints_copy(o.st)
-    st[5] = 1
-    st[4] = 0
-    db := ints_copy(o.db)
-    sx := float(o.x) / 1000.0
-    sy := float(o.y) / 1000.0
-    sz := float(o.z) / 1000.0
-    yw := float(o.yaw) * 0.01 * 0.0174533
-    cs := cos(yw)
-    sn := sin(yw)
-    i := 0
-    while i < 14 {
-        sd := tick * 3 + i * 19
-        // local offset in the ship frame
-        lx := rnd(sd, 1, 0) * 4.5
-        lz := rnd(sd, 2, 0) * 6.0
-        wx := sx + lx * cs + lz * sn
-        wz := sz - lx * sn + lz * cs
-        kind := 3
-        if i % 5 == 1 { kind = 4 }
-        if i % 5 == 3 { kind = 5 }
-        if i == 0 { kind = 6 }
-        vx := lx * 1.4 + rnd(sd, 3, 0) * 2.0
-        vz := lz * 1.1 + rnd(sd, 4, 0) * 2.0
-        db = db_add(db, wx, sy + 0.5, wz, vx * cs + vz * sn, 5.0 + (rnd(sd, 5, 0) + 1.0) * 4.0, 0.0 - vx * sn + vz * cs, int(rnd(sd, 6, 0) * 18000.0), 0, int(rnd(sd, 7, 0) * 600.0), int(rnd(sd, 8, 0) * 1200.0), kind)
-        i = i + 1
-    }
-    i = 0
-    while i < 10 {
-        sd := tick * 5 + i * 23
-        db = db_add(db, sx + rnd(sd, 1, 0) * 3.0, sy + 0.5, sz + rnd(sd, 2, 0) * 4.0, rnd(sd, 3, 0) * 9.0, 4.0 + (rnd(sd, 4, 0) + 1.0) * 5.0, rnd(sd, 5, 0) * 9.0, int(rnd(sd, 6, 0) * 9000.0), 0, int(rnd(sd, 7, 0) * 1500.0), int(rnd(sd, 8, 0) * 1500.0), 2)
-        i = i + 1
-    }
-    r.st = st
-    r.db = db
-    r.hm = 14
-    r.ti = 12
-    r.fx = fx_add(r.fx, 0, sx, sy + 3.0, sz, tick, 36.0, 78)
-    r.fx = fx_add(r.fx, 1, sx + 2.0, sy - 1.0, sz, tick, 9.0, 3000)
-    r.fx = fx_add(r.fx, 1, sx - 3.0, sy - 1.0, sz + 2.0, tick, 7.0, 2600)
-    r.fx = fx_add(r.fx, 2, sx, sy, sz, tick, 22.0, 3200)
-    r.ix = o.x
-    r.iy = o.y
-    r.iz = o.z
-}
-
 // damage to the ship; at zero it breaks
 func ship_hurt(o, dmg, tick) (r) {
     r = o
@@ -158,116 +96,6 @@ func ship_hurt(o, dmg, tick) (r) {
     st[4] = st[4] - dmg
     r.st = st
     if st[4] <= 0 { r = ship_break(r, tick) }
-}
-
-// a shell hit the mast at height hy above the ground, travelling along (dx, dz): everything from that segment up breaks off
-func mast_break(o, hy, dx, dz, tick) (r) {
-    r = o
-    st := ints_copy(o.st)
-    n := st[2]
-    if n <= 0 { return }
-    k := int(hy / 2.0)
-    if k < 0 { k = 0 }
-    if k >= n { k = n - 1 }
-    mx := float(st[0]) / 1000.0
-    mz := float(st[1]) / 1000.0
-    gy := tr_ground(mx, mz)
-    db := ints_copy(o.db)
-    j := k
-    while j < n {
-        up := float(j - k)
-        side := 0
-        while side < 2 {
-            sg := 0.0 - 1.0
-            if side == 1 { sg = 1.0 }
-            sd := tick * 7 + j * 13 + side * 5
-            vx := dx * (3.5 + 0.8 * up) + rnd(sd, 1, 0) * 2.2 + sg * 1.2
-            vz := dz * (3.5 + 0.8 * up) + rnd(sd, 2, 0) * 2.2
-            vy := 2.5 + 0.5 * up + (rnd(sd, 3, 0) + 1.0) * 2.0
-            db = db_add(db, mx + sg * 0.17, gy + 1.0 + 2.0 * float(j), mz, vx, vy, vz, int(rnd(sd, 4, 0) * 9000.0), 0, int(rnd(sd, 5, 0) * 700.0), int(rnd(sd, 6, 0) * 900.0) + 300, 0)
-            side = side + 1
-        }
-        // a few shards per segment
-        q := 0
-        while q < 2 {
-            sd := tick * 11 + j * 17 + q * 3
-            db = db_add(db, mx, gy + 1.0 + 2.0 * float(j), mz, dx * 5.0 + rnd(sd, 1, 0) * 4.0, 3.0 + (rnd(sd, 2, 0) + 1.0) * 3.0, dz * 5.0 + rnd(sd, 3, 0) * 4.0, int(rnd(sd, 4, 0) * 9000.0), 0, int(rnd(sd, 5, 0) * 1500.0), int(rnd(sd, 6, 0) * 1500.0), 2)
-            q = q + 1
-        }
-        j = j + 1
-    }
-    if st[3] == 1 && n == 8 {
-        sd := tick * 5
-        db = db_add(db, mx, gy + 16.6, mz, dx * 6.0 + rnd(sd, 1, 0) * 2.0, 6.0, dz * 6.0 + rnd(sd, 2, 0) * 2.0, int(rnd(sd, 3, 0) * 9000.0), 0, 800, 1100, 1)
-    }
-    st[2] = k
-    if k < 8 { st[3] = 0 }
-    r.st = st
-    r.db = db
-    r.hm = 14
-    r.fx = fx_add(r.fx, 0, mx, gy + 2.0 * float(k) + 2.0, mz, tick, 16.0, 78)
-    r.fx = fx_add(r.fx, 1, mx, gy + 2.0 * float(k), mz, tick, 5.0, 2400)
-    r.fx = fx_add(r.fx, 2, mx, gy + 2.0 * float(k), mz, tick, 12.0, 2600)
-}
-
-// one tick of debris physics
-func db_step(db) (r) {
-    r = db
-    n := len(db) / 12
-    if n == 0 { return }
-    r = ints_copy(db)
-    dt := 1.0 / 60.0
-    i := 0
-    while i < n {
-        b := i * 12
-        if r[b + 11] == 0 {
-            x := float(r[b]) / 1000.0
-            y := float(r[b + 1]) / 1000.0
-            z := float(r[b + 2]) / 1000.0
-            vx := float(r[b + 3]) / 1000.0
-            vy := float(r[b + 4]) / 1000.0
-            vz := float(r[b + 5]) / 1000.0
-            vy = vy - 9.81 * dt
-            vx = vx * 0.998
-            vz = vz * 0.998
-            x = x + vx * dt
-            y = y + vy * dt
-            z = z + vz * dt
-            r[b + 6] = r[b + 6] + r[b + 8]
-            r[b + 7] = r[b + 7] + r[b + 9]
-            gy := tr_ground(x, z)
-            hh2 := 0.2
-            if r[b + 10] == 2 { hh2 = 0.08 }
-            if r[b + 10] >= 3 { hh2 = 0.3 }
-            if y < gy + hh2 {
-                y = gy + hh2
-                if vy < 0.0 { vy = 0.0 - vy * 0.28 }
-                vx = vx * 0.72
-                vz = vz * 0.72
-                r[b + 8] = r[b + 8] * 6 / 10
-                r[b + 9] = r[b + 9] * 6 / 10
-                // lie down: ease the tilt toward the nearest quarter turn
-                tq := ((r[b + 7] + 4500) / 9000) * 9000
-                r[b + 7] = r[b + 7] + (tq - r[b + 7]) / 4
-                sp := sqrt(vx * vx + vz * vz)
-                if sp < 0.35 && vy < 1.4 {
-                    r[b + 11] = 1
-                    vx = 0.0
-                    vy = 0.0
-                    vz = 0.0
-                    r[b + 8] = 0
-                    r[b + 9] = 0
-                }
-            }
-            r[b] = int(x * 1000.0)
-            r[b + 1] = int(y * 1000.0)
-            r[b + 2] = int(z * 1000.0)
-            r[b + 3] = int(vx * 1000.0)
-            r[b + 4] = int(vy * 1000.0)
-            r[b + 5] = int(vz * 1000.0)
-        }
-        i = i + 1
-    }
 }
 
 // ---------------------------------------------------------------- drawing
@@ -279,101 +107,3 @@ func pm_clear(p, n) {
     }
 }
 
-// a box tilted about its local x axis (after that the whole thing is yawed by k)
-func pm_boxt(p, t, k, cx, cy, cz, hx, hy, hz, col, ang) {
-    h := []float{hx, hy, hz}
-    c := []float{cx, cy, cz}
-    ca := cos(ang)
-    sa := sin(ang)
-    n := 0
-    d := 0
-    while d < 3 {
-        e := (d + 1) % 3
-        f2 := (d + 2) % 3
-        sidx := 0
-        while sidx < 2 {
-            sg := 0.0 - 1.0
-            if sidx == 1 { sg = 1.0 }
-            cs := []float{0.0 - 1.0, 1.0, 1.0, 0.0 - 1.0}
-            ct := []float{0.0 - 1.0, 0.0 - 1.0, 1.0, 1.0}
-            px := []float{0.0, 0.0, 0.0, 0.0}
-            py := []float{0.0, 0.0, 0.0, 0.0}
-            pz := []float{0.0, 0.0, 0.0, 0.0}
-            j := 0
-            while j < 4 {
-                o := []float{0.0, 0.0, 0.0}
-                o[d] = c[d] + sg * h[d]
-                o[e] = c[e] + cs[j] * h[e]
-                o[f2] = c[f2] + ct[j] * h[f2]
-                dy := o[1] - cy
-                dz := o[2] - cz
-                px[j] = o[0]
-                py[j] = cy + dy * ca - dz * sa
-                pz[j] = cz + dy * sa + dz * ca
-                j = j + 1
-            }
-            nn := []float{0.0, 0.0, 0.0}
-            nn[d] = sg
-            ny := nn[1] * ca - nn[2] * sa
-            nz := nn[1] * sa + nn[2] * ca
-            pm_tri(p, t + n, k, px[0], py[0], pz[0], px[1], py[1], pz[1], px[2], py[2], pz[2], col, nn[0], ny, nz)
-            pm_tri(p, t + n + 1, k, px[0], py[0], pz[0], px[2], py[2], pz[2], px[3], py[3], pz[3], col, nn[0], ny, nz)
-            n = n + 2
-            sidx = sidx + 1
-        }
-        d = d + 1
-    }
-}
-
-func destruct_draw(f, p, s, cam, tick, mir) {
-    if len(s.st) < 4 { return }
-    pm_clear(p, 900)
-    sd := sun_dir()
-    mx := float(s.st[0]) / 1000.0
-    mz := float(s.st[1]) / 1000.0
-    gy := tr_ground(mx, mz)
-    k := []float{mx, gy, mz, 1.0, 0.0, sd[0], sd[1], sd[2], 0.0, 0.0}
-    j := 0
-    while j < s.st[2] {
-        col := rgb(214, 54, 44)
-        if j % 2 == 1 { col = rgb(236, 236, 236) }
-        pm_box(p, j * 12, k, 0.0, 1.0 + 2.0 * float(j), 0.0, 0.35, 1.0, 0.35, col)
-        j = j + 1
-    }
-    if s.st[2] == 8 && s.st[3] == 1 {
-        pm_box(p, 96, k, 0.0, 16.4, 0.0, 1.3, 0.25, 0.12, rgb(70, 74, 86))
-        pm_box(p, 108, k, 0.0, 17.2, 0.0, 0.05, 0.6, 0.05, rgb(70, 74, 86))
-    }
-    n := len(s.db) / 12
-    i := 0
-    while i < n && i < 64 {
-        b := i * 12
-        kd := s.db[b + 10]
-        kc := []float{float(s.db[b]) / 1000.0, float(s.db[b + 1]) / 1000.0, float(s.db[b + 2]) / 1000.0, 0.0, 0.0, sd[0], sd[1], sd[2], 0.0, 0.0}
-        yw := float(s.db[b + 6]) * 0.01 * 0.0174533
-        kc[3] = cos(yw)
-        kc[4] = sin(yw)
-        tl := float(s.db[b + 7]) * 0.01 * 0.0174533
-        t0 := 120 + i * 12
-        if kd == 0 {
-            col := rgb(214, 54, 44)
-            if i % 2 == 1 { col = rgb(236, 236, 236) }
-            pm_boxt(p, t0, kc, 0.0, 0.0, 0.0, 0.17, 1.0, 0.35, col, tl)
-        } else if kd == 1 {
-            pm_boxt(p, t0, kc, 0.0, 0.0, 0.0, 1.3, 0.25, 0.12, rgb(70, 74, 86), tl)
-        } else if kd == 3 {
-            pm_boxt(p, t0, kc, 0.0, 0.0, 0.0, 1.5, 0.22, 1.2, rgb(150, 158, 172), tl)
-        } else if kd == 4 {
-            pm_boxt(p, t0, kc, 0.0, 0.0, 0.0, 2.6, 0.1, 1.3, rgb(118, 128, 150), tl)
-        } else if kd == 5 {
-            pm_boxt(p, t0, kc, 0.0, 0.0, 0.0, 0.55, 0.55, 1.2, rgb(90, 94, 106), tl)
-        } else if kd == 6 {
-            pm_boxt(p, t0, kc, 0.0, 0.0, 0.0, 0.9, 0.5, 1.4, rgb(120, 190, 220), tl)
-        } else {
-            pm_boxt(p, t0, kc, 0.0, 0.0, 0.0, 0.08, 0.2, 0.08, rgb(120, 120, 126), tl)
-        }
-        i = i + 1
-    }
-    pm_lift(p, 900)
-    draw_mesh(f, cam, p.m, p.sh, 0, mir, tick, 900)
-}

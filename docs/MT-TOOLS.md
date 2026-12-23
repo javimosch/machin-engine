@@ -35,7 +35,7 @@ From the MT site on 24 December 2026. Check the site for the current list and ve
 These are in use and are not on the MT list. The rule does not say what to do with them, so they wait for the owner:
 - Jolt (physics), and the machin compiler's own toolchain (C/C++ compiler, cmake).
 - decor (composes scenario `.dec` files into plans).
-- Blender, used by Star Western for some meshes.
+- Blender (mesh authoring).
 - Vulkan headers and glslang, for the renderer.
-- zig and wasm-opt (web and Windows builds), meshoptimizer and headless Chrome (Star Western shape baking), ffmpeg (clips).
+- zig and wasm-opt (web and Windows builds), meshoptimizer and headless Chrome (shape baking), ffmpeg (clips).
 - Packaging and deploy: no MT tool exists for this.

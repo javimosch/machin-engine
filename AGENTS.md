@@ -16,6 +16,8 @@ Needs machin >= 0.153 (`machin guide` for the language), Jolt (`sh jolt/build-jo
 ## Tools: MT only
 ME works exclusively with [Machin Technologies](https://machin-technologies.intrane.fr/) tools. Use them and dogfood them; a gap is an issue on that tool's repo, treated as soon as possible. Read [docs/MT-TOOLS.md](docs/MT-TOOLS.md) before making or changing any asset, sound, effect or content tool.
 
+To get a change in front of your eyes, use `eng loop` ([docs/BUILD-LOOP.md](docs/BUILD-LOOP.md)).
+
 ## Layout
 `engine/` game-agnostic (raster, png, glb, font, FX flipbooks, skinned rigs), `engine/world/` terrain/sky/water/trees/grass, `games/flight/` the spaceship + on-foot game, `games/alley/` the first-stage demo and its replay/swarm tools, `app/50_main.src` the CLI router. One binary. Files are numbered only to sort; there is no module system, every function is global.
 CLI: every command needs a row in `app/10_catalog.src` (it validates argv and prints `help-json`); errors go through `cli_fail(code, type, message, hint)` in `engine/05_cli.src`, never a bare `exit(1)`.

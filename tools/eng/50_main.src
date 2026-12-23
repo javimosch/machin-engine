@@ -1,0 +1,321 @@
+// eng: a game's edit-to-see loop as one command. The game says what the steps are (game.json), eng runs them,
+// times each and answers in JSON. Separate from eng-read: it links nothing of the engine but the error helpers.
+type Step struct {
+    name string
+    run string
+}
+
+type Loop struct {
+    name string
+    steps []Step
+    env []string
+    url string
+    serve string
+}
+
+type Manifest struct {
+    name string
+    root string
+    needs []string
+    loops []Loop
+}
+
+func VERSION() (v) { v = "0.1.0" }
+
+// single-quote for sh
+func q(s) (r) {
+    p := split(s, "'")
+    r = "'" + join(p, "'\\''") + "'"
+}
+
+func dir_part(path) (d) {
+    i := len(path) - 1
+    while i >= 0 && path[i:i + 1] != "/" { i = i - 1 }
+    d = "."
+    if i >= 0 { d = path[0:i] }
+    if i == 0 { d = "/" }
+}
+
+func opt(a, name, d) (v) {
+    v = d
+    k := 0
+    while k + 1 < len(a) {
+        if a[k] == name { v = a[k + 1] }
+        k = k + 1
+    }
+}
+
+func has_flag(a, name) (r) {
+    r = false
+    k := 0
+    while k < len(a) {
+        if a[k] == name { r = true }
+        k = k + 1
+    }
+}
+
+func find_manifest(a) (p) {
+    p = opt(a, "--manifest", "")
+    if len(p) > 0 { return }
+    kd, sz, mt := stat("game.json")
+    if kd == 1 {
+        p = "game.json"
+        return
+    }
+    code, out, err := exec("ls -1 games/*/game.json 2>/dev/null")
+    found := split(trim(out), "\n")
+    if len(trim(out)) == 0 { cli_fail(92, "not_found", "no game.json here or under games/*/", "eng loop NAME --manifest PATH") }
+    if len(found) > 1 { cli_fail(82, "missing_argument", "several manifests: " + join(found, " "), "eng loop NAME --manifest " + found[0]) }
+    p = found[0]
+}
+
+func bad(path, why) { cli_fail(85, "bad_manifest", path + ": " + why, "eng guide") }
+
+func load(a) (m) {
+    path := find_manifest(a)
+    txt := read_file(path)
+    if len(txt) == 0 { cli_fail(92, "not_found", "cannot read " + path, "") }
+    if !json_valid(txt) { bad(path, "not valid JSON") }
+    m = parse(txt, Manifest{})
+    if len(m.name) == 0 { bad(path, "no name") }
+    if len(m.loops) == 0 { bad(path, "no loops") }
+    k := 0
+    while k < len(m.loops) {
+        l := m.loops[k]
+        if len(l.name) == 0 || len(l.steps) == 0 { bad(path, "a loop needs a name and steps") }
+        j := 0
+        while j < len(l.steps) {
+            if len(l.steps[j].name) == 0 || len(l.steps[j].run) == 0 { bad(path, "loop " + l.name + ": a step needs name and run") }
+            j = j + 1
+        }
+        k = k + 1
+    }
+    // steps run from the game's root, given relative to the manifest
+    base := dir_part(path)
+    if len(m.root) == 0 { m.root = "." }
+    if m.root[0:1] != "/" { m.root = base + "/" + m.root }
+    kd, sz, mt := stat(m.root)
+    if kd != 2 { bad(path, "root is not a directory: " + m.root) }
+}
+
+func loop_of(m, name) (l) {
+    names := []string{}
+    k := 0
+    while k < len(m.loops) {
+        if m.loops[k].name == name {
+            l = m.loops[k]
+            return
+        }
+        names = append(names, m.loops[k].name)
+        k = k + 1
+    }
+    cli_fail(85, "unknown_loop", "no loop '" + name + "' (" + join(names, ", ") + ")", "eng loops")
+}
+
+func secs(ms) (s) { s = str(ms / 1000) + "." + str((ms % 1000) / 100) }
+
+func tail(s, n) (t) {
+    l := split(trim(s), "\n")
+    from := len(l) - n
+    if from < 0 { from = 0 }
+    out := []string{}
+    k := from
+    while k < len(l) {
+        out = append(out, l[k])
+        k = k + 1
+    }
+    t = join(out, "\n")
+}
+
+// which commit of the game this build comes from, and whether the tree had changes
+func stamp(root) (s) {
+    code, out, err := exec("cd " + q(root) + " && git rev-parse --short=12 HEAD 2>/dev/null && git status --porcelain 2>/dev/null | grep -c . ")
+    l := split(trim(out), "\n")
+    s = "\"commit\":null,\"dirty\":null"
+    if len(l) == 2 {
+        d := "false"
+        if l[1] != "0" { d = "true" }
+        s = "\"commit\":" + json(l[0]) + ",\"dirty\":" + d
+    }
+}
+
+func serving(url) (r) {
+    status, body, err := http_get(url)
+    // http_get reports "nul" for a binary (for example gzipped) body: something answered, so it is up
+    r = (len(err) == 0 && status == 200) || err == "nul"
+}
+
+func run_loop(m, l, dry) {
+    k := 0
+    while k < len(l.env) {
+        if len(env(l.env[k])) == 0 && !dry { cli_fail(82, "missing_env", "loop " + l.name + " needs " + l.env[k] + " in the environment", "export " + l.env[k] + "=...") }
+        k = k + 1
+    }
+    if dry {
+        st := ""
+        j := 0
+        while j < len(l.steps) {
+            if j > 0 { st = st + "," }
+            st = st + "{\"name\":" + json(l.steps[j].name) + ",\"run\":" + json(l.steps[j].run) + "}"
+            j = j + 1
+        }
+        println("{\"ok\":true,\"dry_run\":true,\"loop\":" + json(l.name) + ",\"root\":" + json(m.root) + ",\"steps\":[" + st + "]}")
+        return
+    }
+    logdir := env("HOME") + "/.cache/eng"
+    mc, mo, me := exec("mkdir -p " + q(logdir))
+    logf := logdir + "/" + m.name + "-" + l.name + ".log"
+    log := ""
+    done := ""
+    total := 0
+    j := 0
+    while j < len(l.steps) {
+        s := l.steps[j]
+        eprintln("[eng] " + l.name + ": " + s.name)
+        t0 := now_ms()
+        code, out, err := exec("cd " + q(m.root) + " && { " + s.run + "\n} 2>&1")
+        ms := now_ms() - t0
+        total = total + ms
+        log = log + "== " + s.name + " (exit " + str(code) + ", " + secs(ms) + " s)\n" + out + err
+        write_file(logf, log)
+        if j > 0 { done = done + "," }
+        done = done + "{\"name\":" + json(s.name) + ",\"seconds\":" + secs(ms) + ",\"exit\":" + str(code) + "}"
+        if code != 0 {
+            println("{\"ok\":false," + err_body(90, "step_failed", "step '" + s.name + "' exited " + str(code), "cat " + logf) + ",\"loop\":" + json(l.name) + ",\"steps\":[" + done + "],\"seconds\":" + secs(total) + ",\"output_tail\":" + json(tail(out + err, 20)) + "}")
+            exit(90)
+        }
+        j = j + 1
+    }
+    res := "{\"ok\":true,\"loop\":" + json(l.name) + "," + stamp(m.root) + ",\"seconds\":" + secs(total) + ",\"steps\":[" + done + "],\"log\":" + json(logf)
+    if len(l.url) > 0 {
+        up := serving(l.url)
+        res = res + ",\"url\":" + json(l.url) + ",\"serving\":"
+        if up { res = res + "true" } else { res = res + "false,\"serve_with\":" + json(l.serve) }
+    }
+    println(res + "}")
+}
+
+func doctor(m) {
+    out := ""
+    missing := 0
+    k := 0
+    while k < len(m.needs) {
+        code, o, e := exec("cd " + q(m.root) + " && command -v " + q(m.needs[k]))
+        if k > 0 { out = out + "," }
+        found := "false"
+        if code == 0 { found = "true" } else { missing = missing + 1 }
+        out = out + "{\"need\":" + json(m.needs[k]) + ",\"found\":" + found + "}"
+        k = k + 1
+    }
+    envs := ""
+    seen := []string{}
+    k = 0
+    while k < len(m.loops) {
+        j := 0
+        while j < len(m.loops[k].env) {
+            n := m.loops[k].env[j]
+            if len(envs) > 0 { envs = envs + "," }
+            set := "false"
+            if len(env(n)) > 0 { set = "true" }
+            envs = envs + "{\"loop\":" + json(m.loops[k].name) + ",\"var\":" + json(n) + ",\"set\":" + set + "}"
+            j = j + 1
+        }
+        k = k + 1
+    }
+    head := "\"ok\":true,"
+    if missing > 0 { head = "\"ok\":false," + err_body(90, "missing_tool", str(missing) + " tool(s) not found", "install them or add them to PATH") + "," }
+    println("{" + head + "\"tools\":[" + out + "],\"env\":[" + envs + "]}")
+    if missing > 0 { exit(90) }
+}
+
+func loops_json(m) (s) {
+    s = "{\"ok\":true,\"game\":" + json(m.name) + ",\"loops\":["
+    k := 0
+    while k < len(m.loops) {
+        l := m.loops[k]
+        if k > 0 { s = s + "," }
+        names := []string{}
+        j := 0
+        while j < len(l.steps) {
+            names = append(names, l.steps[j].name)
+            j = j + 1
+        }
+        s = s + "{\"name\":" + json(l.name) + ",\"steps\":" + json(names) + "}"
+        k = k + 1
+    }
+    s = s + "]}"
+}
+
+func help_json() (s) {
+    s = "{\"version\":\"" + VERSION() + "\",\"tool\":\"eng\",\"output\":\"json\",\"commands\":{"
+    s = s + "\"loop\":{\"args\":[\"NAME\"],\"flags\":[\"--manifest <path>\",\"--dry-run\"],\"auth\":false},"
+    s = s + "\"loops\":{\"args\":[],\"flags\":[\"--manifest <path>\"],\"auth\":false},"
+    s = s + "\"doctor\":{\"args\":[],\"flags\":[\"--manifest <path>\"],\"auth\":false},"
+    s = s + "\"guide\":{\"args\":[],\"flags\":[\"--human\"],\"auth\":false},"
+    s = s + "\"version\":{\"args\":[],\"flags\":[],\"auth\":false},"
+    s = s + "\"help-json\":{\"args\":[],\"flags\":[],\"auth\":false}},\"global_flags\":[\"--json\",\"--yes\",\"--no-interactive\"],"
+    s = s + "\"exit_codes\":{\"0\":\"success\",\"80\":\"unknown command or argument\",\"82\":\"missing argument or environment variable\",\"85\":\"bad manifest or unknown loop\",\"90\":\"a step failed or a tool is missing\",\"92\":\"manifest not found\"},\"env\":[\"HOME\"],\"see_also\":[\"guide\"]}"
+}
+
+func ONE() (s) { s = "Runs a game's edit-to-see loop as one command and says how long each step took." }
+
+func guide_json() (s) {
+    s = "{\"result\":\"success\",\"version\":\"" + VERSION() + "\",\"guide\":{\"eng\":\"machin-engine build loop\",\"one_liner\":" + json(ONE())
+    s = s + ",\"model\":{\"manifest\":\"game.json (here, or games/NAME/game.json): name, root, needs, loops. The game owns the steps; eng runs and times them.\",\"loop\":\"A named list of shell steps run from root, in order, stopping at the first failure. Optional env (variables that must be set), url and serve.\"}"
+    s = s + ",\"loop\":[\"eng doctor\",\"change the source\",\"eng loop page (or the loop you need)\",\"check behaviour in text first; look only for how it looks\"]"
+    s = s + ",\"concepts\":{\"manifest_example\":\"{\\\"name\\\":\\\"demo\\\",\\\"root\\\":\\\".\\\",\\\"needs\\\":[\\\"machin\\\"],\\\"loops\\\":[{\\\"name\\\":\\\"page\\\",\\\"url\\\":\\\"http://127.0.0.1:8947/\\\",\\\"serve\\\":\\\"node serve.mjs\\\",\\\"steps\\\":[{\\\"name\\\":\\\"rules\\\",\\\"run\\\":\\\"sh wasm.sh\\\"}]}]}\"}"
+    s = s + ",\"commands\":{\"all\":[\"eng loop NAME [--manifest PATH] [--dry-run]\",\"eng loops\",\"eng doctor\",\"eng guide [--human]\",\"eng help-json\",\"eng version\"]}"
+    s = s + ",\"examples\":[{\"goal\":\"See what a loop would run\",\"do\":[\"eng loop page --dry-run\"]},{\"goal\":\"Update the running page\",\"do\":[\"eng loop page\"]}]"
+    s = s + ",\"gotchas\":[\"Keep machine names, folders and secrets out of game.json: put them in environment variables and list those under env.\",\"eng does not start servers; serving:false means start it with serve_with.\",\"eng does not skip unchanged steps yet; that is up to the step's own script.\",\"Steps run with sh and can do anything: read a manifest before running it.\"]"
+    s = s + ",\"version\":\"" + VERSION() + "\",\"see_also\":[\"help-json\",\"version\"]}}"
+}
+
+func guide_human() {
+    println("# eng " + VERSION() + "\n\n" + ONE() + "\n\n- `eng loop NAME [--manifest PATH] [--dry-run]`\n- `eng loops`, `eng doctor`, `eng help-json`, `eng version`\n\nThe game's `game.json` lists the steps. Machine names and folders go in environment variables, never in it.")
+}
+
+func usage_fail(why) { cli_fail(80, "invalid_argument", why, "eng help-json") }
+
+func main() {
+    a := args()
+    if len(a) < 2 { cli_fail(82, "missing_argument", "no command", "eng guide") }
+    verb := a[1]
+    if verb == "help" || verb == "--help" || verb == "-h" || verb == "--help-json" { verb = "help-json" }
+    if verb != "loop" && verb != "loops" && verb != "doctor" && verb != "guide" && verb != "version" && verb != "help-json" { cli_fail(80, "unknown_command", "unknown command: " + verb, "eng help-json") }
+    name := ""
+    i := 2
+    while i < len(a) {
+        t := a[i]
+        if t == "--manifest" {
+            if i + 1 >= len(a) { cli_fail(82, "missing_argument", "missing value for --manifest", "eng help-json") }
+            i = i + 1
+        } else if t == "--json" || t == "--yes" || t == "-y" || t == "--no-interactive" || (t == "--dry-run" && verb == "loop") || (t == "--human" && verb == "guide") {
+        } else if verb == "loop" && len(name) == 0 && len(t) > 0 && t[0:1] != "-" {
+            name = t
+        } else { usage_fail("unknown argument: " + t) }
+        i = i + 1
+    }
+    if verb == "help-json" {
+        println(help_json())
+        return
+    }
+    if verb == "version" {
+        println("{\"ok\":true,\"version\":\"" + VERSION() + "\",\"tool\":\"eng\"}")
+        return
+    }
+    if verb == "guide" {
+        if has_flag(a, "--human") { guide_human() } else { println(guide_json()) }
+        return
+    }
+    if verb == "loop" && len(name) == 0 { cli_fail(82, "missing_argument", "missing loop NAME", "eng loops") }
+    m := load(a)
+    if verb == "loops" {
+        println(loops_json(m))
+        return
+    }
+    if verb == "doctor" {
+        doctor(m)
+        return
+    }
+    run_loop(m, loop_of(m, name), has_flag(a, "--dry-run"))
+}

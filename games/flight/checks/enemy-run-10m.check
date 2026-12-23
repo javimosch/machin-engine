@@ -1,0 +1,5 @@
+# enemy: alerted when we run within 10 m
+scn land
+bot lsrun
+expect event enemy_alerted cause=heard by 100
+expect enemies.0.state == alert at 100

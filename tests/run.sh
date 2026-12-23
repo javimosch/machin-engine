@@ -58,19 +58,11 @@ echo "$o" | grep -q 'ej=0' && echo "$o" | grep -q 'crashes=0' && ok "board: back
 o=$($E fly-trace --bot fps --at 3400,1455,27,0,0 --foot 3370,1500,0,-2 --ticks 301 --every 300 | tail -1)
 o2=$($E fly-trace --bot fps --at 3400,1455,27,0,0 --foot 3370,1500,0,-2 --ticks 301 --every 300 | tail -1)
 echo "$o" | grep -q ' th=1 ' && echo "$o" | grep -q ' am=21 ' && [ "$o" = "$o2" ] && ok "fps: rifle hits a plate, ammo counts, deterministic" || bad "fps: $o"
-# land spike: noise-driven enemy (alert at 5 m walking / 10 m running), headshot kill, mounting the hover tank
-L="$E fly-trace --scn land"
-o=$($L --bot lswalk --ticks 201 --every 200 | tail -1); echo "$o" | grep -q ' en=11100 ' && ok "enemy: still watching while we walk at 10 m" || bad "walk10: $o"
-o=$($L --bot lswalk --ticks 401 --every 400 | tail -1); echo "$o" | grep -q ' en=21100 ' && ok "enemy: alerted when we walk within 5 m" || bad "walk5: $o"
-o=$($L --bot lsrun --ticks 101 --every 100 | tail -1); echo "$o" | grep -q ' en=21100 ' && ok "enemy: alerted when we run within 10 m" || bad "run10: $o"
-o=$($L --bot lskill --ticks 61 --every 60 | tail -1); echo "$o" | grep -q ' en=1000 ' && echo "$o" | grep -q ' ph=100 ' && ok "enemy: a headshot kills it unseen" || bad "kill: $o"
-o=$($L --bot lsmount --foot 3394,1485,0,0 --ticks 101 --every 100 | tail -1); echo "$o" | grep -q 'ej=5' && ok "tank: mount with U next to it" || bad "mount: $o"
-o=$($L --bot lslook --ticks 101 --every 100 | tail -1); echo "$o" | grep -q ' hp=6000 ' && ok "on foot: the view pitch stays where you left it (no auto-centre)" || bad "pitch: $o"
-o=$($L --bot lscrouch --ticks 121 --every 120 | tail -1); echo "$o" | grep -q ' p=3389,1125,147[34] ' && echo "$o" | grep -q ' en=11100 ' && ok "crouch: slow and quiet (enemy stays unaware)" || bad "crouch: $o"
-o=$($L --bot lstag --ticks 30 --every 29 | tail -1); echo "$o" | grep -q ' en=11100 ' && ok "tag: E tags the enemy under the crosshair, it stays unaware" || bad "tag: $o"
-o=$($E fly-trace --scn land-tank --bot lsmast --ticks 301 --every 300 | tail -1); echo "$o" | grep -q ' mast=1 ' && echo "$o" | grep -q ' deb=95 ' && ok "destruction: a cannon shell breaks the mast into 29 physics parts" || bad "mast: $o"
-o=$($E fly-trace --scn land-tank --bot lsram --ticks 301 --every 300 | tail -1); echo "$o" | grep -q ' ship=43 ' && ok "tank rams the parked ship: it is solid and takes damage" || bad "ram: $o"
-o=$($E fly-trace --scn land-tank --bot lsship --ticks 201 --every 200 | tail -1); echo "$o" | grep -q ' ship=-1 ' && echo "$o" | grep -q ' deb=26 ' && ok "two cannon shells break the ship into 24 parts" || bad "ship break: $o"
+# flight behaviour, headless: each games/flight/checks/*.check is one run with expectations on state and events
+for f in games/flight/checks/*.check; do
+  name=$(head -1 $f | sed 's/^# //')
+  o=$($E fly-check $f 2>/dev/null) && ok "$name" || bad "$name: $o"
+done
 # serve path: the same journal through the real HTTP server (separate requests, arena freed in between) must end in the CLI's state hash
 P=$((8900 + $$ % 90)); $E fly-serve x y --port $P --peers $P >/dev/null 2>&1 & SP=$!
 n=0; while [ $n -lt 15 ]; do curl -s -m 2 -o /dev/null http://127.0.0.1:$P/ && break; n=$((n+1)); sleep 1; done
@@ -85,7 +77,7 @@ CHK=$($E fly-trace --scn land --bot lswalk --ticks 300 --every 299 | tail -1 | g
 CHK=$($E fly-trace --scn games/flight/scenarios/air_spike.dec --bot terrain-follow --ticks 300 --every 299 | tail -1 | grep -o ' h=[0-9a-f]*' | cut -c4-)
 [ "$CHK" = "98d2b814" ] && ok "games/flight/scenarios/air_spike.dec reproduces the flight start (hash 98d2b814)" || bad "air scenario hash $CHK"
 sed 's/^place prop mast.*/place prop dragon at=1,1\nplace prop soldier at=5,-12 yaw=0 hp=50/' games/flight/scenarios/land_spike.dec > $T/two.dec
-o=$($E fly-trace --scn $T/two.dec --bot none --ticks 2 --every 1 --json 1)
+o=$($E fly-trace --scn $T/two.dec --bot none --ticks 2 --every 1 --json 1 2>&1)
 echo "$o" | head -1 | grep -q 'skipped: kind:dragon' && echo "$o" | tail -1 | grep -q '"hp":50' && echo "$o" | tail -1 | grep -q '"mast":-1' && ok "scenario file: unknown kind reported, second soldier loaded, no mast when not placed" || bad "scenario file edit: $o"
 # the engine reads decor's plan.json instances[] (not the source): an edited plan changes the scenario, unknown keys are reported
 python3 - $T <<'PY'
@@ -96,7 +88,7 @@ for i in p["instances"]:
 p["instances"].append({"kind": "soldier", "at": [5, -12], "yaw": 0, "keys": {"hp": "70"}})
 json.dump(p, open(sys.argv[1] + "/edited-plan.json", "w"))
 PY
-o=$($E fly-trace --scn $T/edited-plan.json --bot none --ticks 2 --every 1 --json 1)
+o=$($E fly-trace --scn $T/edited-plan.json --bot none --ticks 2 --every 1 --json 1 2>&1)
 echo "$o" | head -1 | grep -q 'key:soldier.wobble' && echo "$o" | tail -1 | grep -q '"hp":50' && echo "$o" | tail -1 | grep -q '"hp":70' && ok "plan.json instances[] drive the scenario (edited hp, 2nd soldier, unknown key reported)" || bad "plan read: $o"
 # decor >= 0.5.0 (when installed): composing the sources again gives the committed plans' instances
 DECOR=${DECOR:-$HOME/ai/decor/decor}
@@ -106,17 +98,9 @@ if [ -x "$DECOR" ]; then
     python3 -c "import json,sys;a=json.load(open('$T/dp-$n/plan.json'))['instances'];b=json.load(open('games/flight/scenarios/plans/$n/plan.json'))['instances'];sys.exit(0 if a==b else 1)" && ok "decor recomposes games/flight/scenarios/$n.dec to the committed plan" || bad "committed plan for $n is stale: run games/flight/scenarios/compose.sh"
   done
 fi
-# C4: place a satchel at the mast base, walk 13 m back, detonate: the mast breaks, flipbook effects start, we survive (little damage)
-o=$($E fly-trace --scn land --bot lsc4far --foot 3402,1503,0,0 --ticks 601 --every 600 | tail -1)
-echo "$o" | grep -q ' mast=0 ' && echo "$o" | grep -q ' c4=1/0 ' && echo "$o" | grep -Eq ' fx=[1-9]' && echo "$o" | grep -Eq ' ph=(9[0-9]|100) ' && ok "C4: charge at the mast, detonated from 13 m: mast down, explosion + fire + smoke effects, player fine" || bad "c4: $o"
-o=$($E fly-trace --scn land --bot lsc4 --foot 3402,1503,0,0 --ticks 200 --every 199 | tail -1)
-echo "$o" | grep -q ' ph=[1-6][0-9] ' && ok "C4: standing next to the blast hurts you" || bad "c4 self damage: $o"
-o=$($E fly-trace --scn land-tank --bot lsmast --ticks 41 --every 40 | tail -1); echo "$o" | grep -Eq ' tp=1[0-9]{5} ' && ok "mast: after the hit the upper part is toppling around the break (assembly angle growing)" || bad "topple: $o"
-o=$($E fly-trace --scn land-tank --bot lsmast --ticks 301 --every 300 | tail -1); echo "$o" | grep -q ' tp=[0-9]* ' && echo "$o" | grep -Eq ' tp=[0-9]{1,5} ' && ok "mast: the fall ended (parts released, resting on the ground)" || bad "topple end: $o"
 # rigged humanoid: the SKN1 loads (22 bones, 13,020 vertices, 12 clips), a pose renders deterministically
 o=$($E skin-shot --clip walk --frame 8 --yaw 200 --team 1 -o $T/sk1.png); o2=$($E skin-shot --clip walk --frame 8 --yaw 200 --team 1 -o $T/sk2.png)
 echo "$o" | grep -q '"bones":22,"verts":13020' && echo "$o" | grep -q '"walk"' && cmp -s $T/sk1.png $T/sk2.png && ok "skin: humanoid loads (22 bones, 13020 verts, 12 clips) and a pose renders identically twice" || bad "skin: $o"
-o=$($E fly-trace --scn land --bot lskill --ticks 61 --every 60 | tail -1); echo "$o" | grep -q ' en=1000 ' && ok "skin: enemy dies (death animation runs from the same state)" || bad "skin death: $o"
 # eject: seat, parachute, soft landing on foot; the wreck is left alone (no respawn)
 o=$($E fly-trace --bot eject --ticks 4201 --every 4200 | tail -1)
 echo "$o" | grep -q 'ej=3' && echo "$o" | grep -q 'crashes=0' && ok "eject: seat, canopy, safe landing on foot" || bad "eject: $o"
@@ -134,6 +118,9 @@ cli_err 85 fly-verify README.md
 cli_err 85 skin-shot --skin README.md
 $E help-json | python3 -c 'import json,sys; c=json.load(sys.stdin); sys.exit(0 if "fly-shot" in c["commands"] and "90" in c["exit_codes"] else 1)' && ok "help-json lists commands and exit codes" || bad "help-json"
 $E guide | python3 -c 'import json,sys; g=json.load(sys.stdin)["guide"]; sys.exit(0 if g["loop"] and g["gotchas"] else 1)' && ok "guide is embedded JSON" || bad "guide"
+# a check that does not hold is reported and exits 90
+printf 'scn land\nbot lswalk\nexpect enemies.0.state == alert at 100\n' > $T/no.check
+o=$($E fly-check $T/no.check 2>/dev/null); [ $? -eq 90 ] && echo "$o" | grep -q '"got":"watching"' && ok "fly-check reports a failed expectation and what it got" || bad "fly-check failure: $o"
 # hq-export: the snapshot an external still renderer reads (256 B header + 3 levels of 1024^2 u16 heights), same bytes twice
 $E hq-export -o $T/a.snap >/dev/null && $E hq-export -o $T/b.snap >/dev/null && cmp -s $T/a.snap $T/b.snap && [ $(wc -c < $T/a.snap) -eq 6291712 ] && ok "hq-export: deterministic snapshot" || bad "hq-export"
 rm -rf $T; echo "$pass passed, $fail failed"; [ $fail -eq 0 ]

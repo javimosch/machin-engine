@@ -1,0 +1,177 @@
+// fly-check: run a flight headless and test expectations against it. A check file is one run:
+//   scn land            (scn, bot, at, foot: the same values as the fly-trace flags)
+//   bot lswalk
+//   expect enemies.0.state == watching at 200      value after tick 200
+//   expect enemies.0.state == alert by 400         true at some tick up to 400
+//   expect event enemy_alerted cause=heard by 400  an event with those fields up to 400
+//   expect no event enemy_alerted by 200
+type Exp struct {
+    line int
+    text string
+    kind string
+    path string
+    op string
+    want string
+    tick int
+    done bool
+    got string
+}
+
+// a copy whose slices the next step cannot touch
+func obs_keep(s) (p) {
+    p = s
+    p.en = ints_copy(s.en)
+    p.tk = ints_copy(s.tk)
+    p.st = ints_copy(s.st)
+}
+
+func unquote(v) (s) {
+    s = v
+    if len(v) >= 2 && v[0:1] == "\"" { s = v[1:len(v) - 1] }
+}
+
+func exp_compare(got, op, want) (ok) {
+    ok = false
+    if op == "==" { ok = got == want }
+    if op == "!=" { ok = got != want }
+    if is_num(got) && is_num(want) {
+        a := parse_float(got)
+        b := parse_float(want)
+        if op == "==" { ok = a == b }
+        if op == "!=" { ok = a != b }
+        if op == "<" { ok = a < b }
+        if op == "<=" { ok = a <= b }
+        if op == ">" { ok = a > b }
+        if op == ">=" { ok = a >= b }
+    }
+}
+
+// does the event line carry type path and every key=value in want
+func ev_matches(e, kind, want) (ok) {
+    v, err := json_get(e, ".event")
+    ok = len(err) == 0 && unquote(v) == kind
+    w := words(want)
+    k := 0
+    while k < len(w) {
+        nv := split(w[k], "=")
+        x, er := json_get(e, "." + nv[0])
+        if len(er) > 0 || unquote(x) != nv[1] { ok = false }
+        k = k + 1
+    }
+}
+
+func exp_bad(path, n, why) { cli_fail(85, "bad_check_file", path + " line " + str(n) + ": " + why, "eng-read guide") }
+
+func exp_parse(path, n, p) (x) {
+    x = Exp{n, join(p, " "), "", "", "", "", 0, false, ""}
+    last := len(p) - 1
+    if len(p) < 5 || !all_digits(p[last]) { exp_bad(path, n, "expected: expect ... at|by TICK") }
+    x.tick = parse_int(p[last])
+    mode := p[last - 1]
+    if p[1] == "event" || (p[1] == "no" && p[2] == "event") {
+        at := 2
+        x.kind = "event"
+        if p[1] == "no" {
+            at = 3
+            x.kind = "noevent"
+        }
+        if mode != "by" || at >= last - 1 { exp_bad(path, n, "expected: expect [no] event NAME [key=value] by TICK") }
+        x.path = p[at]
+        k := at + 1
+        while k < last - 1 {
+            if len(split(p[k], "=")) != 2 { exp_bad(path, n, "not key=value: " + p[k]) }
+            x.want = trim(x.want + " " + p[k])
+            k = k + 1
+        }
+        return
+    }
+    if len(p) != 6 || (mode != "at" && mode != "by") { exp_bad(path, n, "expected: expect PATH OP VALUE at|by TICK") }
+    x.kind = mode
+    x.path = p[1]
+    x.op = p[2]
+    x.want = p[3]
+    if x.op != "==" && x.op != "!=" && x.op != "<" && x.op != "<=" && x.op != ">" && x.op != ">=" { exp_bad(path, n, "unknown operator " + x.op) }
+}
+
+func fly_check_cmd(a) {
+    path := a[2]
+    lines := split(read_file(path), "\n")
+    argv := []string{"eng-read", "fly-trace"}
+    ex := []Exp{}
+    ticks := 0
+    k := 0
+    while k < len(lines) {
+        p := split(trim(lines[k]), " ")
+        if len(trim(lines[k])) > 0 && trim(lines[k])[0:1] != "#" {
+            if p[0] == "expect" {
+                x := exp_parse(path, k + 1, p)
+                if x.tick > ticks { ticks = x.tick }
+                ex = append(ex, x)
+            } else if (p[0] == "scn" || p[0] == "bot" || p[0] == "at" || p[0] == "foot") && len(p) == 2 {
+                argv = append(argv, "--" + p[0])
+                argv = append(argv, p[1])
+            } else { exp_bad(path, k + 1, "unknown line: " + trim(lines[k])) }
+        }
+        k = k + 1
+    }
+    if len(ex) == 0 { exp_bad(path, len(lines), "no expect lines") }
+    if ticks > 100000 { exp_bad(path, len(lines), "tick above 100000") }
+    av := check_args(row_of("fly-trace"), argv)
+    s := scn_start(av)
+    at := opt(av, "--at", "")
+    if len(at) > 0 {
+        ap := split(at, ",")
+        s = ship_place(s, float(parse_int(ap[0])), float(parse_int(ap[1])), float(parse_int(ap[2])) / 10.0, float(parse_int(ap[3])), float(parse_int(ap[4])))
+    }
+    if len(opt(av, "--foot", "")) > 0 { s = foot_place(s, opt(av, "--foot", "")) }
+    t := 0
+    while t <= ticks {
+        prev := obs_keep(s)
+        s = ship_step(s, bot_pick(av, s, t), t)
+        evs := obs_events(prev, s, t)
+        obs := ""
+        i := 0
+        while i < len(ex) {
+            x := ex[i]
+            if (x.kind == "by" && !x.done && t <= x.tick) || (x.kind == "at" && t == x.tick) {
+                if len(obs) == 0 { obs = obs_json(s, t) }
+                v, ok := obs_get(obs, x.path)
+                if !ok { exp_bad(path, x.line, "no such value: " + x.path) }
+                x.got = unquote(v)
+                if exp_compare(x.got, x.op, x.want) { x.done = true }
+            }
+            if (x.kind == "event" || x.kind == "noevent") && t <= x.tick {
+                j := 0
+                while j < len(evs) {
+                    nm, er := json_get(evs[j], ".event")
+                    if unquote(nm) == x.path {
+                        if ev_matches(evs[j], x.path, x.want) { x.done = true }
+                        if len(x.got) < 600 { x.got = x.got + evs[j] }
+                    }
+                    j = j + 1
+                }
+            }
+            ex[i] = x
+            i = i + 1
+        }
+        t = t + 1
+    }
+    fails := ""
+    n := 0
+    i := 0
+    while i < len(ex) {
+        x := ex[i]
+        good := x.done
+        if x.kind == "noevent" { good = !x.done }
+        if !good {
+            if n > 0 { fails = fails + "," }
+            fails = fails + "{\"line\":" + str(x.line) + ",\"expect\":" + json(x.text) + ",\"got\":" + json(x.got) + "}"
+            n = n + 1
+        }
+        i = i + 1
+    }
+    head := "\"ok\":true,"
+    if n > 0 { head = check_failed("expectation_failed", str(n) + " expectation(s) failed") }
+    println("{" + head + "\"check\":" + json(path) + ",\"checks\":" + str(len(ex)) + ",\"passed\":" + str(len(ex) - n) + ",\"failed\":[" + fails + "]}")
+    if n > 0 { exit(90) }
+}

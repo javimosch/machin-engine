@@ -1,0 +1,9 @@
+# crouch: slow and quiet (the enemy stays unaware)
+scn land
+bot lscrouch
+expect pilot.x >= 3389 at 120
+expect pilot.x < 3390 at 120
+expect pilot.z >= 1473 at 120
+expect pilot.z < 1475 at 120
+expect no event enemy_alerted by 120
+expect enemies.0.state == watching at 120

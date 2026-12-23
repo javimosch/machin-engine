@@ -1,0 +1,166 @@
+// observe: the flight sim answers questions in text. Read-only over Ship: nothing here is state, so world_hash
+// does not change. obs_json is the named state, obs_events is what happened between two ticks and why.
+func mode_name(ej) (s) {
+    s = "ship"
+    if ej == 1 || ej == 2 { s = "ejecting" }
+    if ej == 3 { s = "foot" }
+    if ej == 4 { s = "down" }
+    if ej == 5 { s = "tank" }
+}
+
+func enemy_state_name(st) (s) {
+    s = "dead"
+    if st == 1 { s = "watching" }
+    if st == 2 { s = "alert" }
+}
+
+func b01(x) (s) {
+    s = "false"
+    if x { s = "true" }
+}
+
+// where the player is (metres): the pilot on foot, the tank when mounted, else the ship
+func obs_px(s) (v) {
+    v = float(s.x) / 1000.0
+    if s.ej == 3 || s.ej == 4 { v = float(s.ex) / 1000.0 }
+    if s.ej == 5 && len(s.tk) >= 12 { v = float(s.tk[0]) / 1000.0 }
+}
+
+func obs_pz(s) (v) {
+    v = float(s.z) / 1000.0
+    if s.ej == 3 || s.ej == 4 { v = float(s.ez) / 1000.0 }
+    if s.ej == 5 && len(s.tk) >= 12 { v = float(s.tk[1]) / 1000.0 }
+}
+
+func dist2d(ax, az, bx, bz) (d) { d = sqrt((ax - bx) * (ax - bx) + (az - bz) * (az - bz)) }
+
+func m1(v) (s) { s = str(round(v * 10.0) / 10.0) }
+
+func obs_enemy(s, k) (j) {
+    b := k * 10
+    d := dist2d(obs_px(s), obs_pz(s), float(s.en[b + 1]) / 1000.0, float(s.en[b + 2]) / 1000.0)
+    j = "{\"state\":\"" + enemy_state_name(s.en[b]) + "\",\"hp\":" + str(s.en[b + 4]) + ",\"tagged\":" + b01(s.en[b + 9] == 1) + ",\"distance_m\":" + m1(d) + ",\"x\":" + m1(float(s.en[b + 1]) / 1000.0) + ",\"z\":" + m1(float(s.en[b + 2]) / 1000.0) + "}"
+}
+
+func obs_json(s, t) (j) {
+    sp := sqrt(float(s.vx) * float(s.vx) + float(s.vy) * float(s.vy) + float(s.vz) * float(s.vz)) / 1000.0
+    j = "{\"t\":" + str(t) + ",\"mode\":\"" + mode_name(s.ej) + "\""
+    j = j + ",\"ship\":{\"x\":" + m1(float(s.x) / 1000.0) + ",\"y\":" + m1(float(s.y) / 1000.0) + ",\"z\":" + m1(float(s.z) / 1000.0) + ",\"agl\":" + m1(float(s.agl) / 1000.0) + ",\"speed\":" + m1(sp) + ",\"gear_contacts\":" + str(s.gct) + ",\"crashes\":" + str(s.crashes) + ",\"hp\":" + str(ship0(s)) + "}"
+    j = j + ",\"pilot\":{\"x\":" + m1(float(s.ex) / 1000.0) + ",\"y\":" + m1(float(s.ey) / 1000.0) + ",\"z\":" + m1(float(s.ez) / 1000.0) + ",\"yaw\":" + m1(float(s.eyw) / 100.0) + ",\"pitch\":" + m1(float(s.hp) / 100.0) + ",\"crouch\":" + str(s.cr) + ",\"hp\":" + str(s.ph) + ",\"noise_m\":" + m1(float(s.nz) / 1000.0) + ",\"ammo\":" + str(s.am) + ",\"shots\":" + str(s.shots) + ",\"reloading\":" + b01(s.rld > 0) + "}"
+    j = j + ",\"enemies\":["
+    k := 0
+    while k < len(s.en) / 10 {
+        if k > 0 { j = j + "," }
+        j = j + obs_enemy(s, k)
+        k = k + 1
+    }
+    j = j + "]"
+    tk := "null"
+    if len(s.tk) >= 12 { tk = "{\"hull\":" + str(s.tk[8]) + ",\"occupied\":" + b01(s.tk[10] == 1) + ",\"x\":" + m1(float(s.tk[0]) / 1000.0) + ",\"z\":" + m1(float(s.tk[1]) / 1000.0) + "}" }
+    mast := "null"
+    if len(s.st) >= 4 { mast = "{\"segments\":" + str(s.st[2]) + ",\"falling\":" + b01(len(s.st) >= 14 && s.st[6] == 1) + "}" }
+    j = j + ",\"tank\":" + tk + ",\"mast\":" + mast + ",\"c4\":{\"left\":" + str(s.c4n) + ",\"placed\":" + b01(s.c4s == 1) + "}"
+    j = j + ",\"debris\":" + str(len(s.db) / 22) + ",\"effects\":" + str(len(s.fx) / 8) + ",\"plates_down\":" + str(fps_popcount(s.thit)) + ",\"hash\":\"" + hex8(world_hash(s)) + "\"}"
+}
+
+func ev(t, kind, rest) (s) {
+    s = "{\"t\":" + str(t) + ",\"event\":\"" + kind + "\""
+    if len(rest) > 0 { s = s + "," + rest }
+    s = s + "}"
+}
+
+// what a shot that just left did, judged from what changed and where it ended
+func shot_hit(a, b) (s) {
+    s = "nothing"
+    if b.ti < 0 { return }
+    s = "terrain"
+    ix := float(b.ix) / 1000.0
+    iz := float(b.iz) / 1000.0
+    if len(a.st) >= 4 && a.st[2] > 0 && dist2d(ix, iz, float(a.st[0]) / 1000.0, float(a.st[1]) / 1000.0) < 1.0 { s = "mast" }
+    sb := ship_box(a)
+    if sb[4] > 0.5 && dist2d(ix, iz, sb[0], sb[2]) < 11.5 && float(b.iy) / 1000.0 > tr_ground(ix, iz) + 0.3 { s = "ship" }
+    if b.thit != a.thit { s = "plate" }
+    k := 0
+    while k < len(a.en) / 10 {
+        if k * 10 + 9 < len(b.en) && b.en[k * 10 + 4] < a.en[k * 10 + 4] { s = "enemy" }
+        k = k + 1
+    }
+}
+
+// events from state a (tick t-1) to state b (tick t)
+func obs_events(a, b, t) (out) {
+    out = []string{}
+    if a.ej != b.ej { out = append(out, ev(t, "mode", "\"from\":\"" + mode_name(a.ej) + "\",\"to\":\"" + mode_name(b.ej) + "\"")) }
+    if b.crashes > a.crashes { out = append(out, ev(t, "crash", "")) }
+    boom := b.bm > a.bm
+    if a.c4s == 0 && b.c4s == 1 { out = append(out, ev(t, "c4_placed", "")) }
+    if boom { out = append(out, ev(t, "explosion", "\"cause\":\"c4\"")) }
+    if b.shots > a.shots {
+        weapon := "rifle"
+        if a.ej == 5 { weapon = "cannon" }
+        hit := shot_hit(a, b)
+        near := 0.0 - 1.0
+        k := 0
+        while k < len(a.en) / 10 {
+            if a.en[k * 10] > 0 && b.ti >= 0 {
+                d := dist2d(float(b.ix) / 1000.0, float(b.iz) / 1000.0, float(a.en[k * 10 + 1]) / 1000.0, float(a.en[k * 10 + 2]) / 1000.0)
+                if near < 0.0 || d < near { near = d }
+            }
+            k = k + 1
+        }
+        rest := "\"weapon\":\"" + weapon + "\",\"hit\":\"" + hit + "\""
+        if hit != "enemy" && near >= 0.0 { rest = rest + ",\"nearest_enemy_m\":" + m1(near) }
+        out = append(out, ev(t, "shot", rest))
+    }
+    if a.rld == 0 && b.rld > 0 { out = append(out, ev(t, "reload", "")) }
+    k := 0
+    while k < len(a.en) / 10 && k * 10 + 9 < len(b.en) {
+        i := k * 10
+        who := "\"enemy\":" + str(k)
+        d := dist2d(obs_px(b), obs_pz(b), float(b.en[i + 1]) / 1000.0, float(b.en[i + 2]) / 1000.0)
+        hurt := b.en[i + 4] < a.en[i + 4]
+        by := "rifle"
+        if a.ej == 5 { by = "cannon" }
+        if boom { by = "explosion" }
+        if a.en[i + 9] == 0 && b.en[i + 9] == 1 { out = append(out, ev(t, "enemy_tagged", who)) }
+        if a.en[i] > 0 && b.en[i] == 0 {
+            out = append(out, ev(t, "enemy_killed", who + ",\"cause\":\"" + by + "\",\"distance_m\":" + m1(d)))
+        } else if hurt {
+            out = append(out, ev(t, "enemy_hit", who + ",\"cause\":\"" + by + "\",\"hp\":" + str(b.en[i + 4])))
+        }
+        if a.en[i] == 1 && b.en[i] == 2 {
+            why := "heard"
+            if hurt { why = "hit" } else if boom { why = "explosion" }
+            out = append(out, ev(t, "enemy_alerted", who + ",\"cause\":\"" + why + "\",\"distance_m\":" + m1(d) + ",\"noise_m\":" + m1(float(b.nz) / 1000.0)))
+        }
+        k = k + 1
+    }
+    if b.ph < a.ph {
+        by := "enemy_fire"
+        if boom { by = "explosion" }
+        out = append(out, ev(t, "player_hurt", "\"cause\":\"" + by + "\",\"hp\":" + str(b.ph)))
+    }
+    if len(a.tk) >= 12 && len(b.tk) >= 12 && b.tk[8] < a.tk[8] { out = append(out, ev(t, "tank_hurt", "\"hull\":" + str(b.tk[8]))) }
+    if len(a.st) >= 14 && len(b.st) >= 14 {
+        if b.st[2] < a.st[2] { out = append(out, ev(t, "mast_broke", "\"segments_left\":" + str(b.st[2]))) }
+        if a.st[6] == 1 && b.st[6] != 1 { out = append(out, ev(t, "mast_fell", "")) }
+    }
+    hp0 := ship0(a)
+    hp1 := ship0(b)
+    if hp0 >= 0 && hp1 >= 0 && hp1 < hp0 { out = append(out, ev(t, "ship_hurt", "\"hp\":" + str(hp1))) }
+    if hp0 >= 0 && hp1 < 0 { out = append(out, ev(t, "ship_destroyed", "")) }
+}
+
+// "pilot.hp" or "enemies.0.state" -> the raw JSON value and ok
+func obs_get(obs, path) (v, ok) {
+    p := split(path, ".")
+    q := ""
+    k := 0
+    while k < len(p) {
+        if all_digits(p[k]) { q = q + "[" + p[k] + "]" } else { q = q + "." + p[k] }
+        k = k + 1
+    }
+    raw, err := json_get(obs, q)
+    v = raw
+    ok = len(err) == 0
+}

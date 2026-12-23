@@ -1,0 +1,7 @@
+# enemy: still watching while we walk at 10 m
+scn land
+bot lswalk
+expect enemies.0.state == watching at 200
+expect enemies.0.tagged == true at 200
+expect enemies.0.hp == 100 at 200
+expect no event enemy_alerted by 200

@@ -1,0 +1,4 @@
+# on foot: the view pitch stays where you left it (no auto-centre)
+scn land
+bot lslook
+expect pilot.pitch == 60 at 100

@@ -1,0 +1,5 @@
+# tank rams the parked ship: it is solid and takes damage
+scn land-tank
+bot lsram
+expect event ship_hurt by 300
+expect ship.hp == 43 at 300

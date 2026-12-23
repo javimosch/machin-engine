@@ -1,0 +1,10 @@
+# destruction: a cannon shell breaks the mast into physics parts
+scn land-tank
+bot lsmast
+expect event shot hit=mast by 40
+expect event mast_broke by 40
+expect mast.falling == true at 40
+expect event mast_fell by 300
+expect mast.falling == false at 300
+expect mast.segments == 1 at 300
+expect debris == 95 at 300

@@ -1,0 +1,5 @@
+# tank: mount with U next to it
+scn land
+bot lsmount
+foot 3394,1485,0,0
+expect mode == tank at 100

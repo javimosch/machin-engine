@@ -1,0 +1,5 @@
+# tag: E tags the enemy under the crosshair, it stays unaware
+scn land
+bot lstag
+expect enemies.0.tagged == true at 29
+expect enemies.0.state == watching at 29

@@ -1,0 +1,6 @@
+# enemy: alerted when we walk within 5 m
+scn land
+bot lswalk
+expect event enemy_alerted cause=heard by 400
+expect enemies.0.state == alert at 400
+expect enemies.0.hp == 100 at 400

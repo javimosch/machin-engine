@@ -1,0 +1,7 @@
+# C4: standing next to the blast hurts you
+scn land
+bot lsc4
+foot 3402,1503,0,0
+expect event player_hurt cause=explosion by 199
+expect pilot.hp < 70 at 199
+expect pilot.hp >= 10 at 199

@@ -35,7 +35,8 @@ func catalog() (c) {
     c = append(c, Cmd{"swarm", "ALLEY PLAN", "--seeds=pint --ticks=pint --procs=pint --out=str", "parallel seeded runs, failing seeds saved"})
     c = append(c, Cmd{"swarm-run", "ALLEY PLAN", "--from=uint --to=uint --ticks=pint --out=str", "one worker of swarm: a line per seed"})
     c = append(c, Cmd{"serve", "ALLEY PLAN", "--port=pint --host=str --peers=str", "live alley viewer over HTTP (foreground)"})
-    c = append(c, Cmd{"fly-trace", "x? y?", "--ticks=uint --every=pint --json=uint " + pose, "one state line every N ticks of a flight"})
+    c = append(c, Cmd{"fly-trace", "x? y?", "--ticks=uint --every=pint --json=uint --obs=bool --events=bool --get=str " + pose, "flight state every N ticks; --obs named JSON, --get values, --events what happened and why"})
+    c = append(c, Cmd{"fly-check", "CHECK", "", "run a check file headless: expectations on state and events, exit 90 on failure"})
     c = append(c, Cmd{"fly-shot", "x? y?", "--tick=uint --view=str --nofx=uint --eye=nums4 --head=nums2 -o=out " + pose, "render a flight still"})
     c = append(c, Cmd{"fly-record", "x? y?", "-o=out --ticks=pint --every=pint --bot=follow|land|stall|roll|walk|pad|rollq|eject|fps", "flight journal and checkpoints"})
     c = append(c, Cmd{"fly-verify", "RUN", "", "replay a flight recording, exit 90 on divergence"})
@@ -46,6 +47,16 @@ func catalog() (c) {
     c = append(c, Cmd{"skin-shot", "x? y?", "--skin=file --clip=str --clip2=str --frame=uint --frame2=uint --blend=num --aim=num --yaw=num --cam=num --team=uint -o=out", "pose the skinned humanoid"})
     c = append(c, Cmd{"tex-stats", "x? y?", "", "terrain texture statistics"})
     c = append(c, Cmd{"tree-atlas", "x? y?", "-o=str", "write the tree atlases to PREFIX0.png, PREFIX1.png"})
+}
+
+func row_of(name) (r) {
+    cs := catalog()
+    r = cs[0]
+    k := 0
+    while k < len(cs) {
+        if cs[k].name == name { r = cs[k] }
+        k = k + 1
+    }
 }
 
 func words(s) (w) {
@@ -239,6 +250,7 @@ func check_args(c, a) (out) {
             need_file(v, "recording")
             check_recording(v)
         }
+        if name == "CHECK" { need_file(v, "check file") }
         if name == "SNAP" {
             need_file(v, "snapshot")
             check_snapshot(v)

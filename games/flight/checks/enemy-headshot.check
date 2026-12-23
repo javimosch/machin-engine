@@ -1,0 +1,7 @@
+# enemy: a headshot kills it unseen
+scn land
+bot lskill
+expect event enemy_killed cause=rifle by 60
+expect enemies.0.state == dead at 60
+expect pilot.hp == 100 at 60
+expect no event enemy_alerted by 60

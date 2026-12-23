@@ -57,6 +57,8 @@ func main() {
         return }
     if verb == "hq-export" { hq_export_cmd(a)
         return }
+    if verb == "fly-check" { fly_check_cmd(a)
+        return }
     if verb == "fly-still" { flight_still_cmd(a)
         return }
     if verb == "lint" { lint_cmd(a)

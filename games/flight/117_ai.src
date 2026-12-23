@@ -55,7 +55,7 @@ func ints_copy(a) (b) {
 func scn_start(a) (s) {
     sc := opt(a, "--scn", "air")
     if sc == "air" { s = ship_start() } else { s = scn_by_name(sc) }
-    if len(g_skip) > 0 { println("# scenario skipped: " + join(g_skip, ",")) }
+    if len(g_skip) > 0 { eprintln("# scenario skipped: " + join(g_skip, ",")) }
 }
 
 func en0(s) (v) {

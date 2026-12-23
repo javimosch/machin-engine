@@ -1,0 +1,11 @@
+# C4 at the mast, detonated from 13 m: mast down, effects, player fine
+scn land
+bot lsc4far
+foot 3402,1503,0,0
+expect event c4_placed by 10
+expect event explosion cause=c4 by 600
+expect mast.segments == 0 at 600
+expect c4.left == 1 at 600
+expect c4.placed == false at 600
+expect effects >= 1 at 600
+expect pilot.hp >= 90 at 600

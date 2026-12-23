@@ -1,0 +1,5 @@
+# two cannon shells break the ship into parts
+scn land-tank
+bot lsship
+expect event ship_destroyed by 200
+expect debris == 26 at 200

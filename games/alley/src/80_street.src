@@ -29,9 +29,6 @@ func umbrella_mesh(m, x, z, umb) (r) {
     }
 }
 
-func absf(v) (r) { r = v
-    if v < 0.0 { r = 0.0 - v } }
-
 // figures walk a loop the whole length of the lane and wrap at the two closed ends (behind the near wall / inside the far haze)
 func wrapz(z0, dz) (r) {
     span := 80.0

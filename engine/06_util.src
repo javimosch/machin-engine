@@ -1,0 +1,89 @@
+// small helpers the sim shares with everything else
+func iabs(v) (r) { r = v
+    if v < 0 { r = 0 - v } }
+
+func clampi(v, lo, hi) (r) {
+    r = v
+    if r < lo { r = lo }
+    if r > hi { r = hi }
+}
+
+// two small integer hashes; every product stays below 2^62
+func hh(a, b) (v) {
+    v = (iabs(a) * 73856093 + iabs(b) * 19349663 + 12345) % 2147483647
+    v = (v * 48271) % 2147483647
+    v = ((v + v / 65536) * 69621) % 2147483647
+}
+
+func hex8(v) (s) {
+    d := "0123456789abcdef"
+    s = ""
+    k := 0
+    while k < 8 {
+        s = substr(d, (v / 268435456) % 16, (v / 268435456) % 16 + 1) + s
+        v = (v % 268435456) * 16
+        k = k + 1
+    }
+}
+
+func kvs(parts, key) (v) {
+    v = ""
+    pre := key + "="
+    k := 0
+    while k < len(parts) {
+        if len(parts[k]) > len(pre) && parts[k][0:len(pre)] == pre { v = parts[k][len(pre):len(parts[k])] }
+        k = k + 1
+    }
+}
+
+func kvf(parts, key, d) (v) {
+    s := kvs(parts, key)
+    v = d
+    if len(s) > 0 { v = parse_float(s) }
+}
+
+func kvi(parts, key, d) (v) {
+    s := kvs(parts, key)
+    v = d
+    if len(s) > 0 { v = parse_int(s) }
+}
+
+func kv3(parts, key, i, d) (v) {
+    s := kvs(parts, key)
+    v = d
+    if len(s) > 0 {
+        q := split(s, ",")
+        if i < len(q) { v = parse_float(q[i]) }
+    }
+}
+
+func absf(v) (r) { r = v
+    if v < 0.0 { r = 0.0 - v } }
+
+func rle_parse(s) (bits) {
+    bits = []int{}
+    toks := split(trim(s), " ")
+    k := 0
+    while k < len(toks) {
+        pr := split(toks[k], ":")
+        if len(pr) == 2 {
+            b := parse_int(pr[0])
+            c := parse_int(pr[1])
+            j := 0
+            while j < c {
+                bits = append(bits, b)
+                j = j + 1
+            }
+        }
+        k = k + 1
+    }
+}
+
+func opt(a, name, d) (v) {
+    v = d
+    k := 0
+    while k + 1 < len(a) {
+        if a[k] == name { v = a[k + 1] }
+        k = k + 1
+    }
+}

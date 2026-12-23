@@ -1,0 +1,169 @@
+// drawing for 120_fx.src: kept apart so the sim builds without a renderer
+// effects: etincelle flipbooks (assets/fx/*.png, baked from assets/fx/land.fx) drawn as camera-facing sprites. State is integers in Ship.fx,
+// 8 per effect: {kind 0 boom / 1 fire / 2 smoke, x, y, z mm, start tick, size cm (metres across one frame), life ticks, 0}.
+type FxSys struct {
+    m Mesh
+    sh []int
+}
+
+func fx_new() (g) {
+    g = FxSys{mesh_new(), []int{}}
+    i := 0
+    while i < 4 {
+        im := png_decode(read_file_bytes("assets/fx/" + fx_name(i) + ".png"))
+        g.m.texs = append(g.m.texs, im)
+        i = i + 1
+    }
+    n := FX_MAX() * 2
+    i = 0
+    while i < n * 9 {
+        g.m.v = append(g.m.v, 0.0)
+        i = i + 1
+    }
+    i = 0
+    while i < n {
+        g.m.col = append(g.m.col, 0)
+        g.m.kind = append(g.m.kind, 7)
+        g.m.em = append(g.m.em, 0)
+        g.m.tex = append(g.m.tex, 0 - 1)
+        g.sh = append(g.sh, rgb(255, 255, 255))
+        g.sh = append(g.sh, rgb(255, 255, 255))
+        g.sh = append(g.sh, rgb(255, 255, 255))
+        i = i + 1
+    }
+    i = 0
+    while i < n * 6 {
+        g.m.uv = append(g.m.uv, 0.0)
+        i = i + 1
+    }
+}
+
+func fx_draw(f, g, s, cam, tick, mir) {
+    n := len(s.fx) / 8
+    if n == 0 { return }
+    // far to near
+    order := []int{}
+    i := 0
+    while i < n {
+        order = append(order, i)
+        i = i + 1
+    }
+    dist := []float{}
+    i = 0
+    while i < n {
+        dx := float(s.fx[i * 8 + 1]) / 1000.0 - cam.x
+        dz := float(s.fx[i * 8 + 3]) / 1000.0 - cam.z
+        dist = append(dist, dx * dx + dz * dz)
+        i = i + 1
+    }
+    a := 1
+    while a < n {
+        b := a
+        while b > 0 && dist[order[b - 1]] < dist[order[b]] {
+            tmp := order[b]
+            order[b] = order[b - 1]
+            order[b - 1] = tmp
+            b = b - 1
+        }
+        a = a + 1
+    }
+    m := g.m
+    t := 0
+    oi := 0
+    while oi < n {
+        e := order[oi] * 8
+        oi = oi + 1
+        kind := s.fx[e]
+        age := tick - s.fx[e + 4]
+        if age < 0 { continue }
+        spec := fx_spec(kind)
+        cols := int(spec[0])
+        nfr := int(spec[1])
+        fr := 0
+        if spec[4] > 0.5 { fr = age / int(spec[4]) } else { fr = (age * 24 / 60) % nfr }
+        if fr > nfr - 1 { fr = nfr - 1 }
+        x := float(s.fx[e + 1]) / 1000.0
+        y := float(s.fx[e + 2]) / 1000.0
+        z := float(s.fx[e + 3]) / 1000.0
+        sz := float(s.fx[e + 5]) / 100.0
+        if kind == 2 {
+            // smoke columns climb and billow
+            y = y + float(age) * 0.016
+            gw := float(age) / 420.0
+            if gw > 1.0 { gw = 1.0 }
+            sz = sz * (0.55 + 0.9 * gw)
+        }
+        if kind == 3 {
+            gw := float(age) / 140.0
+            if gw > 1.0 { gw = 1.0 }
+            sz = sz * (0.7 + 0.5 * gw)
+        }
+        pv := []float{spec[2], spec[3]}
+        vx := cam.x - x
+        vz := cam.z - z
+        vl := sqrt(vx * vx + vz * vz) + 0.0001
+        rx := 0.0 - vz / vl
+        rz := vx / vl
+        l := pv[0] * sz
+        r := (1.0 - pv[0]) * sz
+        top := pv[1] * sz
+        bot := (1.0 - pv[1]) * sz
+        // TL TR BR / TL BR BL
+        c := fr % cols
+        rw := fr / cols
+        u0 := float(c) / float(cols)
+        u1 := float(c + 1) / float(cols)
+        v0 := float(rw) / float(cols)
+        v1 := float(rw + 1) / float(cols)
+        ax := x - rx * l
+        az := z - rz * l
+        bx := x + rx * r
+        bz := z + rz * r
+        k := t * 9
+        m.v[k] = ax
+        m.v[k + 1] = y + top
+        m.v[k + 2] = az
+        m.v[k + 3] = bx
+        m.v[k + 4] = y + top
+        m.v[k + 5] = bz
+        m.v[k + 6] = bx
+        m.v[k + 7] = y - bot
+        m.v[k + 8] = bz
+        k = (t + 1) * 9
+        m.v[k] = ax
+        m.v[k + 1] = y + top
+        m.v[k + 2] = az
+        m.v[k + 3] = bx
+        m.v[k + 4] = y - bot
+        m.v[k + 5] = bz
+        m.v[k + 6] = ax
+        m.v[k + 7] = y - bot
+        m.v[k + 8] = az
+        m.uv[t * 6] = u0
+        m.uv[t * 6 + 1] = v0
+        m.uv[t * 6 + 2] = u1
+        m.uv[t * 6 + 3] = v0
+        m.uv[t * 6 + 4] = u1
+        m.uv[t * 6 + 5] = v1
+        m.uv[(t + 1) * 6] = u0
+        m.uv[(t + 1) * 6 + 1] = v0
+        m.uv[(t + 1) * 6 + 2] = u1
+        m.uv[(t + 1) * 6 + 3] = v1
+        m.uv[(t + 1) * 6 + 4] = u0
+        m.uv[(t + 1) * 6 + 5] = v1
+        kk := 8
+        if spec[5] < 0.5 { kk = 7 }
+        m.tex[t] = kind
+        m.tex[t + 1] = kind
+        m.kind[t] = kk
+        m.kind[t + 1] = kk
+        t = t + 2
+    }
+    draw_mesh(f, cam, m, g.sh, 0, mir, tick, t)
+    // park the unused triangles
+    q := t
+    while q < FX_MAX() * 2 {
+        m.tex[q] = 0 - 1
+        q = q + 1
+    }
+}

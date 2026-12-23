@@ -22,18 +22,6 @@ func shape_half(k) (h) {
     if k == 13 { h = []float{0.04, 0.6, 0.04} }
 }
 
-func colour_of(c) (rgbv) {
-    rgbv = rgb(214, 54, 44)
-    if c == 1 { rgbv = rgb(236, 236, 236) }
-    if c == 2 { rgbv = rgb(120, 126, 138) }
-    if c == 3 { rgbv = rgb(150, 158, 172) }
-    if c == 4 { rgbv = rgb(118, 128, 150) }
-    if c == 5 { rgbv = rgb(90, 94, 106) }
-    if c == 6 { rgbv = rgb(120, 190, 220) }
-    if c == 7 { rgbv = rgb(110, 110, 116) }
-    if c == 8 { rgbv = rgb(70, 74, 86) }
-}
-
 func m_ident() (m) { m = []float{1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0} }
 
 func m_roty(a) (m) {
@@ -505,89 +493,4 @@ func ship_break(o, tick) (r) {
     r.iz = o.z
 }
 
-// ---------------------------------------------------------------- drawing
-// a box with an arbitrary orientation m (world = m * local) centred at (cx, cy, cz)
-func pm_boxm(p, t, sun, cx, cy, cz, hx, hy, hz, col, m) {
-    k := []float{cx, cy, cz, 1.0, 0.0, sun[0], sun[1], sun[2], 0.0, 0.0}
-    h := []float{hx, hy, hz}
-    n := 0
-    d := 0
-    while d < 3 {
-        e := (d + 1) % 3
-        f2 := (d + 2) % 3
-        sidx := 0
-        while sidx < 2 {
-            sg := 0.0 - 1.0
-            if sidx == 1 { sg = 1.0 }
-            cs := []float{0.0 - 1.0, 1.0, 1.0, 0.0 - 1.0}
-            ct := []float{0.0 - 1.0, 0.0 - 1.0, 1.0, 1.0}
-            px := []float{0.0, 0.0, 0.0, 0.0}
-            py := []float{0.0, 0.0, 0.0, 0.0}
-            pz := []float{0.0, 0.0, 0.0, 0.0}
-            j := 0
-            while j < 4 {
-                o := []float{0.0, 0.0, 0.0}
-                o[d] = sg * h[d]
-                o[e] = cs[j] * h[e]
-                o[f2] = ct[j] * h[f2]
-                px[j] = m[0] * o[0] + m[1] * o[1] + m[2] * o[2]
-                py[j] = m[3] * o[0] + m[4] * o[1] + m[5] * o[2]
-                pz[j] = m[6] * o[0] + m[7] * o[1] + m[8] * o[2]
-                j = j + 1
-            }
-            nn := []float{0.0, 0.0, 0.0}
-            nn[d] = sg
-            nx := m[0] * nn[0] + m[1] * nn[1] + m[2] * nn[2]
-            ny := m[3] * nn[0] + m[4] * nn[1] + m[5] * nn[2]
-            nz := m[6] * nn[0] + m[7] * nn[1] + m[8] * nn[2]
-            pm_tri(p, t + n, k, px[0], py[0], pz[0], px[1], py[1], pz[1], px[2], py[2], pz[2], col, nx, ny, nz)
-            pm_tri(p, t + n + 1, k, px[0], py[0], pz[0], px[2], py[2], pz[2], px[3], py[3], pz[3], col, nx, ny, nz)
-            n = n + 2
-            sidx = sidx + 1
-        }
-        d = d + 1
-    }
-}
-
 func RIGID_TRIS() (n) { n = 96 * 12 + 24 + 150 * 12 }
-
-func destruct_draw(f, p, s, cam, tick, mir) {
-    if len(s.st) < 14 { return }
-    pm_clear(p, RIGID_TRIS())
-    sd := sun_dir()
-    mx := float(s.st[0]) / 1000.0
-    mz := float(s.st[1]) / 1000.0
-    gy := tr_ground(mx, mz)
-    j := 0
-    while j < s.st[2] {
-        e := 0
-        while e < 12 {
-            el := mast_elem(j, e)
-            h := shape_half(int(el[12]))
-            m := []float{el[3], el[4], el[5], el[6], el[7], el[8], el[9], el[10], el[11]}
-            pm_boxm(p, (j * 12 + e) * 12, sd, mx + el[0], gy + el[1], mz + el[2], h[0], h[1], h[2], colour_of(int(el[13])), m)
-            e = e + 1
-        }
-        j = j + 1
-    }
-    if s.st[2] == 8 && s.st[3] == 1 {
-        e := 0
-        while e < 2 {
-            el := mast_elem(8, e)
-            h := shape_half(int(el[12]))
-            pm_boxm(p, 96 * 12 + e * 12, sd, mx + el[0], gy + el[1], mz + el[2], h[0], h[1], h[2], colour_of(int(el[13])), m_ident())
-            e = e + 1
-        }
-    }
-    n := len(s.db) / DB_N()
-    i := 0
-    while i < n && i < DB_CAP() {
-        b := i * DB_N()
-        h := shape_half(s.db[b + 18])
-        m := []float{float(s.db[b + 6]) / 10000.0, float(s.db[b + 7]) / 10000.0, float(s.db[b + 8]) / 10000.0, float(s.db[b + 9]) / 10000.0, float(s.db[b + 10]) / 10000.0, float(s.db[b + 11]) / 10000.0, float(s.db[b + 12]) / 10000.0, float(s.db[b + 13]) / 10000.0, float(s.db[b + 14]) / 10000.0}
-        pm_boxm(p, 96 * 12 + 24 + i * 12, sd, float(s.db[b]) / 1000.0, float(s.db[b + 1]) / 1000.0, float(s.db[b + 2]) / 1000.0, h[0], h[1], h[2], colour_of(s.db[b + 19]), m)
-        i = i + 1
-    }
-    pm_lift(p, RIGID_TRIS())
-    draw_mesh(f, cam, p.m, p.sh, 0, mir, tick, RIGID_TRIS())
-}

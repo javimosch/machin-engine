@@ -486,74 +486,6 @@ func ship_hash(s) (h) {
     h = hh(h, hh(s.vx + 1000000, hh(s.vy + 1000000, hh(s.vz + 1000000, hh(s.thr + 1000, s.wx + 100000)))))
 }
 
-func fl_cam_of(s, tick) (c) {
-    if s.ej == 5 && len(s.tk) >= 12 {
-        // hover tank: gunner view from the turret, or a chase camera behind it (P)
-        td := float(s.tk[6]) * 0.01 * 0.0174533
-        tp := float(s.tk[7]) * 0.01 * 0.0174533 + float(s.rc) * 0.01 * 0.0174533
-        tx := float(s.tk[0]) / 1000.0
-        ty := float(s.tk[2]) / 1000.0
-        tz := float(s.tk[1]) / 1000.0
-        cx := tx + sin(td) * 0.6
-        cy := ty + 2.35
-        cz := tz + cos(td) * 0.6
-        if s.view == 1 {
-            cx = tx - sin(td) * 12.0
-            cz = tz - cos(td) * 12.0
-            cy = ty + 5.0
-            tp = atan2(ty + 1.0 - cy, 12.0) + float(s.tk[7]) * 0.0001745
-        }
-        c = Cam{cx, cy, cz, td, tp, 352.0 / 2.0 / tan(32.0 * 0.0174533), 352, 192, cos(td), sin(td), cos(tp), sin(tp), 1.0, 0.0, 100000000.0}
-        return
-    }
-    if s.ej > 0 {
-        // pilot camera: under the canopy looking along the heading (head look allowed); seat and the third-person key chase from behind
-        hd := (float(s.eyw) + float(s.hy)) * 0.01 * 0.0174533
-        pt := float(s.hp) * 0.01 * 0.0174533 - 0.12
-        cx := float(s.ex) / 1000.0
-        cy := float(s.ey) / 1000.0 + 0.9
-        if s.ej == 3 { cy = cy + 0.75 - 0.65 * float(s.cr) / 100.0 }
-        cz := float(s.ez) / 1000.0
-        if s.ej == 1 || s.view == 1 {
-            dback := 9.0
-            if s.ej == 3 { dback = 4.5 } else if s.ej >= 2 { dback = 14.0 }
-            cx = cx - sin(hd) * dback
-            cz = cz - cos(hd) * dback
-            gy := float(s.ey) / 1000.0
-            cy = gy + 3.0
-            if s.ej == 3 { cy = gy + 2.0 }
-            // aim at the pilot (chest), or a little above under an open canopy; the head-look pitch still adds
-            ty := gy + 0.8
-            if s.ej == 2 { ty = gy + 3.5 }
-            pt = atan2(ty - cy, dback) + float(s.hp) * 0.01 * 0.0174533
-        }
-        if s.ej == 3 && s.view == 0 { pt = pt + 0.12 + float(s.rc) * 0.01 * 0.0174533 }
-        c = Cam{cx, cy, cz, hd, pt, 352.0 / 2.0 / tan(32.0 * 0.0174533), 352, 192, cos(hd), sin(hd), cos(pt), sin(pt), 1.0, 0.0, 100000000.0}
-        return
-    }
-    spd := sqrt(float(s.vx) * float(s.vx) + float(s.vy) * float(s.vy) + float(s.vz) * float(s.vz)) / 1000.0
-    amp := spd / 300.0 * 0.1
-    jx := float(hh(tick / 2, 31) % 200 - 100) / 100.0 * amp
-    jy := float(hh(tick / 2, 37) % 200 - 100) / 100.0 * amp
-    qs := []float{float(s.qx) / 1000000.0, float(s.qy) / 1000000.0, float(s.qz) / 1000000.0, float(s.qw) / 1000000.0}
-    qh := head_quat(s)
-    qc := qmul(qs[0], qs[1], qs[2], qs[3], qh[0], qh[1], qh[2], qh[3])
-    ec := ship_euler(qc[0], qc[1], qc[2], qc[3])
-    third := s.view == 1
-    yw := float(ec[0]) * 0.01 * 0.0174533 + jx * 0.0174533
-    pt := float(ec[1]) * 0.01 * 0.0174533 + jy * 0.0174533
-    rl := float(ec[2]) * 0.01 * 0.0174533
-    // cockpit sits in the nose, a little above the hull centre
-    off := qrot(float(s.qx) / 1000000.0, float(s.qy) / 1000000.0, float(s.qz) / 1000000.0, float(s.qw) / 1000000.0, 0.0, 1.0, 6.0)
-    if third {
-        // chase camera: behind and above along the (head-turned) view direction, so head look orbits the ship
-        cf := qrot(qc[0], qc[1], qc[2], qc[3], 0.0, 0.0, 1.0)
-        cu := qrot(qc[0], qc[1], qc[2], qc[3], 0.0, 1.0, 0.0)
-        off = []float{0.0 - cf[0] * 24.0 + cu[0] * 4.5, 0.0 - cf[1] * 24.0 + cu[1] * 4.5, 0.0 - cf[2] * 24.0 + cu[2] * 4.5}
-    }
-    c = Cam{float(s.x) / 1000.0 + off[0], float(s.y) / 1000.0 + off[1], float(s.z) / 1000.0 + off[2], yw, pt, 352.0 / 2.0 / tan(32.0 * 0.0174533), 352, 192, cos(yw), sin(yw), cos(pt), sin(pt), cos(rl), sin(rl), 100000000.0}
-}
-
 func look_bits(yu, pu) (b) {
     b = ((clampi(yu, 0 - 2047, 2047) + 4096) % 4096) * 65536 + ((clampi(pu, 0 - 2047, 2047) + 4096) % 4096) * 268435456
 }
@@ -664,8 +596,6 @@ func fly_bot_roll(s, t) (b) {
     b = 16384
     if s.gct >= 1 { b = b | 32768 }
 }
-
-func fl_hash_frame(f) (s) { s = frame_hash(Canvas{f.w, f.h, f.px}) }
 
 // third pilot: provoke a stall (power off, stick back)
 func fly_bot_stall(s, t) (b) {

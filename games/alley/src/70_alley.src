@@ -43,34 +43,6 @@ type Alley struct {
     err string
 }
 
-func kvs(parts, key) (v) {
-    v = ""
-    pre := key + "="
-    k := 0
-    while k < len(parts) {
-        if len(parts[k]) > len(pre) && parts[k][0:len(pre)] == pre { v = parts[k][len(pre):len(parts[k])] }
-        k = k + 1
-    }
-}
-func kvf(parts, key, d) (v) {
-    s := kvs(parts, key)
-    v = d
-    if len(s) > 0 { v = parse_float(s) }
-}
-func kvi(parts, key, d) (v) {
-    s := kvs(parts, key)
-    v = d
-    if len(s) > 0 { v = parse_int(s) }
-}
-func kv3(parts, key, i, d) (v) {
-    s := kvs(parts, key)
-    v = d
-    if len(s) > 0 {
-        q := split(s, ",")
-        if i < len(q) { v = parse_float(q[i]) }
-    }
-}
-
 func pal_wall(t) (c) {
     a := []int{rgb(86, 62, 84), rgb(58, 74, 92), rgb(96, 70, 62), rgb(60, 84, 84), rgb(78, 66, 104), rgb(104, 78, 70)}
     c = a[t % 6]

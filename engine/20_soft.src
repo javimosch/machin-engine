@@ -11,12 +11,6 @@ func cg(c) (v) { v = (c / 256) % 256 }
 func cb(c) (v) { v = c % 256 }
 func scale3(c, pct) (v) { v = rgb(cr(c) * pct / 100, cg(c) * pct / 100, cb(c) * pct / 100) }
 
-func clampi(v, lo, hi) (r) {
-    r = v
-    if r < lo { r = lo }
-    if r > hi { r = hi }
-}
-
 func mix(d, s, a) (v) {
     v = rgb((cr(d) * (255 - a) + cr(s) * a) / 255, (cg(d) * (255 - a) + cg(s) * a) / 255, (cb(d) * (255 - a) + cb(s) * a) / 255)
 }
@@ -39,13 +33,6 @@ func canvas_new(w, h) (c) {
     c = Canvas{w, h, px}
 }
 
-// two small integer hashes; every product stays below 2^62
-func hh(a, b) (v) {
-    v = (iabs(a) * 73856093 + iabs(b) * 19349663 + 12345) % 2147483647
-    v = (v * 48271) % 2147483647
-    v = ((v + v / 65536) * 69621) % 2147483647
-}
-
 // 64-bit frame digest from two 32-bit lanes (FNV-style; no op leaves int64)
 func frame_hash(c) (s) {
     h1 := 2166136261
@@ -61,17 +48,6 @@ func frame_hash(c) (s) {
         i = i + 1
     }
     s = hex8(h1) + hex8(h2)
-}
-
-func hex8(v) (s) {
-    d := "0123456789abcdef"
-    s = ""
-    k := 0
-    while k < 8 {
-        s = substr(d, (v / 268435456) % 16, (v / 268435456) % 16 + 1) + s
-        v = (v % 268435456) * 16
-        k = k + 1
-    }
 }
 
 func thickline(c, x0, y0, x1, y1, th, col, a, seed, tick, glint) {

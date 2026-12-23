@@ -22,15 +22,6 @@ func rr_load(path) (r) {
     }
 }
 
-func opt(a, name, d) (v) {
-    v = d
-    k := 0
-    while k + 1 < len(a) {
-        if a[k] == name { v = a[k + 1] }
-        k = k + 1
-    }
-}
-
 func walker_pos(w, tick) (z) {
     z = wrapz(w.z, float(w.dir) * w.speed * float(tick) / 60.0)
 }

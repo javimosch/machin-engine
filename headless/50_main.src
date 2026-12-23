@@ -1,0 +1,10 @@
+// eng-sim: the flight game with no renderer. It holds only the sim sources listed in headless/sources.txt, so
+// it stops compiling as soon as the sim reaches into drawing code. Commands: fly-trace, fly-check.
+func main() {
+    a := args()
+    if len(a) < 2 || (a[1] != "fly-trace" && a[1] != "fly-check") { cli_fail(80, "unknown_command", "eng-sim has fly-trace and fly-check; eng-read has the rest", "eng-sim fly-check games/flight/checks/crouch.check") }
+    av := check_args(row_of(a[1]), a)
+    if a[1] == "fly-check" { fly_check_cmd(av)
+        return }
+    fly_trace_cmd(av)
+}

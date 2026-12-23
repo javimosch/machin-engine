@@ -1,0 +1,18 @@
+# the sim: everything here builds without a renderer (build-headless.sh)
+app/10_catalog.src
+engine/05_cli.src
+engine/06_util.src
+engine/120_fx.src
+engine/world/100_terrain.src
+games/flight/105_flight.src
+games/flight/114_eject.src
+games/flight/116_fps.src
+games/flight/117_ai.src
+games/flight/118_destruct.src
+games/flight/119_scenario.src
+games/flight/121_c4.src
+games/flight/122_rigid.src
+games/flight/130_observe.src
+games/flight/131_check.src
+games/flight/132_bots.src
+headless/50_main.src

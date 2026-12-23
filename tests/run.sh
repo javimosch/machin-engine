@@ -63,6 +63,8 @@ for f in games/flight/checks/*.check; do
   name=$(head -1 $f | sed 's/^# //')
   o=$($E fly-check $f 2>/dev/null) && ok "$name" || bad "$name: $o"
 done
+# the sim builds without the renderer, and that build reaches the same state (a draw call in sim code breaks it)
+./build-headless.sh $T/eng-sim >/dev/null 2>&1 && $T/eng-sim fly-trace --scn land --bot lswalk --ticks 300 --every 299 2>/dev/null | grep -q ' h=8fd0ab90 ' && ok "headless build: the sim compiles without a renderer and reaches the pinned land hash" || bad "headless build (run ./build-headless.sh)"
 # serve path: the same journal through the real HTTP server (separate requests, arena freed in between) must end in the CLI's state hash
 P=$((8900 + $$ % 90)); $E fly-serve x y --port $P --peers $P >/dev/null 2>&1 & SP=$!
 n=0; while [ $n -lt 15 ]; do curl -s -m 2 -o /dev/null http://127.0.0.1:$P/ && break; n=$((n+1)); sleep 1; done

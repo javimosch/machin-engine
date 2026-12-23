@@ -63,9 +63,6 @@ type Img struct {
 
 func be32(p, at) (v) { v = peek_u8(p, at) * 16777216 + peek_u8(p, at+1) * 65536 + peek_u8(p, at+2) * 256 + peek_u8(p, at+3) }
 
-func iabs(v) (r) { r = v
-    if v < 0 { r = 0 - v } }
-
 func paeth(a, b, c) (r) {
     p := a + b - c
     pa := iabs(p - a)

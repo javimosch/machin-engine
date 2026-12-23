@@ -1,0 +1,94 @@
+// drawing for 100_terrain.src: kept apart so the sim builds without a renderer
+// vertex colour for a surface point: dark rock, snow by altitude and slope, lit by the low sun and a cold sky
+func tr_albedo(x, z, h, ny, sx, sy, sz) (c) {
+    var1 := tr_fbm(x / 160.0, z / 160.0, 2)
+    strata := tr_fbm(x / 40.0, h / 14.0 + z / 300.0, 2)
+    crag := tr_fbm(x / 19.0, z / 19.0, 2)
+    rr := 74.0 + 22.0 * var1 + 8.0 * strata + 16.0 * crag
+    gg := 54.0 + 15.0 * var1 + 6.0 * strata + 12.0 * crag
+    bb := 42.0 + 11.0 * var1 + 5.0 * strata + 10.0 * crag
+    snowline := 1150.0 + 320.0 * tr_fbm(x / 2600.0, z / 2600.0, 2)
+    s := (h - snowline + 200.0) / 420.0
+    flat := (ny - 0.5) / 0.3
+    if flat < 0.0 { flat = 0.0 }
+    if flat > 1.0 { flat = 1.0 }
+    if s < 0.0 { s = 0.0 }
+    if s > 1.0 { s = 1.0 }
+    patch := tr_fbm(x / 700.0 + 40.0, z / 700.0, 3) * 0.5 + 0.55
+    p2 := (tr_fbm(x / 520.0 + 90.0, z / 520.0 - 30.0, 3) + 0.08) * 3.0
+    if p2 < 0.0 { p2 = 0.0 }
+    if p2 > 1.0 { p2 = 1.0 }
+    fm0 := forest_mask(x, z)
+    wd0 := tr_desert(x, z)
+    snow := (s * flat * patch * 1.7 + flat * flat * p2 * 0.9) * (1.0 - wd0) * (1.0 - fm0)
+    if snow > 1.0 { snow = 1.0 }
+    if snow < 0.0 { snow = 0.0 }
+    rr = rr + (232.0 - rr) * snow
+    gg = gg + (238.0 - gg) * snow
+    bb = bb + (250.0 - bb) * snow
+    wd := wd0
+    if wd > 0.0 {
+        sr := 208.0 + 18.0 * var1 + 12.0 * crag
+        sg := 172.0 + 15.0 * var1 + 10.0 * crag
+        sb := 118.0 + 12.0 * var1 + 8.0 * crag
+        rr = rr * (1.0 - wd) + sr * wd
+        gg = gg * (1.0 - wd) + sg * wd
+        bb = bb * (1.0 - wd) + sb * wd
+        snow = snow * (1.0 - wd)
+    }
+    if fm0 > 0.0 {
+        fl := tr_fbm(x / 90.0 + 17.0, z / 90.0, 2)
+        mr := 50.0 + 16.0 * fl + 10.0 * crag
+        mg := 66.0 + 18.0 * fl + 10.0 * crag
+        mb := 40.0 + 8.0 * fl
+        rr = rr * (1.0 - fm0 * 0.85) + mr * fm0 * 0.85
+        gg = gg * (1.0 - fm0 * 0.85) + mg * fm0 * 0.85
+        bb = bb * (1.0 - fm0 * 0.85) + mb * fm0 * 0.85
+    }
+    pdx := x - PAD_X()
+    pdz := z - PAD_Z()
+    pd := sqrt(pdx * pdx + pdz * pdz)
+    if pd < 60.0 {
+        pw := 1.0
+        if pd > 42.0 { pw = 1.0 - (pd - 42.0) / 18.0 }
+        pc := 176.0 + 10.0 * tr_fbm(x / 5.0, z / 5.0, 1)
+        qr := pc
+        qg := pc + 2.0
+        qb := pc + 7.0
+        if pd > 27.0 && pd < 34.0 { qr = 255.0
+            qg = 226.0
+            qb = 90.0 }
+        if pd < 7.0 { qr = 235.0
+            qg = 238.0
+            qb = 245.0 }
+        rr = rr + (qr - rr) * pw
+        gg = gg + (qg - gg) * pw
+        bb = bb + (qb - bb) * pw
+        snow = snow * (1.0 - pw)
+    }
+    fine := tr_fbm(x / 7.0, z / 7.0, 1)
+    rr = rr + 9.0 * fine * (1.0 - snow)
+    gg = gg + 7.0 * fine * (1.0 - snow)
+    bb = bb + 6.0 * fine * (1.0 - snow)
+    sh := tr_shadow(x, z, h, sx, sy, sz)
+    // the cloud deck casts shade too: look up the cloud along the sun ray
+    tc := (3600.0 - h) / sy
+    cs := int(cloud_cov(x + sx * tc, z + sz * tc) * 190.0)
+    if cs > sh { sh = cs }
+    bio := 0
+    if wd > 0.5 { bio = 1 }
+    c = rgb(int(rr), int(gg), int(bb)) + sh * 16777216 + bio * 4294967296
+}
+
+// flat lighting for one facet from its normal: low sun (warm) plus a cold sky term
+func tr_light(c0, sh, nx, ny, nz, sx, sy, sz) (o) {
+    c := c0 % 16777216
+    lam := nx * sx + ny * sy + nz * sz
+    if lam < 0.0 { lam = 0.0 }
+    lam = lam * (1.0 - 0.72 * float(sh) / 255.0)
+    amb := 0.5 + 0.5 * ny
+    lr := (94.0 * amb + 255.0 * lam * 1.25) / 255.0
+    lg := (96.0 * amb + 226.0 * lam * 1.25) / 255.0
+    lb := (112.0 * amb + 178.0 * lam * 1.25) / 255.0
+    o = rgb(int(float(cr(c)) * lr), int(float(cg(c)) * lg), int(float(cb(c)) * lb))
+}

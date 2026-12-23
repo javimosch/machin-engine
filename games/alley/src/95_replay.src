@@ -262,8 +262,7 @@ func frame_at(ctx, cs, tick, f, mir) (hs) {
 func replay_cli(a) {
     verb := a[1]
     if verb == "record" { record_cmd(a) } else if verb == "verify" { verify_cmd(a) } else if verb == "golden" { golden_cmd(a) } else {
-        println("{\"error\":\"usage: eng-read record ALLEY PLAN -o run.rr [--ticks N] [--every K] | verify run.rr ALLEY PLAN | golden update|check DIR ALLEY PLAN\"}")
-        exit(1)
+        cli_fail(80, "invalid_argument", "bad arguments", "eng-read help-json")
     }
 }
 
@@ -282,8 +281,7 @@ func record_cmd(a) {
     }
     ctx := ctx_load(decp, plan)
     if len(ctx.err) > 0 {
-        println("{\"error\":" + json(ctx.err) + "}")
-        exit(1)
+        cli_fail(85, "bad_input", ctx.err, "")
     }
     f := fb_new(352, 192)
     mir := fb_new(352, 192)
@@ -305,8 +303,7 @@ func record_cmd(a) {
     }
     lines = lines + "inputs " + rle_of(bits) + "\n" + checks
     if write_file(out, lines) < 0 {
-        println("{\"error\":\"cannot write " + out + "\"}")
-        exit(1)
+        cli_fail(92, "not_writable", "cannot write " + out, "")
     }
     println("{\"recorded\":" + json(out) + ",\"ticks\":" + str(ticks) + ",\"checkpoints\":" + str(ticks / every + 1) + ",\"final_frame\":\"" + last + "\"}")
 }
@@ -317,8 +314,7 @@ func verify_cmd(a) {
     decp := a[3]
     plan := a[4]
     if len(txt) == 0 {
-        println("{\"error\":\"cannot read " + a[2] + "\"}")
-        exit(1)
+        cli_fail(92, "not_found", "cannot read " + a[2], "")
     }
     lines := split(txt, "\n")
     scenehash := ""
@@ -336,15 +332,14 @@ func verify_cmd(a) {
     }
     ctx := ctx_load(decp, plan)
     if len(ctx.err) > 0 {
-        println("{\"error\":" + json(ctx.err) + "}")
-        exit(1)
+        cli_fail(85, "bad_input", ctx.err, "")
     }
     if text_hash(read_file(decp)) != scenehash {
-        println("{\"verified\":false,\"reason\":\"scene source changed\",\"expected\":\"" + scenehash + "\"}")
+        println("{" + check_failed("diverged", "recording no longer matches the scene") + "\"verified\":false,\"reason\":\"scene source changed\",\"expected\":\"" + scenehash + "\"}")
         exit(90)
     }
     if text_hash(read_file(plan + "/plan.json")) != planhash {
-        println("{\"verified\":false,\"reason\":\"plan changed\",\"expected\":\"" + planhash + "\"}")
+        println("{" + check_failed("diverged", "recording no longer matches the scene") + "\"verified\":false,\"reason\":\"plan changed\",\"expected\":\"" + planhash + "\"}")
         exit(90)
     }
     f := fb_new(352, 192)
@@ -369,7 +364,7 @@ func verify_cmd(a) {
         t = t + 1
     }
     if bad >= 0 {
-        println("{\"verified\":false,\"first_divergent_tick\":" + str(bad) + ",\"what\":\"" + badwhat + "\"}")
+        println("{" + check_failed("diverged", "replay diverged") + "\"verified\":false,\"first_divergent_tick\":" + str(bad) + ",\"what\":\"" + badwhat + "\"}")
         exit(90)
     }
     println("{\"verified\":true,\"ticks\":" + str(len(bits)) + ",\"checkpoints\":" + str(ci) + "}")
@@ -383,8 +378,7 @@ func golden_cmd(a) {
     dir := a[3]
     ctx := ctx_load(a[4], a[5])
     if len(ctx.err) > 0 {
-        println("{\"error\":" + json(ctx.err) + "}")
-        exit(1)
+        cli_fail(85, "bad_input", ctx.err, "")
     }
     f := fb_new(352, 192)
     mir := fb_new(352, 192)
@@ -446,7 +440,7 @@ func golden_cmd(a) {
         return
     }
     if fails > 0 {
-        println("{\"golden\":\"FAILED\",\"failed\":" + str(fails) + ",\"frames\":[" + rep[0:len(rep) - 1] + "]}")
+        println("{" + check_failed("golden_mismatch", "golden frames differ") + "\"golden\":\"FAILED\",\"failed\":" + str(fails) + ",\"frames\":[" + rep[0:len(rep) - 1] + "]}")
         exit(90)
     }
     println("{\"golden\":\"ok\",\"frames\":" + str(len(gts)) + "}")

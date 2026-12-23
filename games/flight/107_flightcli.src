@@ -167,8 +167,7 @@ func fly_record_cmd(a) {
 func fly_verify_cmd(a) {
     rr := rr_load(a[2])
     if len(rr.err) > 0 {
-        println("{\"error\":" + json(rr.err) + "}")
-        exit(1)
+        cli_fail(85, "bad_input", rr.err, "")
     }
     lines := split(read_file(a[2]), "\n")
     sh := ""
@@ -179,7 +178,7 @@ func fly_verify_cmd(a) {
         k = k + 1
     }
     if sh != fly_scene_hash() {
-        println("{\"verified\":false,\"reason\":\"terrain or sun parameters changed\"}")
+        println("{" + check_failed("diverged", "recording no longer matches the scene") + "\"verified\":false,\"reason\":\"terrain or sun parameters changed\"}")
         exit(90)
     }
     rig := flrig_new()
@@ -209,7 +208,7 @@ func fly_verify_cmd(a) {
         t = t + 1
     }
     if bad >= 0 {
-        println("{\"verified\":false,\"first_divergent_tick\":" + str(bad) + ",\"what\":\"" + what + "\"}")
+        println("{" + check_failed("diverged", "replay diverged") + "\"verified\":false,\"first_divergent_tick\":" + str(bad) + ",\"what\":\"" + what + "\"}")
         exit(90)
     }
     println("{\"verified\":true,\"ticks\":" + str(len(rr.bits)) + ",\"checkpoints\":" + str(ci) + "}")
@@ -261,7 +260,7 @@ func fly_golden_cmd(a) {
         return
     }
     if fails > 0 {
-        println("{\"golden\":\"FAILED\",\"failed\":" + str(fails) + ",\"frames\":[" + rep[0:len(rep) - 1] + "]}")
+        println("{" + check_failed("golden_mismatch", "golden frames differ") + "\"golden\":\"FAILED\",\"failed\":" + str(fails) + ",\"frames\":[" + rep[0:len(rep) - 1] + "]}")
         exit(90)
     }
     println("{\"golden\":\"ok\",\"frames\":" + str(len(gts)) + "}")

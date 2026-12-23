@@ -1,13 +1,34 @@
 func usage() {
-    println("{\"error\":\"usage: eng-read shot PLANDIR [--tick N] [--time HH:MM] [--region x,y,w,h] -o out.png | run PLANDIR [--ticks N] [--hash-every K] [--region x,y,w,h]\"}")
-    exit(1)
+    cli_fail(80, "invalid_argument", "bad arguments", "eng-read help-json")
 }
 
 func main() {
     a := args()
-    if len(a) < 3 { usage() }
+    if len(a) < 2 { cli_fail(82, "missing_argument", "no command", "eng-read guide") }
     verb := a[1]
-    dir := a[2]
+    if verb == "help" || verb == "--help" || verb == "-h" || verb == "--help-json" { verb = "help-json" }
+    if verb == "--version" { verb = "version" }
+    cmds := catalog()
+    at := 0 - 1
+    k := 0
+    while k < len(cmds) {
+        if cmds[k].name == verb { at = k }
+        k = k + 1
+    }
+    if at < 0 { cli_fail(80, "unknown_command", "unknown command: " + verb, "eng-read help-json") }
+    a = check_args(cmds[at], a)
+    if verb == "help-json" {
+        println(help_json())
+        return
+    }
+    if verb == "version" {
+        println("{\"ok\":true,\"version\":\"" + ENG_VERSION() + "\",\"tool\":\"eng-read\"}")
+        return
+    }
+    if verb == "guide" {
+        if len(a) > 2 { guide_human() } else { println(guide_json()) }
+        return
+    }
     if verb == "street" {
         street_cli(a)
         return
@@ -56,6 +77,7 @@ func main() {
         return }
     if verb == "profile" { profile_cmd(a)
         return }
+    dir := a[2]
     tick := 0
     ticks := 600
     every := 60
@@ -79,16 +101,14 @@ func main() {
     }
     sc := load_scene(dir, region)
     if len(sc.err) > 0 {
-        println("{\"error\":" + json(sc.err) + "}")
-        exit(1)
+        cli_fail(85, "bad_input", sc.err, "")
     }
     if tmin >= 0 { sc.start_min = tmin }
     c := canvas_new(320, 180)
     if verb == "shot" {
         render(sc, c, tick)
         if write_file_bytes(out, png_bytes(c.w, c.h, c.px)) < 0 {
-            println("{\"error\":\"cannot write " + out + "\"}")
-            exit(1)
+            cli_fail(92, "not_writable", "cannot write " + out, "")
         }
         println("{\"out\":" + json(out) + ",\"tick\":" + str(tick) + ",\"hash\":\"" + frame_hash(c) + "\",\"lots\":" + str(len(sc.lots)) + ",\"roads\":" + str(len(sc.roads)) + ",\"emitters\":" + str(len(sc.ex)) + ",\"region\":[" + str(sc.rx) + "," + str(sc.ry) + "," + str(sc.rw) + "," + str(sc.rh) + "]}")
         return
@@ -142,8 +162,7 @@ func street_cli(a) {
     }
     sc := load_scene(plan, []float{0.0, 0.0, 0.0, 0.0})
     if len(sc.err) > 0 {
-        println("{\"error\":" + json(sc.err) + "}")
-        exit(1)
+        cli_fail(85, "bad_input", sc.err, "")
     }
     sheet := decp
     sl := len(sheet) - 1
@@ -153,8 +172,7 @@ func street_cli(a) {
     sc.sheet = png_decode(read_file_bytes(sheet))
     al := load_alley(decp)
     if len(al.err) > 0 {
-        println("{\"error\":" + json(al.err) + "}")
-        exit(1)
+        cli_fail(85, "bad_input", al.err, "")
     }
     if al.hascam == 1 && !camflag {
         cx = al.camx
@@ -191,8 +209,7 @@ func street_cli(a) {
         yy = yy + 1
     }
     if write_file_bytes(out, png_bytes(W * scl, H * scl, big)) < 0 {
-        println("{\"error\":\"cannot write " + out + "\"}")
-        exit(1)
+        cli_fail(92, "not_writable", "cannot write " + out, "")
     }
     println("{\"out\":" + json(out) + ",\"tick\":" + str(tick) + ",\"hash\":\"" + frame_hash(Canvas{W, H, f.px}) + "\",\"tris\":" + str(len(al.m.col)) + ",\"lights\":" + str(len(al.lights)) + ",\"walkers\":" + str(len(al.walkers)) + "}")
 }

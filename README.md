@@ -29,6 +29,9 @@ Benchmark: bench/RESULTS.md. Architecture: ENGINE.md.
 
 Flight: `eng-read fly-shot --tick N -o f.png`, `fly-trace --bot follow|land|stall`, `fly-record/fly-verify/fly-golden`, `fly-serve` (live, parallel renderers). Needs Jolt (ENGINE.md).
 
+## For agents
+`eng-read guide` (`--human` for markdown) explains the model and the loop; `eng-read help-json` lists every command, flag and exit code. Errors are typed JSON and the exit status equals `error.code` (80 to 95; 90 means a check failed, such as a divergence).
+
 ## Layout
     engine/          game-agnostic: png, software raster, r3d, glb loader, font, flipbook FX (120_fx), skinned rigs (130_skin)
     engine/world/    terrain, clipmap, sky, water, trees, grass (procedural world; the height function is still this world's)

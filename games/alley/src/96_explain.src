@@ -69,8 +69,7 @@ func explain_cmd(a) {
     rr := rr_load(a[2])
     ctx := ctx_load(a[3], a[4])
     if len(rr.err) > 0 || len(ctx.err) > 0 {
-        println("{\"error\":" + json(rr.err + ctx.err) + "}")
-        exit(1)
+        cli_fail(85, "bad_input", rr.err + ctx.err, "")
     }
     n := parse_int(opt(a, "--tick", "0"))
     window := parse_int(opt(a, "--window", "60"))
@@ -163,8 +162,7 @@ func entities_diff_cmd(a) {
     rr := rr_load(a[2])
     ctx := ctx_load(a[3], a[4])
     if len(rr.err) > 0 || len(ctx.err) > 0 {
-        println("{\"error\":" + json(rr.err + ctx.err) + "}")
-        exit(1)
+        cli_fail(85, "bad_input", rr.err + ctx.err, "")
     }
     f := parse_int(opt(a, "--from", "0"))
     to := parse_int(opt(a, "--to", "1"))
@@ -187,6 +185,7 @@ func entities_diff_cmd(a) {
 func snapshot_cmd(a) {
     rr := rr_load(a[2])
     ctx := ctx_load(a[3], a[4])
+    if len(rr.err) > 0 || len(ctx.err) > 0 { cli_fail(85, "bad_input", rr.err + ctx.err, "") }
     n := parse_int(opt(a, "--tick", "0"))
     out := opt(a, "-o", "snap.txt")
     cs := sim_to(ctx, rr.bits, n, 0).cs
@@ -199,8 +198,7 @@ func resume_cmd(a) {
     rr := rr_load(a[3])
     ctx := ctx_load(a[4], a[5])
     if len(rr.err) > 0 || len(ctx.err) > 0 || len(sn) < 3 {
-        println("{\"error\":\"bad snapshot, recording or scene\"}")
-        exit(1)
+        cli_fail(85, "bad_input", "bad snapshot, recording or scene: " + rr.err + ctx.err, "")
     }
     n := parse_int(split(sn[1], " ")[1])
     c := split(sn[2], " ")
@@ -216,7 +214,7 @@ func resume_cmd(a) {
             q := split(rr.cks[k], " ")
             if parse_int(q[1]) == t {
                 if hex8(camhash(cs)) != q[2] || frame_at(ctx, cs, t, f, mir) != q[3] {
-                    println("{\"resumed_from\":" + str(n) + ",\"consistent\":false,\"first_divergent_tick\":" + str(t) + "}")
+                    println("{" + check_failed("diverged", "resume diverged") + "\"resumed_from\":" + str(n) + ",\"consistent\":false,\"first_divergent_tick\":" + str(t) + "}")
                     exit(90)
                 }
                 checked = checked + 1
@@ -232,6 +230,7 @@ func resume_cmd(a) {
 func shotat_cmd(a) {
     rr := rr_load(a[2])
     ctx := ctx_load(a[3], a[4])
+    if len(rr.err) > 0 || len(ctx.err) > 0 { cli_fail(85, "bad_input", rr.err + ctx.err, "") }
     n := parse_int(opt(a, "--tick", "0"))
     out := opt(a, "-o", "shot.png")
     cs := sim_to(ctx, rr.bits, n, 0).cs
@@ -257,6 +256,7 @@ func shotat_cmd(a) {
 func profile_cmd(a) {
     rr := rr_load(a[2])
     ctx := ctx_load(a[3], a[4])
+    if len(rr.err) > 0 || len(ctx.err) > 0 { cli_fail(85, "bad_input", rr.err + ctx.err, "") }
     n := parse_int(opt(a, "--tick", "0"))
     cs := sim_to(ctx, rr.bits, n, 0).cs
     f := fb_new(352, 192)
@@ -285,8 +285,7 @@ func json_prof(sc) (s) {
 func lint_cmd(a) {
     ctx := ctx_load(a[2], a[3])
     if len(ctx.err) > 0 {
-        println("{\"error\":" + json(ctx.err) + "}")
-        exit(1)
+        cli_fail(85, "bad_input", ctx.err, "")
     }
     al := ctx.al
     mind := 1000000.0
@@ -325,6 +324,8 @@ func lint_cmd(a) {
         }
         tk = tk + 5
     }
-    println("{\"moving_figures\":" + str(len(al.walkers)) + ",\"min_distance_m\":" + fnum(mind) + ",\"pair\":[" + str(wa) + "," + str(wb) + "],\"at_tick\":" + str(wt) + ",\"overlap\":" + str(mind < 0.5) + "}")
+    head := ""
+    if mind < 0.5 { head = check_failed("overlap", "moving figures overlap") }
+    println("{" + head + "\"moving_figures\":" + str(len(al.walkers)) + ",\"min_distance_m\":" + fnum(mind) + ",\"pair\":[" + str(wa) + "," + str(wb) + "],\"at_tick\":" + str(wt) + ",\"overlap\":" + str(mind < 0.5) + "}")
     if mind < 0.5 { exit(90) }
 }

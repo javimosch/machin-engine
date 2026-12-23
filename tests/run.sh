@@ -120,4 +120,18 @@ o=$($E fly-trace --scn land --bot lskill --ticks 61 --every 60 | tail -1); echo 
 # eject: seat, parachute, soft landing on foot; the wreck is left alone (no respawn)
 o=$($E fly-trace --bot eject --ticks 4201 --every 4200 | tail -1)
 echo "$o" | grep -q 'ej=3' && echo "$o" | grep -q 'crashes=0' && ok "eject: seat, canopy, safe landing on foot" || bad "eject: $o"
+# CLI contract (cli-output-spec, cli-guide-spec): typed errors, exit status == error.code, no crash on bad argv
+cli_err(){ want=$1; shift; out=$($E "$@" 2>/dev/null); rc=$?; [ $rc -eq $want ] && echo "$out" | grep -q "\"code\":$want," && ok "exit $want: $*" || bad "expected $want, got $rc: $* -> $out"; }
+cli_err 82
+cli_err 80 bogus x
+cli_err 82 lint /nonexistent
+cli_err 82 explain /nonexistent
+cli_err 92 lint /nonexistent /nonexistent
+cli_err 80 lint $DEC $PLAN --nope
+cli_err 85 swarm $DEC $PLAN --procs 0
+cli_err 82 street $DEC $PLAN -o
+cli_err 85 fly-verify README.md
+cli_err 85 skin-shot --skin README.md
+$E help-json | python3 -c 'import json,sys; c=json.load(sys.stdin); sys.exit(0 if "fly-shot" in c["commands"] and "90" in c["exit_codes"] else 1)' && ok "help-json lists commands and exit codes" || bad "help-json"
+$E guide | python3 -c 'import json,sys; g=json.load(sys.stdin)["guide"]; sys.exit(0 if g["loop"] and g["gotchas"] else 1)' && ok "guide is embedded JSON" || bad "guide"
 rm -rf $T; echo "$pass passed, $fail failed"; [ $fail -eq 0 ]

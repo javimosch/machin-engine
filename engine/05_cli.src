@@ -1,0 +1,16 @@
+// CLI errors (cli-output-spec): typed JSON on stdout, and the exit status equals error.code.
+// 80 bad arguments, 82 missing argument, 85 bad value, 90 diverged/check failed, 92 not found,
+// 95 conflict, 110 internal. Nothing here is recoverable by retrying unchanged.
+func err_body(code, kind, msg, hint) (s) {
+    s = "\"error\":{\"code\":" + str(code) + ",\"type\":\"" + kind + "\",\"message\":" + json(msg) + ",\"recoverable\":false"
+    if len(hint) > 0 { s = s + ",\"suggestions\":[" + json(hint) + "]" }
+    s = s + "}"
+}
+
+func cli_fail(code, kind, msg, hint) {
+    println("{\"ok\":false," + err_body(code, kind, msg, hint) + "}")
+    exit(code)
+}
+
+// prefix for a result object whose check failed (exit 90): the result fields stay, the error is added
+func check_failed(kind, msg) (s) { s = "\"ok\":false," + err_body(90, kind, msg, "") + "," }

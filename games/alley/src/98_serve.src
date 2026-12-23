@@ -29,15 +29,13 @@ func viewer_html(peers) (h) {
 func serve_cmd(a) {
     ctx := ctx_load(a[2], a[3])
     if len(ctx.err) > 0 {
-        println("{\"error\":" + json(ctx.err) + "}")
-        exit(1)
+        cli_fail(85, "bad_input", ctx.err, "")
     }
     port := parse_int(opt(a, "--port", "8780"))
     host := opt(a, "--host", "127.0.0.1")
     server := listen_on(host, port)
     if server < 0 {
-        println("{\"error\":\"cannot bind " + host + ":" + str(port) + "\"}")
-        exit(1)
+        cli_fail(95, "bind_failed", "cannot bind " + host + ":" + str(port), "pick another port with --port")
     }
     println("{\"serving\":\"http://" + host + ":" + str(port) + "/\"}")
     flush()

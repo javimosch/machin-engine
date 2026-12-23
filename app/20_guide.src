@@ -1,0 +1,106 @@
+// guide (cli-guide-spec): the mental model, embedded in the binary. JSON by default, --human is markdown.
+func guide_one() (s) { s = "Deterministic headless game engine: the same journal gives the same frames and state, so an agent can test a change with stills, traces and replays." }
+
+func guide_model() (w) {
+    w = []string{"determinism", "A run is a pure function of the scenario and an integer input bitmask journal. State is integers; no wall clock, no unseeded random.", "games", "games/flight (spaceship, landing, on foot) and games/alley (first-stage demo, replay and swarm tools), one binary.", "layers", "engine/ is game-agnostic and names no game; games use engine/.", "scenes", "Alley: ALLEY is a .dec source and PLAN the directory decor composes from it. Flight: --scn air | land | land-tank | a .dec or plan.json."}
+}
+
+func guide_loop() (w) {
+    w = []string{"Change the source, then ./build.sh", "Look: fly-shot for a still, fly-trace for state lines, shot-at for a point of a recording", "Ask why: explain --why, diff, profile", "Check: tests/run.sh ./eng-read (recordings, goldens, pinned state hashes)", "Re-record a golden only when the visible change is intended"}
+}
+
+func guide_concepts() (w) {
+    w = []string{"journal", "Run-length list of input bitmasks, one per tick. Fire, eject, dismount and C4 are single-tick entries.", "recording", "A text .rr file: journal, scene and plan text hashes, and checkpoints of state and frame hash.", "golden", "Committed frames that must render bit for bit.", "world_hash", "One hash over all flight sim state; CLI and HTTP server must agree.", "bot", "A scripted input source (--bot) used instead of a player."}
+}
+
+func guide_gotchas() (w) {
+    w = []string{"Alley commands need ./data (not committed); the flight ones do not.", "Scenario names resolve to files under games/flight/scenarios, so run from the repository root.", "fly-serve and serve bind 127.0.0.1:8780 by default and run in the foreground. Use --port if another viewer is running.", "fly-trace prints text lines; --json gives JSON lines. A '# scenario skipped' line can precede them.", "Exit 90 means a check failed, not that the command broke.", "New sim state must be added to world_hash and the pinned hashes in tests/run.sh."}
+}
+
+func guide_examples() (w) {
+    w = []string{"See the land spike at tick 300", "eng-read fly-shot --scn land --tick 300 -o x.png", "Trace a walking player", "eng-read fly-trace --scn land --bot lswalk --ticks 600 --every 100 --json", "Record, then verify after a change", "eng-read record games/alley/alley.dec games/alley/out -o run.rr && eng-read verify run.rr games/alley/alley.dec games/alley/out", "Why did an input not take effect", "eng-read explain tests/wall.rr games/alley/alley.dec games/alley/out --tick 150 --why STRAFE_L"}
+}
+
+func json_list(w) (s) {
+    s = "["
+    k := 0
+    while k < len(w) {
+        if k > 0 { s = s + "," }
+        s = s + json(w[k])
+        k = k + 1
+    }
+    s = s + "]"
+}
+
+func json_pairs(w) (s) {
+    s = "{"
+    k := 0
+    while k + 1 < len(w) {
+        if k > 0 { s = s + "," }
+        s = s + json(w[k]) + ":" + json(w[k + 1])
+        k = k + 2
+    }
+    s = s + "}"
+}
+
+func guide_json() (s) {
+    cs := catalog()
+    use := []string{}
+    k := 0
+    while k < len(cs) {
+        use = append(use, usage_of(cs[k]))
+        k = k + 1
+    }
+    ex := ""
+    w := guide_examples()
+    k = 0
+    while k + 1 < len(w) {
+        if k > 0 { ex = ex + "," }
+        ex = ex + "{\"goal\":" + json(w[k]) + ",\"do\":[" + json(w[k + 1]) + "]}"
+        k = k + 2
+    }
+    s = "{\"result\":\"success\",\"version\":\"" + ENG_VERSION() + "\",\"guide\":{\"eng-read\":\"machin-engine\",\"one_liner\":" + json(guide_one())
+    s = s + ",\"model\":" + json_pairs(guide_model()) + ",\"loop\":" + json_list(guide_loop()) + ",\"concepts\":" + json_pairs(guide_concepts())
+    s = s + ",\"commands\":{\"all\":" + json_list(use) + "},\"examples\":[" + ex + "],\"gotchas\":" + json_list(guide_gotchas())
+    s = s + ",\"version\":\"" + ENG_VERSION() + "\",\"see_also\":[\"help-json\",\"version\"]}}"
+}
+
+func md_pairs(title, w) {
+    println("\n## " + title)
+    k := 0
+    while k + 1 < len(w) {
+        println("- **" + w[k] + "**: " + w[k + 1])
+        k = k + 2
+    }
+}
+
+func md_list(title, w) {
+    println("\n## " + title)
+    k := 0
+    while k < len(w) {
+        println("- " + w[k])
+        k = k + 1
+    }
+}
+
+func guide_human() {
+    println("# eng-read (machin-engine) " + ENG_VERSION() + "\n\n" + guide_one())
+    md_pairs("Model", guide_model())
+    md_list("Loop", guide_loop())
+    md_pairs("Concepts", guide_concepts())
+    println("\n## Commands")
+    cs := catalog()
+    k := 0
+    while k < len(cs) {
+        println("- `" + usage_of(cs[k]) + "` " + cs[k].desc)
+        k = k + 1
+    }
+    println("\n## Examples")
+    w := guide_examples()
+    k = 0
+    while k + 1 < len(w) {
+        println("- " + w[k] + ": `" + w[k + 1] + "`")
+        k = k + 2
+    }
+    md_list("Gotchas", guide_gotchas())
+}

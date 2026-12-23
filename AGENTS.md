@@ -5,7 +5,7 @@ Orientation for agents working on **machin-engine**: a deterministic, headless g
 ## The loop
 ```sh
 ./build.sh                          # ~26 s: machin encode of every src under engine/ games/ app/ -> eng-read
-tests/run.sh ./eng-read             # 49 checks; must be green before a push
+tests/run.sh ./eng-read             # must be green before a push
 ./eng-read fly-shot --scn A --tick 300 -o x.png          # a still (A = air spike, L = land spike); look at it
 ./eng-read fly-trace --scn L --bot lswalk --ticks 600 --every 100   # one state line per N ticks (--json 1)
 ```
@@ -13,6 +13,7 @@ Prefer stills and traces to the live viewer. Needs machin >= 0.153 (`machin guid
 
 ## Layout
 `engine/` game-agnostic (raster, png, glb, font, FX flipbooks, skinned rigs), `engine/world/` terrain/sky/water/trees/grass, `games/flight/` the spaceship + on-foot game, `games/alley/` the first-stage demo and its replay/swarm tools, `app/50_main.src` the CLI router. One binary. Files are numbered only to sort; there is no module system, every function is global.
+CLI: every command needs a row in `app/10_catalog.src` (it validates argv and prints `help-json`); errors go through `cli_fail(code, type, message, hint)` in `engine/05_cli.src`, never a bare `exit(1)`.
 Rule: `engine/` must not name a game; games may use `engine/`. Put new game code under `games/<name>/`, new generic code under `engine/`.
 
 ## The determinism contract (do not break)

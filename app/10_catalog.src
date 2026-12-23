@@ -1,0 +1,287 @@
+// The command table: one row per public command. It validates argv before anything runs (commands
+// index a[2], a[3]... directly) and it is what help-json prints. A new command needs a row here.
+//   pos   positional names, space separated. RUN, SNAP, ALLEY, PLAN, PLANDIR are inputs and must exist
+//         (PLAN and PLANDIR hold plan.json). "?" marks an optional one.
+//   flags name=type: str, int, uint (>= 0), pint (> 0), num, time (HH:MM), bool (no value),
+//         numsN (N comma separated numbers), a|b|c (one of), out (a file to write), file (must exist)
+type Cmd struct {
+    name string
+    pos string
+    flags string
+    desc string
+}
+
+func ENG_VERSION() (v) { v = "0.1.0" }
+
+func catalog() (c) {
+    pose := "--scn=scn --bot=follow|terrain-follow|none|land|stall|eject|fps|roll|walk|pad|rollq|lsmount|lslook|lscrouch|lstag|lsmast|lsram|lsship|lsc4far|lsc4|lsrun|lswalk|lskill --at=nums5 --foot=nums4"
+    c = []Cmd{}
+    c = append(c, Cmd{"guide", "", "--human=bool", "mental model, loop, commands and gotchas"})
+    c = append(c, Cmd{"help-json", "", "", "this command catalog"})
+    c = append(c, Cmd{"version", "", "", "tool version"})
+    c = append(c, Cmd{"shot", "PLANDIR", "--tick=uint --time=time --region=nums4 -o=out", "render one frame of a decor plan"})
+    c = append(c, Cmd{"run", "PLANDIR", "--ticks=uint --hash-every=pint --time=time --region=nums4", "headless run, frame hashes"})
+    c = append(c, Cmd{"street", "ALLEY PLAN run?", "--tick=uint --ticks=uint --hash-every=pint --scale=pint --cam=nums5 -o=out", "alley still, or frame hashes with 'run'"})
+    c = append(c, Cmd{"record", "ALLEY PLAN", "-o=out --ticks=pint --every=pint --bot=walk|wall", "scripted bot to input journal and checkpoints"})
+    c = append(c, Cmd{"verify", "RUN ALLEY PLAN", "", "replay a recording, exit 90 on divergence"})
+    c = append(c, Cmd{"golden", "MODE DIR ALLEY PLAN", "", "MODE is update or check: golden frames"})
+    c = append(c, Cmd{"explain", "RUN ALLEY PLAN", "--tick=uint --window=uint --why=FWD|BACK|STRAFE_L|STRAFE_R|TURN_L|TURN_R|PITCH_UP|PITCH_DN|RUN --entities=uint", "state, refusals and cause at a tick"})
+    c = append(c, Cmd{"diff", "RUN ALLEY PLAN", "--from=uint --to=uint", "camera and entity deltas between ticks"})
+    c = append(c, Cmd{"snapshot", "RUN ALLEY PLAN", "--tick=uint -o=out", "write a rewind point"})
+    c = append(c, Cmd{"resume", "SNAP RUN ALLEY PLAN", "", "continue from a snapshot and check checkpoints"})
+    c = append(c, Cmd{"shot-at", "RUN ALLEY PLAN", "--tick=uint -o=out", "screenshot at a replay point"})
+    c = append(c, Cmd{"profile", "RUN ALLEY PLAN", "--tick=uint", "per-stage frame time"})
+    c = append(c, Cmd{"lint", "ALLEY PLAN", "", "moving figures must not overlap"})
+    c = append(c, Cmd{"swarm", "ALLEY PLAN", "--seeds=pint --ticks=pint --procs=pint --out=str", "parallel seeded runs, failing seeds saved"})
+    c = append(c, Cmd{"swarm-run", "ALLEY PLAN", "--from=uint --to=uint --ticks=pint --out=str", "one worker of swarm: a line per seed"})
+    c = append(c, Cmd{"serve", "ALLEY PLAN", "--port=pint --host=str --peers=str", "live alley viewer over HTTP (foreground)"})
+    c = append(c, Cmd{"fly-trace", "x? y?", "--ticks=uint --every=pint --json=uint " + pose, "one state line every N ticks of a flight"})
+    c = append(c, Cmd{"fly-shot", "x? y?", "--tick=uint --view=str --nofx=uint --eye=nums4 --head=nums2 -o=out " + pose, "render a flight still"})
+    c = append(c, Cmd{"fly-record", "x? y?", "-o=out --ticks=pint --every=pint --bot=follow|land|stall|roll|walk|pad|rollq|eject|fps", "flight journal and checkpoints"})
+    c = append(c, Cmd{"fly-verify", "RUN", "", "replay a flight recording, exit 90 on divergence"})
+    c = append(c, Cmd{"fly-golden", "MODE DIR", "", "MODE is update or check: flight golden frames"})
+    c = append(c, Cmd{"fly-serve", "x? y?", "--port=pint --host=str --peers=str", "live flight viewer over HTTP (foreground)"})
+    c = append(c, Cmd{"fly-still", "x? y?", "--x=num --y=num --z=num --agl=num --yaw=num --pitch=num --roll=num -o=out", "free-camera terrain still"})
+    c = append(c, Cmd{"skin-shot", "x? y?", "--skin=file --clip=str --clip2=str --frame=uint --frame2=uint --blend=num --aim=num --yaw=num --cam=num --team=uint -o=out", "pose the skinned humanoid"})
+    c = append(c, Cmd{"tex-stats", "x? y?", "", "terrain texture statistics"})
+    c = append(c, Cmd{"tree-atlas", "x? y?", "-o=str", "write the tree atlases to PREFIX0.png, PREFIX1.png"})
+}
+
+func words(s) (w) {
+    w = []string{}
+    if len(s) > 0 { w = split(s, " ") }
+}
+
+func usage_of(c) (s) {
+    s = "eng-read " + c.name
+    pw := words(c.pos)
+    k := 0
+    while k < len(pw) {
+        if pw[k][len(pw[k]) - 1:len(pw[k])] == "?" { s = s + " [" + pw[k][0:len(pw[k]) - 1] + "]" } else { s = s + " " + pw[k] }
+        k = k + 1
+    }
+    fw := words(c.flags)
+    k = 0
+    while k < len(fw) {
+        nv := split(fw[k], "=")
+        if nv[1] == "bool" { s = s + " [" + nv[0] + "]" } else { s = s + " [" + nv[0] + " " + nv[1] + "]" }
+        k = k + 1
+    }
+}
+
+func all_digits(s) (ok) {
+    ok = len(s) > 0
+    k := 0
+    while k < len(s) {
+        ch := s[k:k + 1]
+        if ch < "0" || ch > "9" { ok = false }
+        k = k + 1
+    }
+}
+
+func is_int(s) (ok) {
+    t := s
+    if len(t) > 1 && t[0:1] == "-" { t = t[1:len(t)] }
+    ok = all_digits(t) && len(t) <= 18
+}
+
+func is_num(s) (ok) {
+    p := split(s, ".")
+    ok = false
+    if len(p) == 1 { ok = is_int(p[0]) }
+    if len(p) == 2 { ok = is_int(p[0]) && all_digits(p[1]) }
+}
+
+func file_kind(path) (k) {
+    kd, sz, mt := stat(path)
+    k = kd
+}
+
+func need_file(path, what) {
+    if file_kind(path) != 1 { cli_fail(92, "not_found", "cannot read " + what + ": " + path, "check the path; paths are relative to the current directory") }
+}
+
+func need_out(path) {
+    i := len(path) - 1
+    while i >= 0 && path[i:i + 1] != "/" { i = i - 1 }
+    if i > 0 && file_kind(path[0:i]) != 2 { cli_fail(92, "not_found", "no such directory for output: " + path[0:i], "mkdir -p " + path[0:i]) }
+    if len(path) == 0 || file_kind(path) == 2 { cli_fail(85, "invalid_value", "output is not a file path: '" + path + "'", "") }
+}
+
+func check_value(c, name, kind, v) {
+    ok := true
+    if kind == "int" { ok = is_int(v) }
+    if kind == "uint" { ok = all_digits(v) && len(v) <= 9 }
+    if kind == "pint" { ok = all_digits(v) && len(v) <= 9 && parse_int(v) > 0 }
+    if kind == "num" { ok = is_num(v) }
+    if kind == "time" {
+        p := split(v, ":")
+        ok = len(p) == 2 && all_digits(p[0]) && all_digits(p[1])
+    }
+    if len(kind) == 5 && kind[0:4] == "nums" {
+        p := split(v, ",")
+        ok = len(p) == parse_int(kind[4:5])
+        k := 0
+        while k < len(p) {
+            if !is_num(p[k]) { ok = false }
+            k = k + 1
+        }
+    }
+    ch := split(kind, "|")
+    if len(ch) > 1 {
+        ok = false
+        k := 0
+        while k < len(ch) {
+            if v == ch[k] { ok = true }
+            k = k + 1
+        }
+    }
+    if !ok { cli_fail(85, "invalid_value", "bad value for " + name + ": '" + v + "' (expected " + kind + ")", usage_of(c)) }
+    if kind == "out" { need_out(v) }
+    if kind == "file" {
+        need_file(v, name)
+        head := read_file(v)
+        if len(head) < 4 || head[0:4] != "SKN1" { cli_fail(85, "invalid_value", "not a SKN1 skin: " + v, "assets/skin/humanoid.skin") }
+    }
+    if kind == "scn" && v != "air" && v != "A" && v != "R" && v != "L" && v != "land" && v != "land-tank" && file_kind(v) != 1 {
+        cli_fail(92, "not_found", "unknown scenario: " + v, "--scn air | land | land-tank | path to a .dec or plan.json")
+    }
+}
+
+// a recording must carry inputs and well formed checkpoints: the replay code indexes both
+func check_recording(path) {
+    lines := split(read_file(path), "\n")
+    inputs := 0
+    k := 0
+    while k < len(lines) {
+        p := split(trim(lines[k]), " ")
+        if p[0] == "inputs" && len(p) >= 2 && len(rle_parse(trim(lines[k])[7:len(trim(lines[k]))])) > 0 { inputs = inputs + 1 }
+        if p[0] == "inputs" && len(p) < 2 { cli_fail(85, "bad_recording", "empty inputs line in " + path, "") }
+        if p[0] == "check" && len(p) != 4 { cli_fail(85, "bad_recording", "malformed check line in " + path, "") }
+        k = k + 1
+    }
+    if inputs == 0 { cli_fail(85, "bad_recording", "not a recording (no inputs): " + path, "eng-read record ALLEY PLAN -o run.rr") }
+}
+
+func check_snapshot(path) {
+    lines := split(read_file(path), "\n")
+    ok := len(lines) >= 3
+    if ok { ok = len(split(lines[1], " ")) == 2 && len(split(lines[2], " ")) == 6 }
+    if !ok { cli_fail(85, "bad_snapshot", "not a snapshot: " + path, "eng-read snapshot RUN ALLEY PLAN --tick N -o s.txt") }
+}
+
+// validate argv against the command's row; returns argv without the global no-op flags
+func check_args(c, a) (out) {
+    out = []string{a[0], c.name}
+    pw := words(c.pos)
+    fw := words(c.flags)
+    i := 2
+    npos := 0
+    while i < len(a) && npos < len(pw) && !(len(a[i]) > 1 && a[i][0:1] == "-") {
+        out = append(out, a[i])
+        npos = npos + 1
+        i = i + 1
+    }
+    k := npos
+    while k < len(pw) {
+        if pw[k][len(pw[k]) - 1:len(pw[k])] != "?" { cli_fail(82, "missing_argument", "missing " + pw[k], usage_of(c)) }
+        k = k + 1
+    }
+    while i < len(a) {
+        t := a[i]
+        kind := ""
+        j := 0
+        while j < len(fw) {
+            nv := split(fw[j], "=")
+            if nv[0] == t { kind = nv[1] }
+            j = j + 1
+        }
+        if len(kind) == 0 {
+            // --json, --yes and --no-interactive are accepted everywhere: output is JSON and nothing prompts
+            if t == "--json" || t == "--yes" || t == "-y" || t == "--no-interactive" {
+                i = i + 1
+                continue
+            }
+            if c.name == "street" && t == "run" {
+                out = append(out, t)
+                i = i + 1
+                continue
+            }
+            cli_fail(80, "invalid_argument", "unknown argument: " + t, usage_of(c))
+        }
+        if kind == "bool" {
+            out = append(out, t)
+            i = i + 1
+            continue
+        }
+        // fly-trace takes --json 1; a bare --json means the same
+        if c.name == "fly-trace" && t == "--json" && (i + 1 >= len(a) || !all_digits(a[i + 1])) {
+            out = append(out, t)
+            out = append(out, "1")
+            i = i + 1
+            continue
+        }
+        if i + 1 >= len(a) { cli_fail(82, "missing_argument", "missing value for " + t, usage_of(c)) }
+        check_value(c, t, kind, a[i + 1])
+        out = append(out, t)
+        out = append(out, a[i + 1])
+        i = i + 2
+    }
+    // inputs named by the positionals
+    k = 0
+    while k < npos {
+        name := pw[k]
+        v := out[2 + k]
+        if name == "ALLEY" { need_file(v, "scene") }
+        if name == "PLAN" || name == "PLANDIR" { need_file(v + "/plan.json", "plan") }
+        if name == "RUN" {
+            need_file(v, "recording")
+            check_recording(v)
+        }
+        if name == "SNAP" {
+            need_file(v, "snapshot")
+            check_snapshot(v)
+        }
+        if name == "MODE" && v != "update" && v != "check" { cli_fail(85, "invalid_value", "MODE must be update or check, not '" + v + "'", usage_of(c)) }
+        if name == "DIR" {
+            if file_kind(v) != 2 { cli_fail(92, "not_found", "no such directory: " + v, "mkdir -p " + v) }
+            if out[2] == "check" { need_file(v + "/golden.txt", "golden manifest") }
+        }
+        if name == "run?" && v != "run" { cli_fail(80, "invalid_argument", "unknown argument: " + v, usage_of(c)) }
+        k = k + 1
+    }
+}
+
+func help_json() (s) {
+    cs := catalog()
+    s = "{\"version\":\"" + ENG_VERSION() + "\",\"tool\":\"eng-read\",\"output\":\"json\",\"commands\":{"
+    i := 0
+    while i < len(cs) {
+        c := cs[i]
+        if i > 0 { s = s + "," }
+        ar := ""
+        pw := words(c.pos)
+        k := 0
+        while k < len(pw) {
+            if pw[k][len(pw[k]) - 1:len(pw[k])] != "?" {
+                if len(ar) > 0 { ar = ar + "," }
+                ar = ar + json(pw[k])
+            }
+            k = k + 1
+        }
+        fl := ""
+        fw := words(c.flags)
+        k = 0
+        while k < len(fw) {
+            nv := split(fw[k], "=")
+            if k > 0 { fl = fl + "," }
+            if nv[1] == "bool" { fl = fl + json(nv[0]) } else { fl = fl + json(nv[0] + " <" + nv[1] + ">") }
+            k = k + 1
+        }
+        s = s + json(c.name) + ":{\"args\":[" + ar + "],\"flags\":[" + fl + "],\"auth\":false,\"desc\":" + json(c.desc) + "}"
+        i = i + 1
+    }
+    s = s + "},\"global_flags\":[\"--json\",\"--yes\",\"--no-interactive\"]"
+    s = s + ",\"exit_codes\":{\"0\":\"success\",\"80\":\"invalid argument or unknown command\",\"82\":\"missing argument\",\"85\":\"invalid value or malformed input file\",\"90\":\"check failed: divergence, golden mismatch, overlap, violation\",\"92\":\"file or directory not found\",\"95\":\"port already taken or not bindable\",\"110\":\"internal error\"}"
+    s = s + ",\"env\":[],\"see_also\":[\"guide\"]}"
+}

@@ -32,6 +32,13 @@ Flight: `eng-read fly-shot --tick N -o f.png`, `fly-trace --bot follow|land|stal
 ## For agents
 `eng-read guide` (`--human` for markdown) explains the model and the loop; `eng-read help-json` lists every command, flag and exit code. Errors are typed JSON and the exit status equals `error.code` (80 to 95; 90 means a check failed, such as a divergence).
 
+## Headless first
+What happened is answered in text, pictures are only for how it looks:
+
+    eng-read fly-trace --scn land --bot lswalk --ticks 401 --events   # what happened, and why
+    eng-read fly-check games/flight/checks/enemy-walk-5m.check        # expectations on state and events
+    ./build-headless.sh && ./eng-sim fly-check ...                     # the sim alone, no renderer
+
 ## Layout
     engine/          game-agnostic: png, software raster, r3d, glb loader, font, flipbook FX (120_fx), skinned rigs (130_skin)
     engine/world/    terrain, clipmap, sky, water, trees, grass (procedural world; the height function is still this world's)

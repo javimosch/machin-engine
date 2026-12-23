@@ -35,7 +35,7 @@ street, record, verify, golden, explain, diff, snapshot, resume, shot-at, profil
 ## Flight scene (games/flight + engine/world) and Jolt
 Procedural snow/mountain planet (flat patch, infinite noise terrain): `100_terrain` (height, albedo, shadows, clouds), `101_clipmap`
 (7-level geometry clipmap, cached), `102_sky` (sky, clouds, haze, bloom, grade), `109_terrtex` (256x256 detail textures, sun relief baked),
-`104_font`, `105_flight` (ship + Jolt), `106_flightrender` (particles, cockpit, HUD), `107_flightcli` (fly-* verbs), `108_flyserve`.
+`104_font`, `105_flight` (ship + Jolt), `106_flightrender` (particles, cockpit, HUD), `107_flightcli` (fly-* verbs), `108_flyserve`, `130_observe` (state and events in text), `131_check` (fly-check), `132_bots`. `*_view.src` files hold drawing; `headless/sources.txt` lists the sim, which builds without them.
 Physics: JoltPhysics v5.2.0 (rigid body + heightfield terrain tile), built deterministic (cross-platform, SSE2 only, no FMA):
 `sh jolt/build-jolt.sh` (clones ../jolt-src, builds ../jolt-build/libJolt.a), `sh jolt/build-shim.sh` (the C shim `jx_shim.cpp`), then `./build.sh`.
 Forces come from MFL: thrusters, aerodynamics (lift/drag/stall/sideslip, density by altitude, wind), RCS-limited rate controller.

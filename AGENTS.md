@@ -9,7 +9,9 @@ tests/run.sh ./eng-read             # must be green before a push
 ./eng-read fly-shot --scn A --tick 300 -o x.png          # a still (A = air spike, L = land spike); look at it
 ./eng-read fly-trace --scn L --bot lswalk --ticks 600 --every 100   # one state line per N ticks (--json 1)
 ```
-Prefer stills and traces to the live viewer. Needs machin >= 0.153 (`machin guide` for the language), Jolt (`sh jolt/build-jolt.sh` once) and, for the alley tests, `./data` (see README setup).
+**Headless first.** What happened is answered by the sim in text; pixels are only for how it looks. Ask with `fly-trace --events | --get | --obs`, pin it with a `games/flight/checks/*.check` file (`fly-check`). Take a still only for lighting, art, readability or feel; if you need one to answer a behaviour question, add the missing query to `games/flight/130_observe.src`. Sim files (`headless/sources.txt`) build without a renderer (`./build-headless.sh`); drawing goes in `*_view.src`. `eng-read guide` has the rest.
+
+Needs machin >= 0.153 (`machin guide` for the language), Jolt (`sh jolt/build-jolt.sh` once) and, for the alley tests, `./data` (see README setup).
 
 ## Layout
 `engine/` game-agnostic (raster, png, glb, font, FX flipbooks, skinned rigs), `engine/world/` terrain/sky/water/trees/grass, `games/flight/` the spaceship + on-foot game, `games/alley/` the first-stage demo and its replay/swarm tools, `app/50_main.src` the CLI router. One binary. Files are numbered only to sort; there is no module system, every function is global.

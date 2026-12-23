@@ -37,4 +37,5 @@ These are in use and are not on the MT list. The rule does not say what to do wi
 - decor (composes scenario `.dec` files into plans).
 - Blender, used by Star Western for some meshes.
 - Vulkan headers and glslang, for the renderer.
+- zig and wasm-opt (web and Windows builds), meshoptimizer and headless Chrome (Star Western shape baking), ffmpeg (clips).
 - Packaging and deploy: no MT tool exists for this.

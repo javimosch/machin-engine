@@ -10,7 +10,7 @@ func guide_loop() (w) {
 }
 
 func guide_concepts() (w) {
-    w = []string{"journal", "Run-length list of input bitmasks, one per tick. Fire, eject, dismount and C4 are single-tick entries.", "recording", "A text .rr file: journal, scene and plan text hashes, and checkpoints of state and frame hash.", "golden", "Committed frames that must render bit for bit.", "world_hash", "One hash over all flight sim state; CLI and HTTP server must agree.", "bot", "A scripted input source (--bot) used instead of a player.", "check file", "One headless run: scn, bot, at, foot lines, then expect PATH OP VALUE at|by TICK, or expect [no] event NAME [key=value] by TICK.", "event", "What changed between two ticks and why: shot (weapon, hit), enemy_alerted (cause heard, hit or explosion), enemy_killed, player_hurt, mast_broke, mode..."}
+    w = []string{"journal", "Run-length list of input bitmasks, one per tick. Fire, eject, dismount and C4 are single-tick entries.", "recording", "A text .rr file: journal, scene and plan text hashes, and checkpoints of state and frame hash.", "golden", "Committed frames that must render bit for bit.", "world_hash", "One hash over all flight sim state; CLI and HTTP server must agree.", "bot", "A scripted input source (--bot) used instead of a player.", "check file", "One headless run: scn, bot, at, foot lines, then expect PATH OP VALUE at|by TICK, or expect [no] event NAME [key=value] by TICK. by TICK includes that tick.", "event", "What changed between two ticks and why: shot (weapon, hit), enemy_alerted (cause heard, hit or explosion), enemy_killed, player_hurt, mast_broke, mode..."}
 }
 
 func guide_gotchas() (w) {

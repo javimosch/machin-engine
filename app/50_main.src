@@ -55,6 +55,8 @@ func main() {
         return }
     if verb == "skin-shot" { skin_shot_cmd(a)
         return }
+    if verb == "hq-export" { hq_export_cmd(a)
+        return }
     if verb == "fly-still" { flight_still_cmd(a)
         return }
     if verb == "lint" { lint_cmd(a)

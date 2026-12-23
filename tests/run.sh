@@ -134,4 +134,6 @@ cli_err 85 fly-verify README.md
 cli_err 85 skin-shot --skin README.md
 $E help-json | python3 -c 'import json,sys; c=json.load(sys.stdin); sys.exit(0 if "fly-shot" in c["commands"] and "90" in c["exit_codes"] else 1)' && ok "help-json lists commands and exit codes" || bad "help-json"
 $E guide | python3 -c 'import json,sys; g=json.load(sys.stdin)["guide"]; sys.exit(0 if g["loop"] and g["gotchas"] else 1)' && ok "guide is embedded JSON" || bad "guide"
+# hq-export: the snapshot an external still renderer reads (256 B header + 3 levels of 1024^2 u16 heights), same bytes twice
+$E hq-export -o $T/a.snap >/dev/null && $E hq-export -o $T/b.snap >/dev/null && cmp -s $T/a.snap $T/b.snap && [ $(wc -c < $T/a.snap) -eq 6291712 ] && ok "hq-export: deterministic snapshot" || bad "hq-export"
 rm -rf $T; echo "$pass passed, $fail failed"; [ $fail -eq 0 ]

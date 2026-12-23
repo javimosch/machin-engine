@@ -1,0 +1,58 @@
+// hq-export: one static scene snapshot for the high-quality still renderer (render-vk/).
+// Layout: 64 little-endian f32 of header, then HQ_LV() levels of HQ_N() x HQ_N() u16 heights (decimetres).
+// Read-only over the sim: nothing here is state, so world_hash does not change.
+func HQ_N() (v) { v = 1024 }
+func HQ_LV() (v) { v = 3 }
+
+func hq_export_cmd(a) {
+    cx := parse_float(opt(a, "--x", "-3000"))
+    cz := parse_float(opt(a, "--z", "-4000"))
+    cy := parse_float(opt(a, "--y", "3100"))
+    agl := parse_float(opt(a, "--agl", "700"))
+    if agl > 0.0 { cy = tr_ground(cx, cz) + agl }
+    yaw := parse_float(opt(a, "--yaw", "-10"))
+    pitch := parse_float(opt(a, "--pitch", "-5"))
+    fov := parse_float(opt(a, "--fov", "82"))
+    out := opt(a, "-o", "hq.snap")
+    n := HQ_N()
+    total := 256 + HQ_LV() * n * n * 2
+    mem := alloc(total)
+    // the still picks its own sun (degrees; azimuth from +z toward +x); the game's sun_dir() is untouched
+    saz := parse_float(opt(a, "--sun-az", "26.7")) * 0.0174533
+    sel := parse_float(opt(a, "--sun-el", "13")) * 0.0174533
+    water := WATER_LEVEL()                       // the still may flood the land for an island biome; the sim's level stays
+    if opt(a, "--water", "") != "" { water = parse_float(opt(a, "--water", "0")) }
+    head := []float{cx, cy, cz, yaw * 0.0174533, pitch * 0.0174533, fov * 0.0174533, sin(saz) * cos(sel), sin(sel), cos(saz) * cos(sel), water, float(n), float(HQ_LV())}
+    i := 0
+    while i < len(head) {
+        poke_f32(mem, i * 4, head[i])
+        i = i + 1
+    }
+    t0 := now_ms()
+    cell := 6.0
+    l := 0
+    while l < HQ_LV() {
+        // origin snapped to the cell so a moved camera resamples the same points
+        ox := floor(cx / cell) * cell - cell * float(n / 2)
+        oz := floor(cz / cell) * cell - cell * float(n / 2)
+        poke_f32(mem, (16 + l * 4) * 4, ox)
+        poke_f32(mem, (17 + l * 4) * 4, oz)
+        poke_f32(mem, (18 + l * 4) * 4, cell)
+        base := 256 + l * n * n * 2
+        j := 0
+        while j < n {
+            k := 0
+            while k < n {
+                h := int(tr_height(ox + cell * float(k), oz + cell * float(j)) * 10.0)
+                poke_u16(mem, base + (j * n + k) * 2, clampi(h, 0, 65535))
+                k = k + 1
+            }
+            j = j + 1
+        }
+        cell = cell * 4.0
+        l = l + 1
+    }
+    write_file_bytes(out, ptr_bytes(mem, total))
+    free(mem)
+    println("{\"out\":" + json(out) + ",\"bytes\":" + str(total) + ",\"ms\":" + str(now_ms() - t0) + "}")
+}

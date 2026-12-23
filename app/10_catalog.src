@@ -42,6 +42,7 @@ func catalog() (c) {
     c = append(c, Cmd{"fly-golden", "MODE DIR", "", "MODE is update or check: flight golden frames"})
     c = append(c, Cmd{"fly-serve", "x? y?", "--port=pint --host=str --peers=str", "live flight viewer over HTTP (foreground)"})
     c = append(c, Cmd{"fly-still", "x? y?", "--x=num --y=num --z=num --agl=num --yaw=num --pitch=num --roll=num -o=out", "free-camera terrain still"})
+    c = append(c, Cmd{"hq-export", "x? y?", "--x=num --y=num --z=num --agl=num --yaw=num --pitch=num --fov=num --sun-az=num --sun-el=num --water=num -o=out", "scene snapshot for an external still renderer"})
     c = append(c, Cmd{"skin-shot", "x? y?", "--skin=file --clip=str --clip2=str --frame=uint --frame2=uint --blend=num --aim=num --yaw=num --cam=num --team=uint -o=out", "pose the skinned humanoid"})
     c = append(c, Cmd{"tex-stats", "x? y?", "", "terrain texture statistics"})
     c = append(c, Cmd{"tree-atlas", "x? y?", "-o=str", "write the tree atlases to PREFIX0.png, PREFIX1.png"})

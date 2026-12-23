@@ -11,6 +11,9 @@ type Loop struct {
     env []string
     url string
     serve string
+    dir string
+    check string
+    wait int
 }
 
 type Manifest struct {
@@ -20,7 +23,7 @@ type Manifest struct {
     loops []Loop
 }
 
-func VERSION() (v) { v = "0.1.0" }
+func VERSION() (v) { v = "0.2.0" }
 
 // single-quote for sh
 func q(s) (r) {
@@ -88,6 +91,8 @@ func load(a) (m) {
             if len(l.steps[j].name) == 0 || len(l.steps[j].run) == 0 { bad(path, "loop " + l.name + ": a step needs name and run") }
             j = j + 1
         }
+        if (len(l.check) > 0) != (len(l.dir) > 0) || (len(l.check) > 0 && len(l.url) == 0) { bad(path, "loop " + l.name + ": check and dir go together, and need url") }
+        if l.wait < 0 || l.wait > 120 { bad(path, "loop " + l.name + ": wait is 0 to 120 seconds") }
         k = k + 1
     }
     // steps run from the game's root, given relative to the manifest
@@ -127,15 +132,15 @@ func tail(s, n) (t) {
     t = join(out, "\n")
 }
 
-// which commit of the game this build comes from, and whether the tree had changes
+// which commit of the game this build comes from: dirty means tracked files differ; untracked ones are only counted
 func stamp(root) (s) {
-    code, out, err := exec("cd " + q(root) + " && git rev-parse --short=12 HEAD 2>/dev/null && git status --porcelain 2>/dev/null | grep -c . ")
+    code, out, err := exec("cd " + q(root) + " && git rev-parse --short=12 HEAD 2>/dev/null && git status --porcelain --untracked-files=no | grep -c . ; git ls-files --others --exclude-standard | grep -c . ")
     l := split(trim(out), "\n")
-    s = "\"commit\":null,\"dirty\":null"
-    if len(l) == 2 {
+    s = "\"commit\":null,\"dirty\":null,\"untracked\":null"
+    if len(l) == 3 {
         d := "false"
         if l[1] != "0" { d = "true" }
-        s = "\"commit\":" + json(l[0]) + ",\"dirty\":" + d
+        s = "\"commit\":" + json(l[0]) + ",\"dirty\":" + d + ",\"untracked\":" + l[2]
     }
 }
 
@@ -143,6 +148,27 @@ func serving(url) (r) {
     status, body, err := http_get(url)
     // http_get reports "nul" for a binary (for example gzipped) body: something answered, so it is up
     r = (len(err) == 0 && status == 200) || err == "nul"
+}
+
+// a step that found nothing to do says so with a line "eng: skipped"
+func skipped(out) (r) {
+    r = false
+    l := split(out, "\n")
+    k := 0
+    while k < len(l) {
+        if trim(l[k]) == "eng: skipped" { r = true }
+        k = k + 1
+    }
+}
+
+// is the file under url the one just built? "" = same, else why not
+func compare(m, l) (why) {
+    u := l.url
+    if u[len(u) - 1:len(u)] != "/" { u = u + "/" }
+    built := l.dir + "/" + l.check
+    code, out, err := exec("cd " + q(m.root) + " && test -f " + q(built) + " || exit 3; curl -fsS --max-time 20 --compressed " + q(u + l.check) + " | cmp -s - " + q(built))
+    why = ""
+    if code == 3 { why = "there is no built file " + built } else if code != 0 { why = u + l.check + " is not " + built + ": another server has the port, or this one serves an old copy" }
 }
 
 func run_loop(m, l, dry) {
@@ -179,7 +205,9 @@ func run_loop(m, l, dry) {
         log = log + "== " + s.name + " (exit " + str(code) + ", " + secs(ms) + " s)\n" + out + err
         write_file(logf, log)
         if j > 0 { done = done + "," }
-        done = done + "{\"name\":" + json(s.name) + ",\"seconds\":" + secs(ms) + ",\"exit\":" + str(code) + "}"
+        sk := ""
+        if skipped(out) { sk = ",\"skipped\":true" }
+        done = done + "{\"name\":" + json(s.name) + ",\"seconds\":" + secs(ms) + ",\"exit\":" + str(code) + sk + "}"
         if code != 0 {
             println("{\"ok\":false," + err_body(90, "step_failed", "step '" + s.name + "' exited " + str(code), "cat " + logf) + ",\"loop\":" + json(l.name) + ",\"steps\":[" + done + "],\"seconds\":" + secs(total) + ",\"output_tail\":" + json(tail(out + err, 20)) + "}")
             exit(90)
@@ -189,6 +217,20 @@ func run_loop(m, l, dry) {
     res := "{\"ok\":true,\"loop\":" + json(l.name) + "," + stamp(m.root) + ",\"seconds\":" + secs(total) + ",\"steps\":[" + done + "],\"log\":" + json(logf)
     if len(l.url) > 0 {
         up := serving(l.url)
+        // a server started by a step may need a moment before it listens
+        until := now_ms() + l.wait * 1000
+        while !up && now_ms() < until {
+            sleep(200)
+            up = serving(l.url)
+        }
+        if up && len(l.check) > 0 {
+            why := compare(m, l)
+            if len(why) > 0 {
+                println("{\"ok\":false," + err_body(90, "stale_page", why, "stop the other server, or give this loop another port") + ",\"loop\":" + json(l.name) + ",\"steps\":[" + done + "],\"seconds\":" + secs(total) + ",\"url\":" + json(l.url) + "}")
+                exit(90)
+            }
+            res = res + ",\"current\":true"
+        }
         res = res + ",\"url\":" + json(l.url) + ",\"serving\":"
         if up { res = res + "true" } else { res = res + "false,\"serve_with\":" + json(l.serve) }
     }
@@ -261,7 +303,7 @@ func ONE() (s) { s = "Runs a game's edit-to-see loop as one command and says how
 
 func guide_json() (s) {
     s = "{\"result\":\"success\",\"version\":\"" + VERSION() + "\",\"guide\":{\"eng\":\"machin-engine build loop\",\"one_liner\":" + json(ONE())
-    s = s + ",\"model\":{\"manifest\":\"game.json (here, or games/NAME/game.json): name, root, needs, loops. The game owns the steps; eng runs and times them.\",\"loop\":\"A named list of shell steps run from root, in order, stopping at the first failure. Optional env (variables that must be set), url and serve.\"}"
+    s = s + ",\"model\":{\"manifest\":\"game.json (here, or games/NAME/game.json): name, root, needs, loops. The game owns the steps; eng runs and times them.\",\"loop\":\"A named list of shell steps run from root, in order, stopping at the first failure. Optional env (variables that must be set), url and serve. With url: wait (seconds to wait for it), and dir with check (a file under dir that url must serve unchanged, so a stale or foreign server fails the loop). A step that found nothing to do prints the line eng: skipped. dirty is about tracked files; untracked is a count.\"}"
     s = s + ",\"loop\":[\"eng doctor\",\"change the source\",\"eng loop page (or the loop you need)\",\"check behaviour in text first; look only for how it looks\"]"
     s = s + ",\"concepts\":{\"manifest_example\":\"{\\\"name\\\":\\\"demo\\\",\\\"root\\\":\\\".\\\",\\\"needs\\\":[\\\"machin\\\"],\\\"loops\\\":[{\\\"name\\\":\\\"page\\\",\\\"url\\\":\\\"http://127.0.0.1:8947/\\\",\\\"serve\\\":\\\"node serve.mjs\\\",\\\"steps\\\":[{\\\"name\\\":\\\"rules\\\",\\\"run\\\":\\\"sh wasm.sh\\\"}]}]}\"}"
     s = s + ",\"commands\":{\"all\":[\"eng loop NAME [--manifest PATH] [--dry-run]\",\"eng loops\",\"eng doctor\",\"eng guide [--human]\",\"eng help-json\",\"eng version\"]}"

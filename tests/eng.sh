@@ -33,3 +33,17 @@ python3 -I $T/srv.py $T/port & SP=$!; n=0; while [ ! -s $T/port ] && [ $n -lt 50
 printf '{"name":"s","loops":[{"name":"p","url":"http://127.0.0.1:%s/","serve":"x","steps":[{"name":"a","run":"true"}]}]}' $(cat $T/port) > $T/s.json
 o=$($E loop p --manifest $T/s.json 2>/dev/null); kill $SP; echo "$o" | grep -q '"serving":true' || fail "serving with a gzip server: $o"
 o=$($E loop p --manifest $T/s.json 2>/dev/null); echo "$o" | grep -q '"serving":false,"serve_with":"x"' || fail "not serving: $o"
+# check: the served file must be the built one
+mkdir $T/built $T/other; echo new > $T/built/app.txt; echo old > $T/other/app.txt
+loopfor(){ python3 -I -u -m http.server 0 --bind 127.0.0.1 --directory $1 > $T/http.log 2>&1 & SP=$!; }
+port(){ n=0; while ! grep -q 'port [0-9]' $T/http.log && [ $n -lt 50 ]; do sleep 0.1; n=$((n+1)); done; sed -n 's/.*port \([0-9]*\).*/\1/p' $T/http.log; }
+checkrun(){ loopfor $1; P=$(port); printf '{"name":"c","loops":[{"name":"p","url":"http://127.0.0.1:%s","dir":"built","check":"app.txt","steps":[{"name":"a","run":"echo eng: skipped"}]}]}' $P > $T/c.json; o=$($E loop p --manifest $T/c.json 2>/dev/null); rc=$?; kill $SP; }
+checkrun $T/built; [ $rc -eq 0 ] && echo "$o" | grep -q '"current":true' && echo "$o" | grep -q '"skipped":true' || fail "current page: $o"
+checkrun $T/other; [ $rc -eq 90 ] && echo "$o" | grep -q stale_page || fail "stale page: $o"
+# wait: the step starts a server that listens late
+W=$(python3 -I -c 'import socket;s=socket.socket();s.bind(("127.0.0.1",0));print(s.getsockname()[1])')
+printf '{"name":"w","loops":[{"name":"p","url":"http://127.0.0.1:%s/","wait":10,"steps":[{"name":"a","run":"(sleep 1; exec python3 -I -m http.server %s --bind 127.0.0.1 --directory built) >/dev/null 2>&1 & echo $! > srv.pid"}]}]}' $W $W > $T/w.json
+o=$($E loop p --manifest $T/w.json 2>/dev/null); kill $(cat $T/srv.pid); echo "$o" | grep -q '"serving":true' || fail "wait: $o"
+# dirty is about tracked files only
+git init -q . && git -c user.name=t -c user.email=t@t commit -q --allow-empty -m a && touch stray
+o=$($E loop ok 2>/dev/null); echo "$o" | grep -q '"dirty":false,"untracked":[1-9]' || fail "stamp: $o"

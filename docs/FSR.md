@@ -43,8 +43,8 @@ Measured on 24 December 2026 on a Windows 10 test PC with a Radeon RX 6600 (RDNA
 | one sample, no FSR | 18.9 | | |
 | FSR 4.1.2, full size | 11.0 | 7.3 ms | 75 MB |
 | FSR 4.1.2, from two thirds | 14.0 | about 7 ms | 75 MB |
-| FSR 3.1.6, full size | 15.1 | 3.5 ms | 116 MB |
-| FSR 3.1.6, from two thirds | 18.6 | 1.9 ms | 70 MB |
+| FSR 3.1.6, full size | 15.1 | 1.6 ms | 116 MB |
+| FSR 3.1.6, from two thirds | 18.6 | 0.9 ms | 70 MB |
 
 - AMD lists 2.2 ms for FSR 4 on this chip (drawn at half size). We measured 7.1 ms that way. The reason is not known; the driver is a year older than the library.
 - `VK_AMD_device_coherent_memory` must stay off: with it FSR 4 took 9.9 ms instead of 7.3.

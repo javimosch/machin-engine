@@ -61,4 +61,4 @@ Rule of thumb: engine/ code must not mention flight or alley names; a game may u
 8. Live viewer: `./eng-read fly-serve x y --port 8821` then open http://127.0.0.1:8821/ (Esc = menu: Start -> Land spike / Air spike).
 
 ## Licence and third-party
-Code: MIT (see LICENSE). `assets/skin/humanoid.skin`: from machin-carto-bauges (MIT). `assets/fx/*` are flipbooks baked with etincelle (PolyForm Noncommercial; sources in `assets/fx/land.fx`). Physics: JoltPhysics v5.2.0 (MIT), fetched by `jolt/build-jolt.sh`, not vendored. The two sample scenarios under `games/flight/scenarios/` are demos of the `.dec` scenario format (decor).
+Code: MIT (see LICENSE). `assets/skin/humanoid.skin`: from machin-carto-bauges (MIT). `assets/fx/*` are flipbooks baked with etincelle (PolyForm Noncommercial; sources in `assets/fx/land.fx`). Physics: JoltPhysics v5.2.0 (MIT), fetched by `jolt/build-jolt.sh`, not vendored. The two sample scenarios under `games/flight/scenarios/` are demos of the `.dec` scenario format (decor). AMD FSR (optional): `engine/vk/fsr.h` is ours, AMD's libraries are fetched by `tools/fsr/fetch.sh` and carry their own licence (`tools/fsr/NOTICE.md`).

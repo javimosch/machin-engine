@@ -52,5 +52,6 @@ These are in use and are not on the MT list. They stay while no MT tool can do t
 - decor (composes scenario `.dec` files into plans).
 - Blender (mesh authoring).
 - Vulkan headers and glslang, for the renderer.
+- AMD FSR (optional smoothing and upscaling, Windows, see [FSR.md](FSR.md)): binary libraries, fetched, never committed.
 - zig and wasm-opt (web and Windows builds), meshoptimizer and headless Chrome (shape baking), ffmpeg (clips).
 - Packaging and deploy: no MT tool exists for this.

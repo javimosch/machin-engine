@@ -31,6 +31,18 @@ From the MT site on 24 December 2026. Check the site for the current list and ve
 
 "Noncommercial" is PolyForm Noncommercial 1.0.0: a commercial game, including its assets, needs a paid licence.
 
+## Modelling: what to use
+MT has no general modelling tool. Use the MT generator when the job is its kind, otherwise:
+
+| Job | Use |
+|---|---|
+| Buildings | pignon (noncommercial licence) |
+| Trees, bushes, rocks | bocage |
+| Simple or medium static props | forma / Sculta: third-party, GPL-3.0; run it jailed, never link, ship or commit its files |
+| Vehicles, moving or damaged parts, organic shapes, baked maps | Blender, or Angelo for its agent tools (third-party) |
+| People and creatures | being compared; see the row above until then |
+| Checking any result | `diavolo check`, then `diavolo shot` and look at it |
+
 ## Not covered by an MT tool today
 These are in use and are not on the MT list. They stay while no MT tool can do their job:
 - Jolt (physics), and the machin compiler's own toolchain (C/C++ compiler, cmake).

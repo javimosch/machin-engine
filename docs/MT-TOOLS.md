@@ -1,9 +1,9 @@
 # ME works with MT tools
 
-**Rule (owner, 24 December 2026):** ME works exclusively with [Machin Technologies](https://machin-technologies.intrane.fr/) (MT) tools. Agents working on ME, or building a game with it, use them and dogfood them. A gap in a tool is filed as an issue on that tool's repo and treated as soon as possible; it is not a reason to reach for another tool.
+**Rule (owner, 24 December 2026):** ME works with [Machin Technologies](https://machin-technologies.intrane.fr/) (MT) tools whenever one can do the job. Agents working on ME, or building a game with it, use them, dogfood them, and install the latest release locally when theirs is out of date. A gap in a tool is filed as an issue on that tool's repo and treated as soon as possible; it is not a reason to reach for another tool.
 
 ## The loop when a tool falls short
-1. Check the tool's own docs and latest release first.
+1. Compare the installed version with the latest release (`gh release list -R javimosch/NAME`), install the latest if yours is older, and read its docs.
 2. Search its open issues. If the gap is not there, file one on the tool's repo with `gh`: what you were making, the command you ran, what happened, what you needed, and a small input that reproduces it. The repos are public: no private paths, names or unreleased game content.
 3. Treat it: fix it in the tool's repo (or hand it to the agent that maintains the tool), then use the released fix in ME. Say in the issue and in your report what is still open.
 4. A temporary workaround is allowed only if it links the issue and is removed when the fix lands.
@@ -32,7 +32,7 @@ From the MT site on 24 December 2026. Check the site for the current list and ve
 "Noncommercial" is PolyForm Noncommercial 1.0.0: a commercial game, including its assets, needs a paid licence.
 
 ## Not covered by an MT tool today
-These are in use and are not on the MT list. The rule does not say what to do with them, so they wait for the owner:
+These are in use and are not on the MT list. They stay while no MT tool can do their job:
 - Jolt (physics), and the machin compiler's own toolchain (C/C++ compiler, cmake).
 - decor (composes scenario `.dec` files into plans).
 - Blender (mesh authoring).

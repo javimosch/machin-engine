@@ -6,8 +6,10 @@
 1. Make the Vulkan instance for version 1.2 or later.
 2. `fsr_ask` before `vkCreateDevice`: it lists the extensions and features to turn on.
 3. `fsr_open(folder, ..., drawn size, full size, flags, NULL)`. The same size twice means smoothing only.
-4. For every picture: `fsr_jitter(&x, &y)`, draw with the picture moved by that part of a pixel, then `fsr_run`.
+4. For every picture: `fsr_jitter(&x, &y)`, draw with the picture moved by that part of a pixel, then `fsr_run`. Move it in the vertex shader (`gl_Position.xy += shift * gl_Position.w`), not with the viewport: on the test PC a moved viewport left the last column and row dark.
 5. `fsr_close` (device idle) and `fsr_open` again when the size changes.
+
+**The first start is slow.** The very first FSR 4 picture for a Windows user took about 20 s on the test PC, while the driver built its shaders; the next starts took none of that. If the program is closed during the wait, the next start waits again. Show a line or a loading screen first.
 
 `fsr_says()` gives a line such as `FSR 4.1.2: 1920x1080 to 1920x1080, 75 MB`, or `FSR: off, ` and the reason. Set `FSR_LOUD=1` to hear AMD's own warnings.
 
@@ -24,6 +26,7 @@ All at the drawn size, one sample per pixel (no multisampling):
 - Smoke, sparks and glass: leave the motion of what is behind them.
 - Words and menus are drawn afterwards, on the result.
 - Set `reset` when the camera jumps, or the old picture shines through.
+- Exposure is always automatic: there is no exposure picture in this header, and without either FSR 4 opens but refuses every picture (AMD's answer 6).
 - If a thing smears, its motion is wrong. If the whole picture trembles, the jitter is wrong.
 
 ## Test

@@ -19,8 +19,14 @@
 #include <stdlib.h>
 #include <string.h>
 #include <wchar.h>
+#ifdef _WIN32
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
+#endif
 
-enum { FSR_DEPTH_INVERTED = 1 << 3, FSR_DEPTH_INFINITE = 1 << 4, FSR_COLOUR_HDR = 1 << 0, FSR_AUTO_EXPOSURE = 1 << 5, FSR_COLOUR_SRGB = 1 << 8 };
+enum { FSR_DEPTH_INVERTED = 1 << 3, FSR_DEPTH_INFINITE = 1 << 4, FSR_COLOUR_HDR = 1 << 0, FSR_COLOUR_SRGB = 1 << 8 };
 
 typedef struct {           /* what to turn on when the device is made; keep it alive until vkCreateDevice returns */
   VkPhysicalDeviceFeatures2 f2; VkPhysicalDeviceVulkan11Features v11; VkPhysicalDeviceVulkan12Features v12;
@@ -123,6 +129,7 @@ static int fsr_open(const char *dir, PFN_vkGetInstanceProcAddr gipa, VkInstance 
   char nm[16][64]; uint64_t id[16]; int nv = fsr_versions(nm, id, 16), pick = -1; if (nv < 1) return fsr_no("no version runs on this graphics chip and driver");
   if (want && want[0]) { for (int i = 0; i < nv && pick < 0; i++) if (!strncmp(nm[i], want, strlen(want))) pick = i; if (pick < 0) return fsr_no("that version does not run on this graphics chip and driver"); }
   fsr_backend_t b = { { FSR_T_BACKEND, NULL }, fsr.dev }; fsr_ver_t ver = { { FSR_T_VERSION, &b.h }, FSR_API }; fsr_override_t ov = { { FSR_T_OVERRIDE, &ver.h }, pick < 0 ? 0 : id[pick] };
+  flags |= 1 << 5; fsr.flags = flags;      /* automatic exposure, always: there is no exposure picture here, and without either FSR 4 starts but refuses every picture (answer 6) */
   fsr_create_t c; memset(&c, 0, sizeof c); c.h.type = FSR_T_CREATE; c.h.next = pick < 0 ? &ver.h : &ov.h; c.flags = flags; c.rw = rw; c.rh = rh; c.w = w; c.hh = h; if (getenv("FSR_LOUD")) { c.msg = fsr_note; c.flags |= 1 << 7; }
   uint32_t r = fsr.create(&fsr.ctx, &c.h, NULL); if (r) { fsr.ctx = NULL; char s[96]; snprintf(s, sizeof s, "it would not start (AMD's answer %u)", r); return fsr_no(s); }
   fsr_which_t wh = { { FSR_T_WHICH, NULL }, 0, NULL }; if (!fsr.query(&fsr.ctx, &wh.h) && wh.name) snprintf(fsr.name, sizeof fsr.name, "%s", wh.name); else snprintf(fsr.name, sizeof fsr.name, "?");
@@ -143,7 +150,9 @@ static fsr_res_t fsr_res(const fsr_img *m, int out) { fsr_res_t r; memset(&r, 0,
 
 /* writes the work into cb, outside any render pass. Afterwards every picture is in the layout it came in; bind your own pipelines and sets again. 0: done */
 static int fsr_run(VkCommandBuffer cb, const fsr_frame *f) {
-  if (!fsr.ctx) return -1; fsr_dispatch_t d; memset(&d, 0, sizeof d); d.h.type = FSR_T_DISPATCH; d.cb = (void *)cb; d.colour = fsr_res(&f->colour, 0); d.depth = fsr_res(&f->depth, 0); d.motion = fsr_res(&f->motion, 0); d.out = fsr_res(&f->out, 1);
+  if (!fsr.ctx) return -1; const VkFormat fm[4] = { f->colour.format, f->depth.format, f->motion.format, f->out.format }; static const char *const what[4] = { "colour", "depth", "motion", "result" };
+  for (int i = 0; i < 4; i++) if (!fsr_format(fm[i])) { snprintf(fsr.says, sizeof fsr.says, "FSR: the %s picture has a format this header does not know (VkFormat %d), see fsr_format", what[i], (int)fm[i]); return -1; }
+  fsr_dispatch_t d; memset(&d, 0, sizeof d); d.h.type = FSR_T_DISPATCH; d.cb = (void *)cb; d.colour = fsr_res(&f->colour, 0); d.depth = fsr_res(&f->depth, 0); d.motion = fsr_res(&f->motion, 0); d.out = fsr_res(&f->out, 1);
   d.jx = -f->jx; d.jy = -f->jy; d.mx = (float)fsr.rw; d.my = (float)fsr.rh; d.rw = fsr.rw; d.rh = fsr.rh; d.w = fsr.w; d.hh = fsr.h; d.sharpen = f->sharpen > 0; d.sharpness = f->sharpen; d.ms = f->ms; d.pre = 1; d.reset = f->reset != 0; d.znear = f->znear; d.zfar = f->zfar; d.fovy = f->fovy; d.metres = 1; if (fsr.flags & FSR_COLOUR_SRGB) d.flags = 2;
   uint32_t r = fsr.dispatch(&fsr.ctx, &d.h); if (r) { char s[96]; snprintf(s, sizeof s, "it failed on a picture (AMD's answer %u)", r); snprintf(fsr.says, sizeof fsr.says, "FSR: %s", s); return -1; } return 0; }
 #endif

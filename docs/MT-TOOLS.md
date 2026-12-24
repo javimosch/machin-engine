@@ -39,9 +39,12 @@ MT has no general modelling tool. Use the MT generator when the job is its kind,
 | Buildings | pignon (noncommercial licence) |
 | Trees, bushes, rocks | bocage |
 | Simple or medium static props | forma / Sculta: third-party, GPL-3.0; run it jailed, never link, ship or commit its files |
-| Vehicles, moving or damaged parts, organic shapes, baked maps | Blender, or Angelo for its agent tools (third-party) |
-| People and creatures | being compared; see the row above until then |
+| Vehicles, moving or damaged parts, baked maps | Blender, or Angelo for its agent tools (third-party) |
+| People and creatures, stylised or clothed | shape code (signed distance functions) baked to a mesh |
+| Realistic bare faces | a CC0 base mesh in Blender |
 | Checking any result | `diavolo check`, then `diavolo shot` and look at it |
+
+The two rows on people are a judgement (24 December 2026), not yet benchmarked: a same-brief test of both ways may change them. Plants and rocks stay with bocage.
 
 ## Not covered by an MT tool today
 These are in use and are not on the MT list. They stay while no MT tool can do their job:

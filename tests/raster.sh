@@ -29,6 +29,15 @@ refused 'program abcdefghijklmno12 16 1 0 full'
 refused 'a_number_with_a_long_name 0 vec3 0'
 refused 'gird 10 10'
 refused 'program text2 16 1 0 text' 'px 0 vec2 0'
+# a number must lie inside its program's block, or setting it would write past it
+refused 'program none 0 1 0 full'
+refused 'program neg -16 1 0 full'
+for row in 'eye 4000 vec4 0' 'eye -4 float 0' 'eye 2147483600 vec4 0' 'eye 4 vec4 0' 'eye 0 mat4 0' 'eye 0 mat3 0' 'eye 0 float 2' 'eye 0 vec2 -1' 'eye 0 vec4 268435457' 'eye 0 vec9 0' 'eye 0 v 0'; do
+  refused 'program tiny 16 1 0 full' "$row"
+done
+# the last bytes of the block are still inside it
+cp "$T/u" "$D/shaders/uniforms.txt"; size=$(awk '$1=="program"{n=$3} END{print n}' "$T/u"); echo "last $((size-4)) float 0" >> "$D/shaders/uniforms.txt"
+"$R" shot "$D" "$T/a.png" --size 480x270 >/dev/null || fail "a number at the end of its block is allowed"
 cp "$T/u" "$D/shaders/uniforms.txt"; printf '\n# a comment\n' >> "$D/shaders/uniforms.txt"
 "$R" shot "$D" "$T/a.png" --size 480x270 >/dev/null || fail "blank lines and comments are allowed"
 echo ok

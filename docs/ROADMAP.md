@@ -25,7 +25,13 @@ The goal: any codebase that builds on ME reuses its features, and the line betwe
 1. **Raster layer** (Vulkan), with an example of ME's own.
 2. **A small library that knows nothing of game state:** run-length input journal, state hash, test runner (record, replay against pinned results, many seeded runs).
 3. **What games share:** mesh kit and light baking with its packed format; window, start-up, pause and settings pages, key handling; screenshot and film modes; on-screen text; sound; effects; browser test and packing tools.
-4. **One browser renderer**, once two uses of it have agreed inside a game.
+4. **One command each for a desktop and a web build** (owner, 2026-12-28). A first version exists inside a game built on ME and has replayed its pinned runs in wasm. In order:
+   1. One set of drawing calls with two back ends, Vulkan (the raster layer) and WebGL2; shaders written once and translated by a tool.
+   2. One start, pause and settings page and window: keys, touch controls, the sound mixer (which runs unchanged in wasm).
+   3. One small manifest per game: name, sources, shaders, shapes, keys, words.
+   4. `eng desktop` and `eng web`: build, pack, search for private names, replay recorded runs against their pinned results.
+
+   The next new game built on ME starts on this from its first day.
 
 How a game adopts it: at the start of a new piece of work, never in the middle of one; by ME commit, with a one-line way back; with no change to recorded runs or reference pictures and no worse frame time or memory. Every module has a prefix of its own (machin has no modules: all names are global), a headless test, and the example as its first user. `engine/` names no game.
 
@@ -38,7 +44,6 @@ How a game adopts it: at the start of a new piece of work, never in the middle o
 6. Per-system timings for the flight game, and text checks for games other than flight.
 
 ## Then
-- **Web packaging** and its checks (the phone timing is done, packaging is not).
 - **World from terroir data** behind `tr_height`, with the procedural generator as detail/fallback.
 - **Layering:** move replay/hash helpers to `engine/`, split `Ship` into world state and player state, then decide on two repos.
 - **Hot reload** of scenarios and scripts with the journal still replaying.

@@ -29,14 +29,14 @@ class H(http.server.BaseHTTPRequestHandler):
     def log_message(s,*a): pass
 h=http.server.HTTPServer(("127.0.0.1",0),H); open(sys.argv[1],"w").write(str(h.server_port)); h.serve_forever()
 P
-python3 -I $T/srv.py $T/port & SP=$!; n=0; while [ ! -s $T/port ] && [ $n -lt 50 ]; do sleep 0.1; n=$((n+1)); done
+python3 -I $T/srv.py $T/port & SP=$!; n=0; while [ ! -s $T/port ] && [ $n -lt 300 ]; do sleep 0.1; n=$((n+1)); done
 printf '{"name":"s","loops":[{"name":"p","url":"http://127.0.0.1:%s/","serve":"x","steps":[{"name":"a","run":"true"}]}]}' $(cat $T/port) > $T/s.json
 o=$($E loop p --manifest $T/s.json 2>/dev/null); kill $SP; echo "$o" | grep -q '"serving":true' || fail "serving with a gzip server: $o"
 o=$($E loop p --manifest $T/s.json 2>/dev/null); echo "$o" | grep -q '"serving":false,"serve_with":"x"' || fail "not serving: $o"
 # check: the served file must be the built one
 mkdir $T/built $T/other; echo new > $T/built/app.txt; echo old > $T/other/app.txt
 loopfor(){ python3 -I -u -m http.server 0 --bind 127.0.0.1 --directory $1 > $T/http.log 2>&1 & SP=$!; }
-port(){ n=0; while ! grep -q 'port [0-9]' $T/http.log && [ $n -lt 50 ]; do sleep 0.1; n=$((n+1)); done; sed -n 's/.*port \([0-9]*\).*/\1/p' $T/http.log; }
+port(){ n=0; while ! grep -q 'port [0-9]' $T/http.log && [ $n -lt 300 ]; do sleep 0.1; n=$((n+1)); done; sed -n 's/.*port \([0-9]*\).*/\1/p' $T/http.log; }
 checkrun(){ loopfor $1; P=$(port); printf '{"name":"c","loops":[{"name":"p","url":"http://127.0.0.1:%s","dir":"built","check":"app.txt","steps":[{"name":"a","run":"echo eng: skipped"}]}]}' $P > $T/c.json; o=$($E loop p --manifest $T/c.json 2>/dev/null); rc=$?; kill $SP; }
 checkrun $T/built; [ $rc -eq 0 ] && echo "$o" | grep -q '"current":true' && echo "$o" | grep -q '"skipped":true' || fail "current page: $o"
 checkrun $T/other; [ $rc -eq 90 ] && echo "$o" | grep -q stale_page || fail "stale page: $o"

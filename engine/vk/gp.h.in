@@ -1,0 +1,480 @@
+/* gp.h: window, input and a small Vulkan 1.0 rasteriser. Win32 or X11; every library is loaded at run time. Optional and view only.
+ * Two shadow maps, a 4x MSAA picture, a sky painted once, letters, a waiting screen; or, where AMD FSR runs (fsr.h),
+ * one sample a pixel with depth and motion, and FSR makes the smooth picture of the last few.
+ * The picture is drawn at its own size and stretched to the window, so a weak chip can draw fewer pixels.
+ * What to draw is data: the programs, their kinds and the files to load are listed in shaders/uniforms.txt (docs/RASTER.md). MIT. */
+#ifndef GP_H
+#define GP_H
+#define VK_NO_PROTOTYPES
+#ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#define VK_USE_PLATFORM_WIN32_KHR
+#include <windows.h>
+#include <windowsx.h>
+#else
+#define VK_USE_PLATFORM_XLIB_KHR
+#include <X11/Xlib.h>
+#include <X11/Xutil.h>
+#include <X11/keysym.h>
+#include <dlfcn.h>
+#include <time.h>
+#include <unistd.h>
+#include <pthread.h>
+#endif
+#include "@VKINC@/vulkan/vulkan.h"
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <math.h>
+//@LETTERS@
+#ifdef GP_LETTERS
+#define STB_TRUETYPE_IMPLEMENTATION
+#define STBTT_STATIC
+#include "@STB@/stb_truetype.h"
+#endif
+#include "@FSR@"
+
+#define GP_FNS(X) X(vkEnumeratePhysicalDevices) X(vkGetPhysicalDeviceProperties) X(vkGetPhysicalDeviceQueueFamilyProperties) X(vkGetPhysicalDeviceMemoryProperties) X(vkGetPhysicalDeviceFormatProperties) X(vkGetPhysicalDeviceFeatures) \
+ X(vkCreateDevice) X(vkGetDeviceProcAddr) X(vkGetDeviceQueue) X(vkCreateBuffer) X(vkGetBufferMemoryRequirements) X(vkAllocateMemory) X(vkFreeMemory) X(vkBindBufferMemory) X(vkMapMemory) X(vkDestroyBuffer) \
+ X(vkCreateImage) X(vkDestroyImage) X(vkGetImageMemoryRequirements) X(vkBindImageMemory) X(vkCreateImageView) X(vkDestroyImageView) X(vkCreateSampler) X(vkCreateRenderPass) X(vkCreateFramebuffer) X(vkDestroyFramebuffer) \
+ X(vkCreateShaderModule) X(vkDestroyShaderModule) X(vkCreateDescriptorSetLayout) X(vkCreatePipelineLayout) X(vkCreateGraphicsPipelines) X(vkCreateDescriptorPool) X(vkAllocateDescriptorSets) X(vkUpdateDescriptorSets) \
+ X(vkCreateCommandPool) X(vkAllocateCommandBuffers) X(vkResetCommandBuffer) X(vkBeginCommandBuffer) X(vkEndCommandBuffer) X(vkQueueSubmit) X(vkQueueWaitIdle) X(vkDeviceWaitIdle) \
+ X(vkCreateFence) X(vkWaitForFences) X(vkResetFences) X(vkCreateSemaphore) X(vkCmdBeginRenderPass) X(vkCmdEndRenderPass) X(vkCmdBindPipeline) X(vkCmdBindDescriptorSets) X(vkCmdBindVertexBuffers) \
+ X(vkCmdBindIndexBuffer) X(vkCmdDrawIndexed) X(vkCmdDraw) X(vkCmdSetViewport) X(vkCmdSetScissor) X(vkCmdCopyBuffer) X(vkCmdCopyImageToBuffer) X(vkCmdCopyBufferToImage) X(vkCmdBlitImage) X(vkCmdClearColorImage) X(vkCmdPipelineBarrier) X(vkCreateComputePipelines) X(vkCmdDispatch)
+#define GP_WSI(X) X(vkGetPhysicalDeviceSurfaceSupportKHR) X(vkGetPhysicalDeviceSurfaceCapabilitiesKHR) X(vkGetPhysicalDeviceSurfaceFormatsKHR) X(vkGetPhysicalDeviceSurfacePresentModesKHR) \
+ X(vkCreateSwapchainKHR) X(vkDestroySwapchainKHR) X(vkGetSwapchainImagesKHR) X(vkAcquireNextImageKHR) X(vkQueuePresentKHR)
+#define GP_DECL(f) static PFN_##f p_##f;
+GP_FNS(GP_DECL) GP_WSI(GP_DECL)
+#define GP_CK(x) do { VkResult r_ = (x); if (r_ != VK_SUCCESS) { fprintf(stderr, "gp: %s = %d\n", #x, (int)r_); return -1; } } while (0)
+
+#define GP_RING (6 << 20)
+#define GP_BIG 2048
+#define GP_SMALL 1024
+#define GP_PUFFS 220
+#define GP_ROWS 1600
+#define GP_BLOCK 1600                      /* a program's numbers; twice that where last picture's go along */
+#define GP_SEEN 1024
+typedef struct { VkImage i; VkImageView v; VkDeviceMemory m; int64_t size; } gp_img;
+typedef struct { char n[16]; int at, type, cnt; } gp_uni;             /* type: 0 float 2 3 4 vectors 9 mat3 16 mat4 */
+typedef struct { char n[16]; int size, nu; gp_uni u[32]; unsigned char cpu[GP_BLOCK]; VkPipeline pipe, pipe1; int kind, mo, flags, weight; } gp_prog;      /* pipe1: for the smooth way; mo: it also says where every pixel was */
+typedef struct { VkBuffer v, i; int ni, wide; float sc; int64_t bytes; } gp_mesh_t;
+
+static struct {
+  VkInstance inst; VkPhysicalDevice pd; VkDevice dev; VkQueue q; uint32_t qf; VkPhysicalDeviceProperties props; VkPhysicalDeviceMemoryProperties mp; int64_t vram;
+  VkCommandPool pool; VkCommandBuffer cb[2], cur; VkFence fence[2]; VkSemaphore got[2], done[8]; int f, dark, windowed, pass, shot, fresh;
+  VkSurfaceKHR surf; VkSwapchainKHR sc; VkImage scim[8]; uint32_t nsc, idx; int ww, wh, dirty;
+  int w, h, samples; gp_img col, dep, fin, sky, still, move; VkRenderPass rpm, rps, rpsky; VkFramebuffer fbm, fbstill, fbmove, fbsky; VkSampler lin, cmp;
+  VkDescriptorSetLayout dsl; VkPipelineLayout pl; VkDescriptorSet ds[2]; VkBuffer ring[2], inst_[2]; unsigned char *rmap[2]; float *imap[2]; uint32_t at; int inat;
+  gp_prog pr[32]; VkBuffer tab[2]; int ntab[2]; float clear[3]; gp_img csky, cshad; VkFramebuffer fbcsky, fbcshad; int cx, cy;
+  int smooth, can, nofsr, test, rw, rh, jump; float jx, jy, lens[5]; double last; PFN_vkGetInstanceProcAddr gipa; PFN_vkCmdPushConstants push; VkRenderPass rpm1, rpt; VkFramebuffer fbt; gp_img mot;       /* the smooth way: 0 off, 1 drawn at full size, 2 at two thirds */
+  struct { int p, mesh, k, at; } seen[2][GP_SEEN]; unsigned char *had[2]; int sn[2], su[2], sf, hint, hit;        /* what every thing's numbers were one picture ago */
+  gp_img font; VkBuffer tv[2]; float *tmap[2], tq[GP_ROWS * 16]; int tn, ngl; struct { int cp; float u0, v0, u1, v1, x, y, w, h, adv; } gl[160]; float asc; int npr; gp_mesh_t me[96]; int nme; VkBuffer gv, gi; int gni; char dir[512];
+  char fontfile[96], surffile[96]; int layers, gx, gy;
+  unsigned char key[512]; int mx, my, quit, grab, wheel, btn; double t0;
+#ifdef _WIN32
+  HWND win; int cap;
+#else
+  Display *dpy; Window win; Atom del; int lastx, lasty;
+#endif
+} gp;
+
+/* ---------- the window ---------- */
+enum { GP_SHIFT = 256, GP_ESC, GP_SPACE, GP_ENTER, GP_UP, GP_DOWN, GP_LEFT, GP_RIGHT, GP_CAPS, GP_F11, GP_M1, GP_M2 };
+#ifdef _WIN32
+static int gp_code(WPARAM k) { if ((k >= 'A' && k <= 'Z') || (k >= '0' && k <= '9')) return (int)k; switch (k) { case VK_SHIFT: return GP_SHIFT; case VK_ESCAPE: return GP_ESC; case VK_SPACE: return GP_SPACE; case VK_RETURN: return GP_ENTER; case VK_UP: return GP_UP; case VK_DOWN: return GP_DOWN; case VK_LEFT: return GP_LEFT; case VK_RIGHT: return GP_RIGHT; case VK_CAPITAL: return GP_CAPS; case VK_F11: return GP_F11; } return 0; }
+static LRESULT CALLBACK gp_wnd(HWND h, UINT m, WPARAM w, LPARAM l) {
+  switch (m) {
+  case WM_CLOSE: gp.quit = 1; return 0;
+  case WM_SIZE: gp.ww = LOWORD(l); gp.wh = HIWORD(l); gp.dirty = 1; return 0;
+  case WM_KEYDOWN: case WM_SYSKEYDOWN: if (!(gp.key[gp_code(w)] & 1)) gp.key[gp_code(w)] = 3; /* not bit 30 of l: Windows still counts the Esc that ended the last session as held */ if (w == VK_F4 && m == WM_SYSKEYDOWN) gp.quit = 1; return 0;
+  case WM_KEYUP: case WM_SYSKEYUP: gp.key[gp_code(w)] &= 2; return 0;
+  case WM_LBUTTONDOWN: gp.key[GP_M1] = 3; return 0; case WM_LBUTTONUP: gp.key[GP_M1] &= 2; return 0; case WM_RBUTTONDOWN: gp.key[GP_M2] = 3; return 0; case WM_RBUTTONUP: gp.key[GP_M2] &= 2; return 0;
+  case WM_MOUSEMOVE: gp.cx = (short)LOWORD(l); gp.cy = (short)HIWORD(l); break;
+  case WM_KILLFOCUS: memset(gp.key, 0, sizeof gp.key); gp.grab = 0; ClipCursor(NULL); while (ShowCursor(TRUE) < 0) {} return 0;
+  case WM_SETCURSOR: if (LOWORD(l) == HTCLIENT && !gp.grab) { SetCursor(LoadCursor(NULL, IDC_ARROW)); return TRUE; } break;
+  case WM_INPUT: { RAWINPUT r; UINT n = sizeof r; if (GetRawInputData((HRAWINPUT)l, RID_INPUT, &r, &n, sizeof(RAWINPUTHEADER)) != (UINT)-1 && r.header.dwType == RIM_TYPEMOUSE && gp.grab && !(r.data.mouse.usFlags & MOUSE_MOVE_ABSOLUTE)) { gp.mx += r.data.mouse.lLastX; gp.my += r.data.mouse.lLastY; } break; }
+  }
+  return DefWindowProcA(h, m, w, l);
+}
+static int gp_window(int w, int h, const char *title) {
+  SetProcessDPIAware(); WNDCLASSA c; memset(&c, 0, sizeof c); c.lpfnWndProc = gp_wnd; c.hInstance = GetModuleHandle(NULL); c.lpszClassName = "gp"; c.hbrBackground = CreateSolidBrush(RGB(14, 10, 8)); RegisterClassA(&c); RECT r = { 0, 0, w, h }; AdjustWindowRect(&r, WS_OVERLAPPEDWINDOW, FALSE);
+  DisableProcessWindowsGhosting(); /* a long wait must not grey the window out */ gp.win = CreateWindowA("gp", title, WS_OVERLAPPEDWINDOW | WS_VISIBLE, CW_USEDEFAULT, CW_USEDEFAULT, r.right - r.left, r.bottom - r.top, NULL, NULL, c.hInstance, NULL); if (!gp.win) return -1;
+  RAWINPUTDEVICE d = { 1, 2, 0, gp.win }; RegisterRawInputDevices(&d, 1, sizeof d); gp.ww = w; gp.wh = h; return 0;
+}
+static int64_t gp_grab(int64_t on) { if ((int)on == gp.grab) return 0; gp.grab = (int)on; if (on) { RECT r; GetClientRect(gp.win, &r); MapWindowPoints(gp.win, NULL, (POINT *)&r, 2); ClipCursor(&r); while (ShowCursor(FALSE) >= 0) {} } else { ClipCursor(NULL); while (ShowCursor(TRUE) < 0) {} } return 0; }
+static void gp_events(void) { MSG m; while (PeekMessageA(&m, NULL, 0, 0, PM_REMOVE)) { TranslateMessage(&m); DispatchMessageA(&m); } }
+static double gp_clock(void) { LARGE_INTEGER f, c; QueryPerformanceFrequency(&f); QueryPerformanceCounter(&c); return (double)c.QuadPart / (double)f.QuadPart; }
+static void gp_full(void) { static WINDOWPLACEMENT wp = { sizeof(WINDOWPLACEMENT) }; LONG s = GetWindowLongA(gp.win, GWL_STYLE); if (s & WS_OVERLAPPEDWINDOW) { MONITORINFO mi = { sizeof mi }; GetWindowPlacement(gp.win, &wp); GetMonitorInfoA(MonitorFromWindow(gp.win, MONITOR_DEFAULTTOPRIMARY), &mi); SetWindowLongA(gp.win, GWL_STYLE, s & ~WS_OVERLAPPEDWINDOW); SetWindowPos(gp.win, HWND_TOP, mi.rcMonitor.left, mi.rcMonitor.top, mi.rcMonitor.right - mi.rcMonitor.left, mi.rcMonitor.bottom - mi.rcMonitor.top, SWP_NOOWNERZORDER | SWP_FRAMECHANGED); } else { SetWindowLongA(gp.win, GWL_STYLE, s | WS_OVERLAPPEDWINDOW); SetWindowPlacement(gp.win, &wp); SetWindowPos(gp.win, NULL, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_FRAMECHANGED); } }
+#else
+#define GP_X(X) X(XOpenDisplay) X(XCreateSimpleWindow) X(XSelectInput) X(XMapWindow) X(XStoreName) X(XInternAtom) X(XSetWMProtocols) X(XPending) X(XNextEvent) X(XLookupKeysym) X(XWarpPointer) X(XDefineCursor) X(XUndefineCursor) X(XCreateBitmapFromData) X(XCreatePixmapCursor) X(XSendEvent) X(XFlush) X(XkbSetDetectableAutoRepeat)
+extern Bool XkbSetDetectableAutoRepeat(Display *, Bool, Bool *);
+#define GP_XD(f) static __typeof__(f) *x_##f;
+GP_X(GP_XD)
+static int gp_code(KeySym k) { if (k >= 'a' && k <= 'z') return (int)k - 32; if (k >= '0' && k <= '9') return (int)k; switch (k) { case XK_Shift_L: case XK_Shift_R: return GP_SHIFT; case XK_Escape: return GP_ESC; case XK_space: return GP_SPACE; case XK_Return: return GP_ENTER; case XK_Up: return GP_UP; case XK_Down: return GP_DOWN; case XK_Left: return GP_LEFT; case XK_Right: return GP_RIGHT; case XK_Caps_Lock: return GP_CAPS; case XK_F11: return GP_F11; } return 0; }
+static int gp_window(int w, int h, const char *title) {
+  void *l = dlopen("libX11.so.6", RTLD_NOW); if (!l) return -1;
+#define GP_XL(f) *(void **)&x_##f = dlsym(l, #f); if (!x_##f) return -2;
+  GP_X(GP_XL)
+  gp.dpy = x_XOpenDisplay(NULL); if (!gp.dpy) return -3; int s = DefaultScreen(gp.dpy); gp.win = x_XCreateSimpleWindow(gp.dpy, RootWindow(gp.dpy, s), 0, 0, (unsigned)w, (unsigned)h, 0, 0, 0x0E0A08);
+  x_XSelectInput(gp.dpy, gp.win, KeyPressMask | KeyReleaseMask | ButtonPressMask | ButtonReleaseMask | PointerMotionMask | StructureNotifyMask | FocusChangeMask); x_XStoreName(gp.dpy, gp.win, title); gp.del = x_XInternAtom(gp.dpy, "WM_DELETE_WINDOW", False); x_XSetWMProtocols(gp.dpy, gp.win, &gp.del, 1); x_XkbSetDetectableAutoRepeat(gp.dpy, True, NULL); x_XMapWindow(gp.dpy, gp.win); gp.ww = w; gp.wh = h; return 0;
+}
+static int64_t gp_grab(int64_t on) { if (!gp.windowed || (int)on == gp.grab) return 0; gp.grab = (int)on; if (on) { static char z[8]; Pixmap b = x_XCreateBitmapFromData(gp.dpy, gp.win, z, 8, 8); XColor c; memset(&c, 0, sizeof c); x_XDefineCursor(gp.dpy, gp.win, x_XCreatePixmapCursor(gp.dpy, b, b, &c, &c, 0, 0)); gp.lastx = gp.ww / 2; gp.lasty = gp.wh / 2; x_XWarpPointer(gp.dpy, None, gp.win, 0, 0, 0, 0, gp.lastx, gp.lasty); } else x_XUndefineCursor(gp.dpy, gp.win); return 0; }
+static void gp_events(void) {
+  int moved = 0; while (x_XPending(gp.dpy)) { XEvent e; x_XNextEvent(gp.dpy, &e);
+    if (e.type == KeyPress) { int c = gp_code(x_XLookupKeysym(&e.xkey, 0)); if (!(gp.key[c] & 1)) gp.key[c] = 3; } else if (e.type == KeyRelease) gp.key[gp_code(x_XLookupKeysym(&e.xkey, 0))] &= 2;
+    else if (e.type == ButtonPress && (e.xbutton.button == 1 || e.xbutton.button == 3)) gp.key[e.xbutton.button == 1 ? GP_M1 : GP_M2] = 3; else if (e.type == ButtonRelease && (e.xbutton.button == 1 || e.xbutton.button == 3)) gp.key[e.xbutton.button == 1 ? GP_M1 : GP_M2] &= 2;
+    else if (e.type == MotionNotify) { if (gp.grab) { gp.mx += e.xmotion.x - gp.lastx; gp.my += e.xmotion.y - gp.lasty; moved = 1; } gp.lastx = gp.cx = e.xmotion.x; gp.lasty = gp.cy = e.xmotion.y; }
+    else if (e.type == ConfigureNotify) { if (e.xconfigure.width != gp.ww || e.xconfigure.height != gp.wh) { gp.ww = e.xconfigure.width; gp.wh = e.xconfigure.height; gp.dirty = 1; } }
+    else if (e.type == FocusOut) { memset(gp.key, 0, sizeof gp.key); gp_grab(0); } else if (e.type == ClientMessage && (Atom)e.xclient.data.l[0] == gp.del) gp.quit = 1; }
+  if (moved && gp.grab && (abs(gp.lastx - gp.ww / 2) > gp.ww / 4 || abs(gp.lasty - gp.wh / 2) > gp.wh / 4)) { gp.lastx = gp.ww / 2; gp.lasty = gp.wh / 2; x_XWarpPointer(gp.dpy, None, gp.win, 0, 0, 0, 0, gp.lastx, gp.lasty); }
+}
+static double gp_clock(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return (double)t.tv_sec + (double)t.tv_nsec * 1e-9; }
+static void gp_full(void) { XEvent e; memset(&e, 0, sizeof e); e.xclient.type = ClientMessage; e.xclient.window = gp.win; e.xclient.message_type = x_XInternAtom(gp.dpy, "_NET_WM_STATE", False); e.xclient.format = 32; e.xclient.data.l[0] = 2; e.xclient.data.l[1] = (long)x_XInternAtom(gp.dpy, "_NET_WM_STATE_FULLSCREEN", False); x_XSendEvent(gp.dpy, DefaultRootWindow(gp.dpy), False, SubstructureNotifyMask | SubstructureRedirectMask, &e); x_XFlush(gp.dpy); }
+#endif
+
+/* ---------- memory ---------- */
+static int gp_mt(uint32_t bits, VkMemoryPropertyFlags want) { for (uint32_t i = 0; i < gp.mp.memoryTypeCount; i++) if ((bits & (1u << i)) && (gp.mp.memoryTypes[i].propertyFlags & want) == want) return (int)i; return -1; }
+static int gp_mem(VkMemoryRequirements r, VkMemoryPropertyFlags want, VkDeviceMemory *m) { int t = gp_mt(r.memoryTypeBits, want); if (t < 0) t = gp_mt(r.memoryTypeBits, 0); VkMemoryAllocateInfo a = { VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO, NULL, r.size, (uint32_t)t }; GP_CK(p_vkAllocateMemory(gp.dev, &a, NULL, m)); gp.vram += (int64_t)r.size; return 0; }
+static int gp_buf(VkBuffer *b, VkDeviceMemory *m, int64_t n, VkBufferUsageFlags use, VkMemoryPropertyFlags want, void **map) {
+  VkBufferCreateInfo c = { VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO }; c.size = (VkDeviceSize)n; c.usage = use; GP_CK(p_vkCreateBuffer(gp.dev, &c, NULL, b)); VkMemoryRequirements r; p_vkGetBufferMemoryRequirements(gp.dev, *b, &r); if (gp_mem(r, want, m)) return -1; GP_CK(p_vkBindBufferMemory(gp.dev, *b, *m, 0)); if (map) GP_CK(p_vkMapMemory(gp.dev, *m, 0, VK_WHOLE_SIZE, 0, map)); return 0; }
+static int gp_image(gp_img *o, int w, int h, VkFormat f, VkImageUsageFlags use, int samples, VkImageAspectFlags asp) {
+  VkImageCreateInfo c = { VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO }; c.imageType = VK_IMAGE_TYPE_2D; c.format = f; c.extent = (VkExtent3D){ (uint32_t)w, (uint32_t)h, 1 }; c.mipLevels = c.arrayLayers = 1; c.samples = (VkSampleCountFlagBits)samples; c.usage = use; GP_CK(p_vkCreateImage(gp.dev, &c, NULL, &o->i));
+  VkMemoryRequirements r; p_vkGetImageMemoryRequirements(gp.dev, o->i, &r); o->size = (int64_t)r.size; if (gp_mem(r, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, &o->m)) return -1; GP_CK(p_vkBindImageMemory(gp.dev, o->i, o->m, 0));
+  VkImageViewCreateInfo v = { VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO }; v.image = o->i; v.viewType = VK_IMAGE_VIEW_TYPE_2D; v.format = f; v.subresourceRange = (VkImageSubresourceRange){ asp, 0, 1, 0, 1 }; GP_CK(p_vkCreateImageView(gp.dev, &v, NULL, &o->v)); return 0; }
+static void gp_drop(gp_img *o) { if (o->v) p_vkDestroyImageView(gp.dev, o->v, NULL); if (o->i) p_vkDestroyImage(gp.dev, o->i, NULL); if (o->m) p_vkFreeMemory(gp.dev, o->m, NULL); gp.vram -= o->size; memset(o, 0, sizeof *o); }
+static VkCommandBuffer gp_once(void) { VkCommandBufferBeginInfo b = { VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO, NULL, VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT, NULL }; p_vkQueueWaitIdle(gp.q); p_vkResetCommandBuffer(gp.cb[0], 0); p_vkBeginCommandBuffer(gp.cb[0], &b); return gp.cb[0]; }
+static int gp_flush(void) { GP_CK(p_vkEndCommandBuffer(gp.cb[0])); VkSubmitInfo s = { VK_STRUCTURE_TYPE_SUBMIT_INFO }; s.commandBufferCount = 1; s.pCommandBuffers = &gp.cb[0]; GP_CK(p_vkQueueSubmit(gp.q, 1, &s, VK_NULL_HANDLE)); GP_CK(p_vkQueueWaitIdle(gp.q)); return 0; }
+static void gp_to(VkCommandBuffer cb, VkImage im, VkImageLayout a, VkImageLayout b, VkPipelineStageFlags sa, VkAccessFlags aa, VkPipelineStageFlags sb, VkAccessFlags ab) { VkImageMemoryBarrier m = { VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER }; m.srcAccessMask = aa; m.dstAccessMask = ab; m.oldLayout = a; m.newLayout = b; m.srcQueueFamilyIndex = m.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED; m.image = im; m.subresourceRange = (VkImageSubresourceRange){ VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 }; p_vkCmdPipelineBarrier(cb, sa, sb, 0, 0, NULL, 0, NULL, 1, &m); }
+static int gp_upload(VkBuffer *b, const void *data, int64_t n, VkBufferUsageFlags use) {
+  VkBuffer s; VkDeviceMemory sm, m; void *p; if (gp_buf(&s, &sm, n, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, &p)) return -1; int64_t keep = gp.vram; memcpy(p, data, (size_t)n); if (gp_buf(b, &m, n, use | VK_BUFFER_USAGE_TRANSFER_DST_BIT, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, NULL)) return -1;
+  VkCommandBuffer c = gp_once(); VkBufferCopy r = { 0, 0, (VkDeviceSize)n }; p_vkCmdCopyBuffer(c, s, *b, 1, &r); int e = gp_flush(); p_vkDestroyBuffer(gp.dev, s, NULL); p_vkFreeMemory(gp.dev, sm, NULL); gp.vram -= keep > 0 ? n : 0; return e; }
+static unsigned char *gp_read(const char *name, long *n) { char p[700]; snprintf(p, sizeof p, "%s/%s", gp.dir, name); FILE *f = fopen(p, "rb"); if (!f) { fprintf(stderr, "gp: cannot open %s\n", p); return NULL; } fseek(f, 0, SEEK_END); *n = ftell(f); fseek(f, 0, SEEK_SET); unsigned char *b = (unsigned char *)malloc((size_t)*n + 1); if (fread(b, 1, (size_t)*n, f) != (size_t)*n) { fclose(f); free(b); return NULL; } b[*n] = 0; fclose(f); return b; }
+
+/* ---------- programs ---------- */
+enum { GP_MESH, GP_FULL, GP_GRID, GP_DUST, GP_BOXES, GP_STRIP, GP_POINTS, GP_TEXT };                        /* what a program draws */
+enum { GP_F_DEPTH = 1, GP_F_BAKE = 2, GP_F_GLOW = 4, GP_F_CULL = 8, GP_F_NOCOLOR = 16, GP_F_ATOPEN = 32 };  /* and how */
+static int gp_shader(const char *n, const char *x, VkShaderModule *m) { char p[64]; long sz; snprintf(p, sizeof p, "shaders/%s.%s.spv", n, x); unsigned char *b = gp_read(p, &sz); if (!b) return -1; VkShaderModuleCreateInfo c = { VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO }; c.codeSize = (size_t)sz; c.pCode = (uint32_t *)b; VkResult r = p_vkCreateShaderModule(gp.dev, &c, NULL, m); free(b); return r ? -1 : 0; }
+static int gp_pipe(gp_prog *g, int m1) {
+  int k = g->kind, deep = g->flags & GP_F_DEPTH, bake = g->flags & GP_F_BAKE, glow = k == GP_DUST || k == GP_POINTS || k == GP_TEXT || (g->flags & GP_F_GLOW), bare = k == GP_FULL || k == GP_STRIP, rows = k == GP_DUST || k == GP_BOXES || k == GP_POINTS || k == GP_TEXT; if (m1 && (deep || bake)) return 0;
+  char sn[24]; snprintf(sn, sizeof sn, "%s%s", g->n, m1 && k != GP_TEXT ? ".m" : ""); VkShaderModule v, f; if (gp_shader(sn, "vert", &v) || gp_shader(sn, "frag", &f)) return -1; VkPipelineShaderStageCreateInfo st[2] = { { VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, NULL, 0, VK_SHADER_STAGE_VERTEX_BIT, v, "main", NULL }, { VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, NULL, 0, VK_SHADER_STAGE_FRAGMENT_BIT, f, "main", NULL } };
+  VkVertexInputBindingDescription vb = { 0, k == 2 ? 8 : k == 7 ? 64 : rows ? 32 : 24, k == 3 || k == 4 || k == 7 ? VK_VERTEX_INPUT_RATE_INSTANCE : VK_VERTEX_INPUT_RATE_VERTEX };
+  VkVertexInputAttributeDescription am[5] = { { 0, 0, VK_FORMAT_R16G16B16A16_SNORM, 0 }, { 1, 0, VK_FORMAT_R8G8B8A8_SNORM, 8 }, { 2, 0, VK_FORMAT_R8G8B8A8_UNORM, 12 }, { 3, 0, VK_FORMAT_R8G8B8A8_UNORM, 16 }, { 4, 0, VK_FORMAT_R8G8B8A8_UINT, 20 } }, ag[1] = { { 0, 0, VK_FORMAT_R32G32_SFLOAT, 0 } }, ap[4] = { { 0, 0, VK_FORMAT_R32G32B32A32_SFLOAT, 0 }, { 1, 0, VK_FORMAT_R32G32B32A32_SFLOAT, 16 }, { 2, 0, VK_FORMAT_R32G32B32A32_SFLOAT, 32 }, { 3, 0, VK_FORMAT_R32G32B32A32_SFLOAT, 48 } };
+  VkPipelineVertexInputStateCreateInfo vi = { VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO }; if (!bare) { vi.vertexBindingDescriptionCount = 1; vi.pVertexBindingDescriptions = &vb; vi.vertexAttributeDescriptionCount = k == 2 ? 1 : k == 7 ? 4 : rows ? 2 : 5; vi.pVertexAttributeDescriptions = k == 2 ? ag : rows ? ap : am; }
+  VkPipelineInputAssemblyStateCreateInfo ia = { VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO }; ia.topology = k == 6 ? VK_PRIMITIVE_TOPOLOGY_POINT_LIST : k == 3 || k == 5 || k == 7 ? VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP : VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
+  VkPipelineViewportStateCreateInfo vp = { VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO }; vp.viewportCount = vp.scissorCount = 1; VkPipelineRasterizationStateCreateInfo rs = { VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO }; rs.lineWidth = 1; rs.cullMode = (g->flags & GP_F_CULL) ? VK_CULL_MODE_BACK_BIT : VK_CULL_MODE_NONE; rs.frontFace = VK_FRONT_FACE_CLOCKWISE;
+  VkPipelineMultisampleStateCreateInfo ms = { VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO }; ms.rasterizationSamples = (VkSampleCountFlagBits)(deep || bake || m1 ? 1 : gp.samples); VkPipelineDepthStencilStateCreateInfo dss = { VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO }; dss.depthTestEnable = !bake && !(m1 && k == 7); dss.depthWriteEnable = !bake && !glow; dss.depthCompareOp = VK_COMPARE_OP_LESS_OR_EQUAL;
+  VkPipelineColorBlendAttachmentState at[2]; memset(at, 0, sizeof at); at[0].colorWriteMask = (g->flags & GP_F_NOCOLOR) ? 0 : 15; at[1].colorWriteMask = g->mo ? 3 : 0; if (glow) { at[0].blendEnable = 1; at[0].srcColorBlendFactor = at[0].srcAlphaBlendFactor = VK_BLEND_FACTOR_ONE; at[0].dstColorBlendFactor = at[0].dstAlphaBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA; } VkPipelineColorBlendStateCreateInfo cb = { VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO }; cb.attachmentCount = deep ? 0 : m1 && k != 7 ? 2 : 1; cb.pAttachments = at;
+  VkDynamicState dy[2] = { VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR }; VkPipelineDynamicStateCreateInfo ds = { VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO, NULL, 0, 2, dy };
+  VkGraphicsPipelineCreateInfo c = { VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO }; c.stageCount = 2; c.pStages = st; c.pVertexInputState = &vi; c.pInputAssemblyState = &ia; c.pViewportState = &vp; c.pRasterizationState = &rs; c.pMultisampleState = &ms; c.pDepthStencilState = &dss; c.pColorBlendState = &cb; c.pDynamicState = &ds; c.layout = gp.pl; c.renderPass = deep ? gp.rps : bake ? gp.rpsky : m1 ? (k == 7 ? gp.rpt : gp.rpm1) : gp.rpm;
+  GP_CK(p_vkCreateGraphicsPipelines(gp.dev, VK_NULL_HANDLE, 1, &c, NULL, m1 ? &g->pipe1 : &g->pipe)); p_vkDestroyShaderModule(gp.dev, v, NULL); p_vkDestroyShaderModule(gp.dev, f, NULL); return 0; }
+/* one word after "program NAME SIZE N MO": a kind (full grid dust boxes strip points text), a flag (depth bake glow cull nocolor atopen) or w=N, its build time against the others */
+static int gp_word(gp_prog *g, const char *w) {
+  static const char *const kinds[] = { "mesh", "full", "grid", "dust", "boxes", "strip", "points", "text" }, *const flags[] = { "depth", "bake", "glow", "cull", "nocolor", "atopen" };
+  for (int i = 0; i < 8; i++) if (!strcmp(w, kinds[i])) { g->kind = i; return 0; }
+  for (int i = 0; i < 6; i++) if (!strcmp(w, flags[i])) { g->flags |= 1 << i; return 0; }
+  if (!strncmp(w, "w=", 2) && atoi(w + 2) > 0) { g->weight = atoi(w + 2); return 0; }
+  fprintf(stderr, "gp: program %s: unknown word %s\n", g->n, w); return -1; }
+/* shaders/uniforms.txt: programs and their numbers, and these single lines: font FILE, surfaces FILE LAYERS, grid X Y */
+static int gp_table_read(void) {
+  long n; char *b = (char *)gp_read("shaders/uniforms.txt", &n); if (!b) return -1; gp_prog *g = NULL; int bad = 0; gp.layers = 1; gp.gx = 150; gp.gy = 190;
+  for (char *l = b, *next; l && *l && !bad; l = next) { next = strchr(l, '\n'); if (next) *next++ = 0; char a[96], t[16]; int x, y, mo = 0, used = 0;
+    if (sscanf(l, "program %15s %d %d %d%n", a, &x, &y, &mo, &used) >= 3) { if (gp.npr == 32 || x > GP_BLOCK) bad = 1; else { g = &gp.pr[gp.npr++]; strcpy(g->n, a); g->mo = mo; g->size = x; g->weight = 1; if (used) for (char *w = strtok(l + used, " \r"); w; w = strtok(NULL, " \r")) if (gp_word(g, w)) bad = 1; } }
+    else if (sscanf(l, "font %95s", a) == 1) strcpy(gp.fontfile, a);
+    else if (sscanf(l, "surfaces %95s %d", a, &x) == 2 && x > 0 && x <= 16) { strcpy(gp.surffile, a); gp.layers = x; }
+    else if (sscanf(l, "grid %d %d", &x, &y) == 2 && x > 0 && y > 0 && (x + 1) * (y + 1) <= 65536) { gp.gx = x; gp.gy = y; }
+    else if (g && sscanf(l, "%15s %d %15s %d", a, &x, t, &y) == 4) { if (g->nu == 32 || strlen(a) > 15) bad = 1; else { gp_uni *u = &g->u[g->nu++]; strcpy(u->n, a); u->at = x; u->cnt = y ? y : 1; u->type = !strcmp(t, "mat4") ? 16 : !strcmp(t, "mat3") ? 9 : t[0] == 'v' ? t[3] - '0' : 1; } } }
+  free(b); if (bad) fprintf(stderr, "gp: shaders/uniforms.txt: more than the layer holds, or a word it does not know\n"); return bad ? -1 : 0; }
+static int gp_of_kind(int k) { for (int i = 0; i < gp.npr; i++) if (gp.pr[i].kind == k) return i; return -1; }
+static int gp_letters_pipe(void) { int i = gp_of_kind(GP_TEXT); return i < 0 ? 0 : gp_pipe(&gp.pr[i], 0); }      /* the letters first, so that the rest can be waited for on a drawn screen: gp_build */
+/* ---------- the driver turns shaders into the card's own code, seconds for the large ones the first time: every core takes one, the slowest first ---------- */
+typedef struct { int (*f)(void *); void *a; const char *n; int w; } gp_job;      /* w: how long it takes against the others, about tenths of a second on a good card */
+static struct { gp_job *j; int n, next, done, sum, bad; } gp_work;
+#ifdef _WIN32
+static LONG gp_add(int *v, int n) { return InterlockedExchangeAdd((LONG *)v, n) + n; }
+static DWORD WINAPI gp_worker(void *u) {
+#else
+static int gp_add(int *v, int n) { return __sync_add_and_fetch(v, n); }
+static void *gp_worker(void *u) {
+#endif
+  (void)u; for (;;) { int i = (int)gp_add(&gp_work.next, 1) - 1; if (i >= gp_work.n) return 0; double t = gp_clock(); gp_job *q = &gp_work.j[i]; if (q->f(q->a)) gp_add(&gp_work.bad, 1); if (getenv("GP_LOUD")) fprintf(stderr, "gp: shader %s %.2f s\n", q->n, gp_clock() - t); gp_add(&gp_work.done, q->w); } }
+static void gp_waiting(void); static void gp_nap(void);
+static int gp_jobs(gp_job *j, int n, int show) {      /* the slowest should come first; show: a waiting screen meanwhile, where there is a window */
+  memset(&gp_work, 0, sizeof gp_work); gp_work.j = j; gp_work.n = n; for (int i = 0; i < n; i++) gp_work.sum += j[i].w;
+#ifdef _WIN32
+  SYSTEM_INFO si; GetSystemInfo(&si); int c = (int)si.dwNumberOfProcessors - 1, k = 0; HANDLE th[8];
+#else
+  int c = (int)sysconf(_SC_NPROCESSORS_ONLN) - 1, k = 0; pthread_t th[8];
+#endif
+  const char *e = getenv("GP_CORES"); if (e) c = atoi(e); if (c > 8) c = 8; if (c < 1) c = 1;
+#ifdef _WIN32
+  while (k < c && (th[k] = CreateThread(NULL, 16 << 20, gp_worker, NULL, 0, NULL))) k++;
+#else
+  pthread_attr_t pa; pthread_attr_init(&pa); pthread_attr_setstacksize(&pa, 16 << 20); while (k < c && !pthread_create(&th[k], &pa, gp_worker, NULL)) k++;
+#endif
+  if (!k) gp_worker(NULL); else if (gp.windowed && show) gp_waiting();
+#ifdef _WIN32
+  for (int i = 0; i < k; i++) { WaitForSingleObject(th[i], INFINITE); CloseHandle(th[i]); }
+#else
+  for (int i = 0; i < k; i++) pthread_join(th[i], NULL); pthread_attr_destroy(&pa);
+#endif
+  return gp_work.bad ? -1 : 0; }
+static int gp_do0(void *g) { return gp_pipe((gp_prog *)g, 0); } static int gp_do1(void *g) { return gp_pipe((gp_prog *)g, 1); }
+static int gp_build(int m1) {      /* everything but the letters (which are ready), or with m1 all of them for the smooth way; the slowest (largest w=) first */
+  gp_job j[32]; int n = 0;
+  for (int i = 0; i < gp.npr; i++) { gp_prog *g = &gp.pr[i]; if (!m1 && g->kind == GP_TEXT) continue; int at = n++; while (at > 0 && j[at - 1].w < g->weight) { j[at] = j[at - 1]; at--; } j[at] = (gp_job){ m1 ? gp_do1 : gp_do0, g, g->n, g->weight }; }
+  return gp_jobs(j, n, !m1); }
+static int64_t gp_prog_id(const char *n) { for (int i = 0; i < gp.npr; i++) if (!strcmp(gp.pr[i].n, n)) return i; return -1; }
+/* numbers for a program; a name the shader does not have is ignored */
+static int64_t gp_set(int64_t p, const char *n, int64_t ptr, int64_t cnt) {
+  gp_prog *g = &gp.pr[p]; const float *s = (const float *)(intptr_t)ptr; float px[2]; if (gp.smooth && cnt == 2 && g->kind != GP_TEXT && !strcmp(n, "px")) { px[0] = s[0] * (float)gp.rw / (float)gp.w; px[1] = s[1] * (float)gp.rh / (float)gp.h; s = px; } for (int i = 0; i < g->nu; i++) if (!strcmp(g->u[i].n, n)) { gp_uni *u = &g->u[i]; float *d = (float *)(g->cpu + u->at); if (u->type == 9) { for (int c = 0; c < 3; c++) memcpy(d + 4 * c, s + 3 * c, 12); return 0; } int64_t max = u->cnt > 1 ? u->cnt * (u->type == 16 ? 16 : 4) : u->type; memcpy(d, s, (size_t)(cnt < max ? cnt : max) * 4); return 0; } return 0; }
+
+/* ---------- pictures ---------- */
+static int gp_targets(int w, int h) {
+  p_vkDeviceWaitIdle(gp.dev); if (gp.fbm) p_vkDestroyFramebuffer(gp.dev, gp.fbm, NULL); if (gp.fbt) p_vkDestroyFramebuffer(gp.dev, gp.fbt, NULL); gp.fbt = VK_NULL_HANDLE; gp_drop(&gp.col); gp_drop(&gp.dep); gp_drop(&gp.fin); gp_drop(&gp.mot); gp.w = gp.rw = w; gp.h = gp.rh = h; gp.fresh = 1; if (gp.can && fsr.ctx) fsr_close();
+  if (gp.smooth == 2) { gp.rw = (w * 2 + 1) / 3; gp.rh = (h * 2 + 1) / 3; }
+  if (gp.smooth && fsr_open(gp.dir, gp.gipa, gp.inst, gp.pd, gp.dev, (uint32_t)gp.rw, (uint32_t)gp.rh, (uint32_t)w, (uint32_t)h, FSR_COLOUR_SRGB, getenv("GP_FSR")) && !gp.test) { gp.smooth = 0; gp.nofsr = 1; gp.rw = w; gp.rh = h; }
+  if (gp.smooth) { VkImageUsageFlags u = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
+    if (gp_image(&gp.col, gp.rw, gp.rh, VK_FORMAT_R8G8B8A8_UNORM, u, 1, VK_IMAGE_ASPECT_COLOR_BIT) || gp_image(&gp.mot, gp.rw, gp.rh, VK_FORMAT_R16G16_SFLOAT, u, 1, VK_IMAGE_ASPECT_COLOR_BIT) || gp_image(&gp.dep, gp.rw, gp.rh, VK_FORMAT_D32_SFLOAT, VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT, 1, VK_IMAGE_ASPECT_DEPTH_BIT) || gp_image(&gp.fin, w, h, VK_FORMAT_R8G8B8A8_UNORM, u | VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT, 1, VK_IMAGE_ASPECT_COLOR_BIT)) return -1;
+    VkImageView q[3] = { gp.col.v, gp.dep.v, gp.mot.v }; VkFramebufferCreateInfo b = { VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO }; b.renderPass = gp.rpm1; b.attachmentCount = 3; b.pAttachments = q; b.width = (uint32_t)gp.rw; b.height = (uint32_t)gp.rh; b.layers = 1; GP_CK(p_vkCreateFramebuffer(gp.dev, &b, NULL, &gp.fbm)); b.renderPass = gp.rpt; b.attachmentCount = 1; b.pAttachments = &gp.fin.v; b.width = (uint32_t)w; b.height = (uint32_t)h; GP_CK(p_vkCreateFramebuffer(gp.dev, &b, NULL, &gp.fbt)); return 0; }
+  if (gp_image(&gp.col, w, h, VK_FORMAT_R8G8B8A8_UNORM, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSIENT_ATTACHMENT_BIT, gp.samples, VK_IMAGE_ASPECT_COLOR_BIT) || gp_image(&gp.dep, w, h, VK_FORMAT_D32_SFLOAT, VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSIENT_ATTACHMENT_BIT, gp.samples, VK_IMAGE_ASPECT_DEPTH_BIT) || gp_image(&gp.fin, w, h, VK_FORMAT_R8G8B8A8_UNORM, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT, 1, VK_IMAGE_ASPECT_COLOR_BIT)) return -1;
+  VkImageView v[3] = { gp.col.v, gp.dep.v, gp.fin.v }; VkFramebufferCreateInfo f = { VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO }; f.renderPass = gp.rpm; f.attachmentCount = 3; f.pAttachments = v; f.width = (uint32_t)w; f.height = (uint32_t)h; f.layers = 1; GP_CK(p_vkCreateFramebuffer(gp.dev, &f, NULL, &gp.fbm)); return 0; }
+static int gp_swap(void) {
+  p_vkDeviceWaitIdle(gp.dev); VkSurfaceCapabilitiesKHR c; GP_CK(p_vkGetPhysicalDeviceSurfaceCapabilitiesKHR(gp.pd, gp.surf, &c)); if (c.currentExtent.width != UINT32_MAX) { gp.ww = (int)c.currentExtent.width; gp.wh = (int)c.currentExtent.height; } if (gp.ww < 1 || gp.wh < 1) return 1;
+  VkSurfaceFormatKHR f[64]; uint32_t n = 64; p_vkGetPhysicalDeviceSurfaceFormatsKHR(gp.pd, gp.surf, &n, f); VkSurfaceFormatKHR pick = f[0]; for (uint32_t i = 0; i < n; i++) if (f[i].format == VK_FORMAT_B8G8R8A8_UNORM || f[i].format == VK_FORMAT_R8G8B8A8_UNORM) { pick = f[i]; break; }
+  if (!(c.supportedUsageFlags & VK_IMAGE_USAGE_TRANSFER_DST_BIT)) { fprintf(stderr, "gp: the window's pictures cannot be copied to\n"); return -1; }
+  VkSwapchainCreateInfoKHR s = { VK_STRUCTURE_TYPE_SWAPCHAIN_CREATE_INFO_KHR }; s.surface = gp.surf; s.minImageCount = c.minImageCount + 1; if (c.maxImageCount && s.minImageCount > c.maxImageCount) s.minImageCount = c.maxImageCount; s.imageFormat = pick.format; s.imageColorSpace = pick.colorSpace; s.imageExtent = (VkExtent2D){ (uint32_t)gp.ww, (uint32_t)gp.wh }; s.imageArrayLayers = 1; s.imageUsage = VK_IMAGE_USAGE_TRANSFER_DST_BIT; s.preTransform = c.currentTransform; s.compositeAlpha = (c.supportedCompositeAlpha & VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR) ? VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR : VK_COMPOSITE_ALPHA_INHERIT_BIT_KHR; s.presentMode = VK_PRESENT_MODE_FIFO_KHR; s.clipped = 1; s.oldSwapchain = gp.sc;
+  VkSwapchainKHR old = gp.sc; GP_CK(p_vkCreateSwapchainKHR(gp.dev, &s, NULL, &gp.sc)); if (old) p_vkDestroySwapchainKHR(gp.dev, old, NULL); gp.nsc = 8; VkResult r = p_vkGetSwapchainImagesKHR(gp.dev, gp.sc, &gp.nsc, gp.scim); if (r != VK_SUCCESS) return -1; gp.dirty = 0; return 0; }
+static VkRenderPass gp_rp(int kind) {        /* 0 the picture, 1 a shadow map, 2 the sky, 3 a shadow map that keeps what it holds */
+  VkAttachmentDescription a[3]; memset(a, 0, sizeof a); VkAttachmentReference c = { 0, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL }, d = { kind ? 0 : 1, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL }, r = { 2, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL };
+  for (int i = 0; i < 3; i++) { a[i].samples = VK_SAMPLE_COUNT_1_BIT; a[i].loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR; a[i].storeOp = VK_ATTACHMENT_STORE_OP_DONT_CARE; a[i].stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE; a[i].stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE; }
+  if (kind == 0) { a[0].format = a[2].format = VK_FORMAT_R8G8B8A8_UNORM; a[1].format = VK_FORMAT_D32_SFLOAT; a[0].samples = a[1].samples = (VkSampleCountFlagBits)gp.samples; a[0].finalLayout = a[2].finalLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL; a[1].finalLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL; a[2].loadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE; a[2].storeOp = VK_ATTACHMENT_STORE_OP_STORE; a[2].finalLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL; }
+  if (kind == 1) { a[0].format = VK_FORMAT_D32_SFLOAT; a[0].storeOp = VK_ATTACHMENT_STORE_OP_STORE; a[0].finalLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL; }
+  if (kind == 2) { a[0].format = VK_FORMAT_R8G8B8A8_UNORM; a[0].storeOp = VK_ATTACHMENT_STORE_OP_STORE; a[0].finalLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL; }
+  if (kind == 3) { a[0].format = VK_FORMAT_D32_SFLOAT; a[0].loadOp = VK_ATTACHMENT_LOAD_OP_LOAD; a[0].storeOp = VK_ATTACHMENT_STORE_OP_STORE; a[0].initialLayout = a[0].finalLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL; kind = 1; }      /* a shadow map that is only drawn over in part */
+  VkSubpassDescription s = { 0 }; if (kind != 1) { s.colorAttachmentCount = 1; s.pColorAttachments = &c; } if (kind != 2) s.pDepthStencilAttachment = &d; if (!kind) s.pResolveAttachments = &r;
+  VkPipelineStageFlags dst = VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT, co = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
+  VkSubpassDependency q[2] = { { VK_SUBPASS_EXTERNAL, 0, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT | dst | co | VK_PIPELINE_STAGE_TRANSFER_BIT, dst | co, VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT, VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT, 0 }, { 0, VK_SUBPASS_EXTERNAL, dst | co, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_TRANSFER_READ_BIT, 0 } };
+  VkRenderPassCreateInfo ci = { VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO }; ci.attachmentCount = kind ? 1 : 3; ci.pAttachments = a; ci.subpassCount = 1; ci.pSubpasses = &s; ci.dependencyCount = 2; ci.pDependencies = q; VkRenderPass o = VK_NULL_HANDLE; if (p_vkCreateRenderPass(gp.dev, &ci, NULL, &o)) return VK_NULL_HANDLE; return o; }
+/* the smooth way's two passes: 0 the picture with its depth and motion, all kept; 1 words and menus over what FSR made */
+static VkRenderPass gp_rp1(int ui) {
+  VkAttachmentDescription a[3]; memset(a, 0, sizeof a); for (int i = 0; i < 3; i++) { a[i].samples = VK_SAMPLE_COUNT_1_BIT; a[i].loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR; a[i].storeOp = VK_ATTACHMENT_STORE_OP_STORE; a[i].stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE; a[i].stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE; a[i].finalLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL; }
+  a[0].format = VK_FORMAT_R8G8B8A8_UNORM; a[1].format = VK_FORMAT_D32_SFLOAT; a[2].format = VK_FORMAT_R16G16_SFLOAT; if (ui) { a[0].loadOp = VK_ATTACHMENT_LOAD_OP_LOAD; a[0].initialLayout = VK_IMAGE_LAYOUT_GENERAL; a[0].finalLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL; }
+  VkAttachmentReference c[2] = { { 0, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL }, { 2, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL } }, d = { 1, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL }; VkSubpassDescription s = { 0 }; s.colorAttachmentCount = ui ? 1 : 2; s.pColorAttachments = c; if (!ui) s.pDepthStencilAttachment = &d;
+  VkPipelineStageFlags w = VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, u = VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT; VkAccessFlags wr = VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
+  VkSubpassDependency q[2] = { { VK_SUBPASS_EXTERNAL, 0, w | u, w, wr | VK_ACCESS_SHADER_WRITE_BIT | VK_ACCESS_TRANSFER_WRITE_BIT, wr | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_READ_BIT, 0 }, { 0, VK_SUBPASS_EXTERNAL, w, u, wr, VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_TRANSFER_READ_BIT, 0 } };
+  VkRenderPassCreateInfo ci = { VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO }; ci.attachmentCount = ui ? 1 : 3; ci.pAttachments = a; ci.subpassCount = 1; ci.pSubpasses = &s; ci.dependencyCount = 2; ci.pDependencies = q; VkRenderPass o = VK_NULL_HANDLE; if (p_vkCreateRenderPass(gp.dev, &ci, NULL, &o)) return VK_NULL_HANDLE; return o; }
+static VkFramebuffer gp_fb(VkRenderPass rp, VkImageView v, int w, int h) { VkFramebufferCreateInfo f = { VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO }; f.renderPass = rp; f.attachmentCount = 1; f.pAttachments = &v; f.width = (uint32_t)w; f.height = (uint32_t)h; f.layers = 1; VkFramebuffer o = VK_NULL_HANDLE; p_vkCreateFramebuffer(gp.dev, &f, NULL, &o); return o; }
+static void gp_enter(VkCommandBuffer c, VkRenderPass rp, VkFramebuffer fb, int w, int h, int depth_at) { VkClearValue cv[3]; memset(cv, 0, sizeof cv); if (depth_at >= 0) cv[depth_at].depthStencil.depth = gp.dark ? 0.0f : 1.0f; if (rp == gp.rpm || rp == gp.rpm1) for (int i = 0; i < 3; i++) cv[0].color.float32[i] = gp.clear[i]; VkRenderPassBeginInfo b = { VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO }; b.renderPass = rp; b.framebuffer = fb; b.renderArea.extent = (VkExtent2D){ (uint32_t)w, (uint32_t)h }; b.clearValueCount = rp == gp.rpm || rp == gp.rpm1 ? 3 : 1; b.pClearValues = cv; p_vkCmdBeginRenderPass(c, &b, VK_SUBPASS_CONTENTS_INLINE); VkViewport v = { 0, 0, (float)w, (float)h, 0, 1 }; VkRect2D s = { { 0, 0 }, { (uint32_t)w, (uint32_t)h } }; p_vkCmdSetViewport(c, 0, 1, &v); p_vkCmdSetScissor(c, 0, 1, &s); }
+
+/* ---------- letters: a sheet of distances from every letter's edge, made from the font file at the start, so one sheet serves every size ---------- */
+#define GP_EM 64
+static int gp_sheet(const unsigned char *px, int W);
+static int gp_font(void) {
+  static const unsigned char none = 0; if (!gp.fontfile[0]) return gp_sheet(&none, 1);      /* no font line: no letters, the boxes still draw */
+#ifndef GP_LETTERS
+  fprintf(stderr, "gp: built without letters (stb_truetype), the font line is ignored\n"); return gp_sheet(&none, 1);
+#else
+  long n; unsigned char *t = gp_read(gp.fontfile, &n); if (!t) return -1; stbtt_fontinfo f; if (!stbtt_InitFont(&f, t, 0)) return -1; float s = stbtt_ScaleForMappingEmToPixels(&f, GP_EM); int as, de, lg; stbtt_GetFontVMetrics(&f, &as, &de, &lg); gp.asc = (float)as * s / GP_EM;
+  enum { W = 1024 }; unsigned char *px = (unsigned char *)calloc(W, W); int x = 1, y = 1, row = 0; static const int more[] = { 0x2026, 0x2019, 0x2018, 0x201C, 0x201D, 0x2014, 0x2013, 0xB7, 0xE9, 0xE8, 0xEA, 0xE0, 0xE7, 0xF4, 0xFC, 0xB0, 0x25B8, 0x25C2, 0x25BE };
+  for (int i = 0; i < 95 + (int)(sizeof more / sizeof *more); i++) { int cp = i < 95 ? 32 + i : more[i - 95], w = 0, h = 0, ox = 0, oy = 0, ad = 0, lb; unsigned char *g = NULL, tri[52 * 52]; stbtt_GetCodepointHMetrics(&f, cp, &ad, &lb); float adv = (float)ad * s / GP_EM;
+    if (cp == 0x25B8 || cp == 0x25C2 || cp == 0x25BE) { w = h = 52; ox = -9 + 4; oy = -9 - 38; adv = 0.62f; for (int b = 0; b < h; b++) for (int a = 0; a < w; a++) { float p = (float)a - 25.5f, q = (float)b - 25.5f, u = cp == 0x25BE ? p : q, v = cp == 0x25BE ? q : cp == 0x25B8 ? p : -p, d1 = (fabsf(u) * 2.0f + v - 14.0f) * 0.4472f, d2 = -v - 12.0f, d = (d1 > d2 ? d1 : d2) + 1.0f; int c = 128 - (int)(d * 128.0f / 9.0f); tri[b * w + a] = (unsigned char)(c < 0 ? 0 : c > 255 ? 255 : c); } g = tri; }
+    else g = stbtt_GetCodepointSDF(&f, s, cp, 9, 128, 128.0f / 9.0f, &w, &h, &ox, &oy);
+    if (x + w + 1 > W) { x = 1; y += row + 1; row = 0; } if (y + h + 1 > W) { free(px); free(t); return -2; }
+    if (g) for (int b = 0; b < h; b++) memcpy(px + (y + b) * W + x, g + b * w, (size_t)w); if (g && g != tri) stbtt_FreeSDF(g, NULL);
+    gp.gl[gp.ngl].cp = cp; gp.gl[gp.ngl].u0 = (float)x / W; gp.gl[gp.ngl].v0 = (float)y / W; gp.gl[gp.ngl].u1 = (float)(x + w) / W; gp.gl[gp.ngl].v1 = (float)(y + h) / W; gp.gl[gp.ngl].x = (float)ox / GP_EM; gp.gl[gp.ngl].y = (float)oy / GP_EM; gp.gl[gp.ngl].w = (float)w / GP_EM; gp.gl[gp.ngl].h = (float)h / GP_EM; gp.gl[gp.ngl++].adv = adv; x += w + 1; if (h > row) row = h; }
+  free(t); int e = gp_sheet(px, W); free(px); return e;
+#endif
+}
+static int gp_sheet(const unsigned char *px, int W) {
+  VkBuffer b; VkDeviceMemory m; void *p; if (gp_image(&gp.font, W, W, VK_FORMAT_R8_UNORM, VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT, 1, VK_IMAGE_ASPECT_COLOR_BIT) || gp_buf(&b, &m, W * W, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, &p)) return -3; memcpy(p, px, (size_t)W * W);
+  VkCommandBuffer c = gp_once(); gp_to(c, gp.font.i, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, 0, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT); VkBufferImageCopy r = { 0, 0, 0, { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 }, { 0, 0, 0 }, { W, W, 1 } }; p_vkCmdCopyBufferToImage(c, b, gp.font.i, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &r); gp_to(c, gp.font.i, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_ACCESS_SHADER_READ_BIT);
+  int e = gp_flush(); p_vkDestroyBuffer(gp.dev, b, NULL); p_vkFreeMemory(gp.dev, m, NULL); gp.vram -= W * W; return e; }
+static void gp_row(float x, float y, float w, float h, float b0, float b1, float b2, float b3, int64_t rgb, double a, float d0, float d1, float kind) { if (gp.tn >= GP_ROWS) return; float *r = gp.tq + 16 * gp.tn++; float v[16] = { x, y, w, h, b0, b1, b2, b3, (float)(rgb >> 16 & 255) / 255.0f, (float)(rgb >> 8 & 255) / 255.0f, (float)(rgb & 255) / 255.0f, (float)a, d0, d1, 0, kind }; memcpy(r, v, sizeof v); }
+static int gp_utf(const char **s) { const unsigned char *p = (const unsigned char *)*s; int c = *p++; if (c >= 0xE0 && p[0] && p[1]) { c = (c & 15) << 12 | (p[0] & 63) << 6 | (p[1] & 63); p += 2; } else if (c >= 0xC0 && p[0]) { c = (c & 31) << 6 | (p[0] & 63); p++; } *s = (const char *)p; return c; }
+static int gp_glyph(int cp) { if (cp >= 32 && cp < 127) return cp - 32; for (int i = 95; i < gp.ngl; i++) if (gp.gl[i].cp == cp) return i; return gp.ngl ? '?' - 32 : 0; }
+static double gp_wide(double size, const char *s, const char *end) { double w = 0; while (*s && s < end) w += gp.gl[gp_glyph(gp_utf(&s))].adv * size; return w; }
+static double gp_text_w(double size, const char *s) { return gp_wide(size, s, s + strlen(s)); }
+static void gp_run(double x, double y, double size, const char *s, const char *end, int64_t rgb, double a, double weight, double soft) { y += gp.asc * size; while (*s && s < end) { int g = gp_glyph(gp_utf(&s)); if (gp.gl[g].cp != 32) gp_row((float)(x + gp.gl[g].x * size), (float)(y + gp.gl[g].y * size), (float)(gp.gl[g].w * size), (float)(gp.gl[g].h * size), gp.gl[g].u0, gp.gl[g].v0, gp.gl[g].u1, gp.gl[g].v1, rgb, a, (float)weight, (float)soft, 0); x += gp.gl[g].adv * size; } }
+/* one or more lines, broken between words at maxw (0: never) and at \n. align 0 left 1 middle 2 right of x; shade: how dark the soft edge behind is. Gives the height; a of 0 only measures */
+static double gp_text(double x, double y, double size, double maxw, const char *s, int64_t rgb, double a, double weight, int64_t align, double shade) {
+  double lh = size * 1.3, h = 0; while (1) { const char *e = s, *cut = NULL; while (*e && *e != '\n') { const char *q = e; while (*q && *q != ' ' && *q != '\n') q++; if (maxw > 0 && cut && gp_wide(size, s, q) > maxw) break; cut = q; e = q; while (*e == ' ') e++; if (e == s) break; } if (!cut) cut = s;
+    if (a > 0) { double w = gp_wide(size, s, cut), l = x - (align == 1 ? w * 0.5 : align == 2 ? w : 0); if (shade > 0) gp_run(l, y + h + size * 0.05, size, s, cut, 0, a * shade, weight + 0.10, 0.30); gp_run(l, y + h, size, s, cut, rgb, a, weight, 0); }
+    h += lh; if (!*e) break; s = *e == '\n' ? e + 1 : e; } return h; }
+static int64_t gp_box(double x, double y, double w, double h, int64_t rgb, double left, double right) { gp_row((float)x, (float)y, (float)w, (float)h, 0, 0, 0, 0, rgb, left, (float)right, 0, 1); return 0; }
+static int64_t gp_round(double x, double y, double w, double h, double r, double border, int64_t rgb, double a) { gp_row((float)x, (float)y, (float)w, (float)h, (float)w, (float)h, (float)r, (float)border, rgb, a, 0, 0, 2); return 0; }
+static int64_t gp_wipe(void) { gp.tn = 0; return 0; }
+static void gp_letters(void);
+
+/* ---------- start: dir holds shaders/ and mesh/. title "" = no window, pictures only ---------- */
+/* square surface pictures for the meshes, layers of one array at binding 7: the "surfaces" line; plain grey where there is none or the file is missing */
+static gp_img gp_sf; static VkSampler gp_rep;
+static int gp_surf(void) {
+  int L = gp.layers; long n = 0; char pn[700]; snprintf(pn, sizeof pn, "%s/%s", gp.dir, gp.surffile); FILE *f = gp.surffile[0] ? fopen(pn, "rb") : NULL; unsigned char *t = NULL; if (f) { fclose(f); t = gp_read(gp.surffile, &n); } int W = 1; while ((long)W * W * 4 * L < n) W *= 2; if (!t || (long)W * W * 4 * L != n) { free(t); W = 1; t = (unsigned char *)malloc(4 * L); if (!t) return -1; memset(t, 128, 4 * L); } int lv = 1; while (W >> lv) lv++;
+  VkImageCreateInfo c = { VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO }; c.imageType = VK_IMAGE_TYPE_2D; c.format = VK_FORMAT_R8G8B8A8_UNORM; c.extent = (VkExtent3D){ (uint32_t)W, (uint32_t)W, 1 }; c.mipLevels = (uint32_t)lv; c.arrayLayers = L; c.samples = VK_SAMPLE_COUNT_1_BIT; c.usage = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT; GP_CK(p_vkCreateImage(gp.dev, &c, NULL, &gp_sf.i));
+  VkMemoryRequirements rq; p_vkGetImageMemoryRequirements(gp.dev, gp_sf.i, &rq); gp_sf.size = (int64_t)rq.size; if (gp_mem(rq, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, &gp_sf.m)) return -3; GP_CK(p_vkBindImageMemory(gp.dev, gp_sf.i, gp_sf.m, 0));
+  VkImageSubresourceRange all = { VK_IMAGE_ASPECT_COLOR_BIT, 0, (uint32_t)lv, 0, L }; VkImageViewCreateInfo v = { VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO }; v.image = gp_sf.i; v.viewType = VK_IMAGE_VIEW_TYPE_2D_ARRAY; v.format = c.format; v.subresourceRange = all; GP_CK(p_vkCreateImageView(gp.dev, &v, NULL, &gp_sf.v));
+  int64_t one = 0; for (int k = 0; k < lv; k++) one += (int64_t)(W >> k) * (W >> k) * 4; VkBuffer b; VkDeviceMemory m; void *p; if (gp_buf(&b, &m, one * L, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, &p)) return -4;
+  unsigned char *q = (unsigned char *)malloc((size_t)one); VkBufferImageCopy rg[16 * 16]; int nr = 0; if (!q) return -5;
+  for (int l = 0; l < L; l++) { memcpy(q, t + (size_t)l * W * W * 4, (size_t)W * W * 4); int64_t at = 0; for (int k = 0; k < lv; k++) { int w = W >> k; VkBufferImageCopy x = { (VkDeviceSize)(l * one + at), 0, 0, { VK_IMAGE_ASPECT_COLOR_BIT, (uint32_t)k, (uint32_t)l, 1 }, { 0, 0, 0 }, { (uint32_t)w, (uint32_t)w, 1 } }; rg[nr++] = x; if (k + 1 < lv) { unsigned char *a = q + at, *d = a + (int64_t)w * w * 4; for (int y = 0; y < w / 2; y++) for (int i = 0; i < w / 2; i++) for (int e = 0; e < 4; e++) d[4 * (y * (w / 2) + i) + e] = (unsigned char)((a[4 * (2 * y * w + 2 * i) + e] + a[4 * (2 * y * w + 2 * i + 1) + e] + a[4 * ((2 * y + 1) * w + 2 * i) + e] + a[4 * ((2 * y + 1) * w + 2 * i + 1) + e] + 2) / 4); } at += (int64_t)w * w * 4; } memcpy((char *)p + l * one, q, (size_t)one); }
+  free(q); free(t); VkCommandBuffer cb = gp_once(); VkImageMemoryBarrier z = { VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER }; z.dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT; z.newLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL; z.srcQueueFamilyIndex = z.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED; z.image = gp_sf.i; z.subresourceRange = all; p_vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, NULL, 0, NULL, 1, &z);
+  p_vkCmdCopyBufferToImage(cb, b, gp_sf.i, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, (uint32_t)nr, rg); z.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT; z.dstAccessMask = VK_ACCESS_SHADER_READ_BIT; z.oldLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL; z.newLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL; p_vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, 0, 0, NULL, 0, NULL, 1, &z);
+  int e = gp_flush(); p_vkDestroyBuffer(gp.dev, b, NULL); p_vkFreeMemory(gp.dev, m, NULL); gp.vram -= one * L; VkSamplerCreateInfo sm = { VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO }; sm.magFilter = sm.minFilter = VK_FILTER_LINEAR; sm.mipmapMode = VK_SAMPLER_MIPMAP_MODE_LINEAR; sm.maxLod = 16; GP_CK(p_vkCreateSampler(gp.dev, &sm, NULL, &gp_rep)); return e; }
+static char gp_name[64];
+static int64_t gp_open(int64_t w, int64_t h, const char *title, const char *dir, int64_t samples) {
+  snprintf(gp.dir, sizeof gp.dir, "%s", dir); gp.windowed = title[0] != 0; gp.samples = (int)samples; gp.t0 = gp_clock(); if (gp.windowed) { int e = gp_window((int)w, (int)h, title); if (e) { fprintf(stderr, "gp: no window (%d)\n", e); return -1; } }
+#ifdef _WIN32
+  HMODULE lib = LoadLibraryA("vulkan-1.dll"); PFN_vkGetInstanceProcAddr gipa = lib ? (PFN_vkGetInstanceProcAddr)(void *)GetProcAddress(lib, "vkGetInstanceProcAddr") : NULL; const char *ext[2] = { "VK_KHR_surface", "VK_KHR_win32_surface" };
+#else
+  void *lib = dlopen("libvulkan.so.1", RTLD_NOW); PFN_vkGetInstanceProcAddr gipa = lib ? (PFN_vkGetInstanceProcAddr)dlsym(lib, "vkGetInstanceProcAddr") : NULL; const char *ext[2] = { "VK_KHR_surface", "VK_KHR_xlib_surface" };
+#endif
+  if (!gipa) { fprintf(stderr, "gp: this machine has no Vulkan\n"); return -2; } PFN_vkCreateInstance mk = (PFN_vkCreateInstance)gipa(NULL, "vkCreateInstance");
+  VkApplicationInfo ai = { VK_STRUCTURE_TYPE_APPLICATION_INFO }; ai.apiVersion = VK_API_VERSION_1_2; gp.gipa = gipa; VkInstanceCreateInfo ic = { VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO }; ic.pApplicationInfo = &ai; if (gp.windowed) { ic.enabledExtensionCount = 2; ic.ppEnabledExtensionNames = ext; } const char *lay = "VK_LAYER_KHRONOS_validation"; if (getenv("GP_CHECK")) { ic.enabledLayerCount = 1; ic.ppEnabledLayerNames = &lay; } if (mk(&ic, NULL, &gp.inst)) { ai.apiVersion = VK_API_VERSION_1_0; GP_CK(mk(&ic, NULL, &gp.inst)); }      /* 1.2 only for FSR */
+#define GP_LOAD(f) p_##f = (PFN_##f)gipa(gp.inst, #f); if (!p_##f) { fprintf(stderr, "gp: missing %s\n", #f); return -3; }
+  GP_FNS(GP_LOAD) if (gp.windowed) { GP_WSI(GP_LOAD)
+#ifdef _WIN32
+    PFN_vkCreateWin32SurfaceKHR ms = (PFN_vkCreateWin32SurfaceKHR)gipa(gp.inst, "vkCreateWin32SurfaceKHR"); VkWin32SurfaceCreateInfoKHR si = { VK_STRUCTURE_TYPE_WIN32_SURFACE_CREATE_INFO_KHR }; si.hinstance = GetModuleHandle(NULL); si.hwnd = gp.win;
+#else
+    PFN_vkCreateXlibSurfaceKHR ms = (PFN_vkCreateXlibSurfaceKHR)gipa(gp.inst, "vkCreateXlibSurfaceKHR"); VkXlibSurfaceCreateInfoKHR si = { VK_STRUCTURE_TYPE_XLIB_SURFACE_CREATE_INFO_KHR }; si.dpy = gp.dpy; si.window = gp.win;
+#endif
+    GP_CK(ms(gp.inst, &si, NULL, &gp.surf)); }
+  VkPhysicalDevice pd[16]; uint32_t n = 16; p_vkEnumeratePhysicalDevices(gp.inst, &n, pd); int best = -1; const char *want = getenv("GP_DEVICE");
+  for (uint32_t i = 0; i < n; i++) { VkPhysicalDeviceProperties p; p_vkGetPhysicalDeviceProperties(pd[i], &p); VkQueueFamilyProperties qf[32]; uint32_t nq = 32; p_vkGetPhysicalDeviceQueueFamilyProperties(pd[i], &nq, qf); for (uint32_t k = 0; k < nq; k++) { VkBool32 ok = 1; if (gp.windowed) p_vkGetPhysicalDeviceSurfaceSupportKHR(pd[i], k, gp.surf, &ok); if (!(qf[k].queueFlags & VK_QUEUE_GRAPHICS_BIT) || !ok) continue; int s = p.deviceType == VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU ? 3 : p.deviceType == VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU ? 2 : 1; if (want && strstr(p.deviceName, want)) s = 9; if (s > best) { best = s; gp.pd = pd[i]; gp.qf = k; gp.props = p; } break; } }
+  if (best < 0) { fprintf(stderr, "gp: no graphics device\n"); return -4; } p_vkGetPhysicalDeviceMemoryProperties(gp.pd, &gp.mp);
+  VkSampleCountFlags sc = gp.props.limits.framebufferColorSampleCounts & gp.props.limits.framebufferDepthSampleCounts; if (gp.samples != 2 && gp.samples != 4) gp.samples = 4; if (!(sc & (VkSampleCountFlags)gp.samples)) gp.samples = 4;
+  VkPhysicalDeviceFeatures has, use; memset(&use, 0, sizeof use); p_vkGetPhysicalDeviceFeatures(gp.pd, &has); use.largePoints = has.largePoints; use.independentBlend = has.independentBlend; float pr = 1; VkDeviceQueueCreateInfo qi = { VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO, NULL, 0, gp.qf, 1, &pr }; const char *de = "VK_KHR_swapchain"; VkDeviceCreateInfo di = { VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO }; di.queueCreateInfoCount = 1; di.pQueueCreateInfos = &qi; di.pEnabledFeatures = &use; if (gp.windowed) { di.enabledExtensionCount = 1; di.ppEnabledExtensionNames = &de; }
+#ifdef _WIN32
+  { fsr_need need; const char *ex[20]; uint32_t ne = 0; if (gp.windowed) ex[ne++] = de; if (!getenv("GP_PLAIN") && !fsr_ask(gipa, gp.inst, gp.pd, &need)) { for (uint32_t i = 0; i < need.next_; i++) ex[ne++] = need.ext[i]; VkDeviceCreateInfo d2 = di; d2.pNext = &need.f2; d2.pEnabledFeatures = NULL; d2.enabledExtensionCount = ne; d2.ppEnabledExtensionNames = ex; if (p_vkCreateDevice(gp.pd, &d2, NULL, &gp.dev) == VK_SUCCESS) gp.can = 1; else { gp.dev = VK_NULL_HANDLE; fsr_no("the graphics driver would not turn on what it needs"); } } }
+#endif
+  gp.test = getenv("GP_SMOOTH_TEST") != NULL; if (!gp.dev) GP_CK(p_vkCreateDevice(gp.pd, &di, NULL, &gp.dev)); if (!has.independentBlend) gp.can = gp.test = 0; p_vkGetDeviceQueue(gp.dev, gp.qf, 0, &gp.q);
+  VkCommandPoolCreateInfo cp = { VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO, NULL, VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT, gp.qf }; GP_CK(p_vkCreateCommandPool(gp.dev, &cp, NULL, &gp.pool)); VkCommandBufferAllocateInfo ca = { VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO, NULL, gp.pool, VK_COMMAND_BUFFER_LEVEL_PRIMARY, 2 }; GP_CK(p_vkAllocateCommandBuffers(gp.dev, &ca, gp.cb));
+  VkFenceCreateInfo fi = { VK_STRUCTURE_TYPE_FENCE_CREATE_INFO, NULL, VK_FENCE_CREATE_SIGNALED_BIT }; VkSemaphoreCreateInfo se = { VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO }; for (int i = 0; i < 2; i++) { GP_CK(p_vkCreateFence(gp.dev, &fi, NULL, &gp.fence[i])); GP_CK(p_vkCreateSemaphore(gp.dev, &se, NULL, &gp.got[i])); } for (int i = 0; i < 8; i++) GP_CK(p_vkCreateSemaphore(gp.dev, &se, NULL, &gp.done[i]));
+  gp.rpm = gp_rp(0); gp.rps = gp_rp(1); gp.rpsky = gp_rp(2); if (gp.can || gp.test) { gp.rpm1 = gp_rp1(0); gp.rpt = gp_rp1(1); if (!gp.rpm1 || !gp.rpt) return -5; } if (!gp.rpm || !gp.rps || !gp.rpsky) return -5;
+  int sw = gp.props.limits.maxImageDimension2D >= 4096 ? 4096 : 2048; if (gp_image(&gp.sky, sw, 1024, VK_FORMAT_R8G8B8A8_UNORM, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT, 1, VK_IMAGE_ASPECT_COLOR_BIT) || gp_image(&gp.still, GP_BIG, GP_BIG, VK_FORMAT_D32_SFLOAT, VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT, 1, VK_IMAGE_ASPECT_DEPTH_BIT) || gp_image(&gp.move, GP_SMALL, GP_SMALL, VK_FORMAT_D32_SFLOAT, VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT, 1, VK_IMAGE_ASPECT_DEPTH_BIT)) return -6;
+  gp.fbsky = gp_fb(gp.rpsky, gp.sky.v, sw, 1024); gp.fbstill = gp_fb(gp.rps, gp.still.v, GP_BIG, GP_BIG); gp.fbmove = gp_fb(gp.rps, gp.move.v, GP_SMALL, GP_SMALL);
+  VkFormatProperties fp; p_vkGetPhysicalDeviceFormatProperties(gp.pd, VK_FORMAT_D32_SFLOAT, &fp); VkFilter df = (fp.optimalTilingFeatures & VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT) ? VK_FILTER_LINEAR : VK_FILTER_NEAREST;
+  VkSamplerCreateInfo sm = { VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO }; sm.magFilter = sm.minFilter = VK_FILTER_LINEAR; sm.addressModeV = sm.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE; sm.maxLod = 0.25f; GP_CK(p_vkCreateSampler(gp.dev, &sm, NULL, &gp.lin)); sm.addressModeU = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE; sm.magFilter = sm.minFilter = df; sm.compareEnable = 1; sm.compareOp = VK_COMPARE_OP_LESS_OR_EQUAL; GP_CK(p_vkCreateSampler(gp.dev, &sm, NULL, &gp.cmp));
+  if (gp_table_read()) return -8;
+  if (gp_font()) { fprintf(stderr, "gp: no font\n"); return -13; }
+  if (gp_surf()) return -14;
+  VkDescriptorSetLayoutBinding lb[8]; memset(lb, 0, sizeof lb); for (int i = 0; i < 8; i++) { lb[i].binding = (uint32_t)i; lb[i].descriptorType = i ? VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER : VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC; lb[i].descriptorCount = 1; lb[i].stageFlags = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT; }
+  VkDescriptorSetLayoutCreateInfo dl = { VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO, NULL, 0, 8, lb }; GP_CK(p_vkCreateDescriptorSetLayout(gp.dev, &dl, NULL, &gp.dsl)); VkPipelineLayoutCreateInfo pi = { VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO }; pi.setLayoutCount = 1; pi.pSetLayouts = &gp.dsl; VkPushConstantRange pcr = { VK_SHADER_STAGE_VERTEX_BIT, 0, 8 }; pi.pushConstantRangeCount = 1; pi.pPushConstantRanges = &pcr; gp.push = (PFN_vkCmdPushConstants)gipa(gp.inst, "vkCmdPushConstants"); if (!gp.push) return -3; GP_CK(p_vkCreatePipelineLayout(gp.dev, &pi, NULL, &gp.pl));
+  VkDescriptorPoolSize ps[2] = { { VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC, 2 }, { VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 14 } }; VkDescriptorPoolCreateInfo dp = { VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO, NULL, 0, 2, 2, ps }; VkDescriptorPool po; GP_CK(p_vkCreateDescriptorPool(gp.dev, &dp, NULL, &po)); VkDescriptorSetLayout two[2] = { gp.dsl, gp.dsl }; VkDescriptorSetAllocateInfo da = { VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO, NULL, po, 2, two }; GP_CK(p_vkAllocateDescriptorSets(gp.dev, &da, gp.ds));
+  VkMemoryPropertyFlags hv = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT; VkDeviceMemory m; for (int i = 0; i < 2; i++) { if (gp_buf(&gp.ring[i], &m, GP_RING, VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT, hv, (void **)&gp.rmap[i]) || gp_buf(&gp.inst_[i], &m, GP_PUFFS * 32 * 4, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, hv, (void **)&gp.imap[i]) || gp_buf(&gp.tv[i], &m, GP_ROWS * 64, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, hv, (void **)&gp.tmap[i])) return -7;
+    VkDescriptorBufferInfo bi = { gp.ring[i], 0, 2 * GP_BLOCK }; VkDescriptorImageInfo im[7] = { { gp.lin, gp.sky.v, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL }, { gp.cmp, gp.move.v, VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL }, { gp.cmp, gp.still.v, VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL }, { gp.lin, gp.sky.v, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL }, { gp.cmp, gp.move.v, VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL }, { gp.lin, gp.font.v, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL }, { gp_rep, gp_sf.v, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL } }; VkWriteDescriptorSet w4[8]; memset(w4, 0, sizeof w4); for (int k = 0; k < 8; k++) { w4[k].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET; w4[k].dstSet = gp.ds[i]; w4[k].dstBinding = (uint32_t)k; w4[k].descriptorCount = 1; w4[k].descriptorType = lb[k].descriptorType; if (k) w4[k].pImageInfo = &im[k - 1]; else w4[k].pBufferInfo = &bi; } p_vkUpdateDescriptorSets(gp.dev, 8, w4, 0, NULL); }
+  if (gp_letters_pipe()) return -8; if (gp.windowed && gp_swap() < 0) return -9; if (gp_targets((int)w, (int)h)) return -10; snprintf(gp_name, sizeof gp_name, "%s", title); if (gp_build(0)) return -8; p_vkDeviceWaitIdle(gp.dev);
+  int X = gp.gx, Y = gp.gy; float *gv = (float *)malloc((X + 1) * (Y + 1) * 8); uint16_t *gi = (uint16_t *)malloc(X * Y * 12); int k = 0; for (int y = 0; y <= Y; y++) for (int x = 0; x <= X; x++) { gv[k++] = (float)x / X * 2 - 1; gv[k++] = (float)y / Y; } k = 0; for (int y = 0; y < Y; y++) for (int x = 0; x < X; x++) { int i = y * (X + 1) + x, q[6] = { i, i + 1, i + X + 1, i + 1, i + X + 2, i + X + 1 }; for (int j = 0; j < 6; j++) gi[k++] = (uint16_t)q[j]; } gp.gni = k; if (gp_upload(&gp.gv, gv, (X + 1) * (Y + 1) * 8, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT) || gp_upload(&gp.gi, gi, k * 2, VK_BUFFER_USAGE_INDEX_BUFFER_BIT)) return -11; free(gv); free(gi);
+  VkCommandBuffer c = gp_once(); uint32_t z = 0; int sb = -1; for (int i = 0; i < gp.npr; i++) if (gp.pr[i].flags & GP_F_ATOPEN) sb = i; memset(gp.rmap[0], 0, 256); gp_enter(c, gp.rpsky, gp.fbsky, sw, 1024, -1); if (sb >= 0) { p_vkCmdBindPipeline(c, VK_PIPELINE_BIND_POINT_GRAPHICS, gp.pr[sb].pipe); p_vkCmdBindDescriptorSets(c, VK_PIPELINE_BIND_POINT_GRAPHICS, gp.pl, 0, 1, &gp.ds[0], 1, &z); p_vkCmdDraw(c, 3, 1, 0, 0); } p_vkCmdEndRenderPass(c); gp_enter(c, gp.rps, gp.fbstill, GP_BIG, GP_BIG, 0); p_vkCmdEndRenderPass(c); gp_enter(c, gp.rps, gp.fbmove, GP_SMALL, GP_SMALL, 0); p_vkCmdEndRenderPass(c); if (gp_flush()) return -12; return 0;
+}
+
+
+/* a shape baked for the page: head (magic, vertices, indices, scale), 24 bytes a vertex, 16 or 32 bit indices */
+static int64_t gp_mesh(const char *name) { char p[80]; long n; snprintf(p, sizeof p, "mesh/%s.swm", name); unsigned char *b = gp_read(p, &n); if (!b) return -1; if (gp.nme == 96 || n < 16) { free(b); return -1; } uint32_t nv, ni; gp_mesh_t *m = &gp.me[gp.nme]; memcpy(&nv, b + 4, 4); memcpy(&ni, b + 8, 4); memcpy(&m->sc, b + 12, 4); m->wide = nv > 65535; m->ni = (int)ni; int64_t vb = (int64_t)nv * 24, ib = (int64_t)ni * (m->wide ? 4 : 2); if (16 + vb + ib > n) { free(b); fprintf(stderr, "gp: %s is cut short\n", p); return -1; } m->bytes = vb + ib; int e = gp_upload(&m->v, b + 16, vb, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT) || gp_upload(&m->i, b + 16 + vb, ib, VK_BUFFER_USAGE_INDEX_BUFFER_BIT); free(b); return e ? -1 : gp.nme++; }
+static int64_t gp_draw(int64_t p, int64_t mesh);
+/* rows of 8 numbers for the programs that draw them: slot 0 for "boxes" programs, slot 1 for "points" programs; from mesh/NAME.tab */
+static int64_t gp_table(int64_t slot, const char *name) { char p[80]; long n; snprintf(p, sizeof p, "mesh/%s.tab", name); unsigned char *b = gp_read(p, &n); if (!b) return -1; gp.ntab[slot & 1] = (int)(n / 32); int e = gp_upload(&gp.tab[slot & 1], b, n, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT); free(b); return e ? -1 : gp.ntab[slot & 1]; }
+static void gp_second_slots(VkImageView sky, VkImageView shad) { VkDescriptorImageInfo im[2] = { { gp.lin, sky, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL }, { gp.cmp, shad, VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL } }; for (int i = 0; i < 2; i++) { VkWriteDescriptorSet w = { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET }; w.dstSet = gp.ds[i]; w.dstBinding = 4; w.descriptorCount = 1; w.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER; w.pImageInfo = &im[0]; VkWriteDescriptorSet v = w; v.dstBinding = 5; v.pImageInfo = &im[1]; VkWriteDescriptorSet two[2] = { w, v }; p_vkUpdateDescriptorSets(gp.dev, 2, two, 0, NULL); } }
+/* a second sky and large shadow map (about 20 MB) for a place that needs its own: painted once by the programs sky (flag bake) and shadow (flag depth) with what gp_set gave them.
+ * gp_second(1, ..) makes them, gp_second(0, ..) frees them, both between two pictures. Without them the slots 4 and 5 hold the first sky and the small shadow map, so nothing reads what is not there */
+static int64_t gp_second(int64_t on, int64_t sky, int64_t shadow) {
+  if (!on == !gp.csky.v) return 0; if (on && (sky < 0 || sky >= gp.npr || shadow < 0 || shadow >= gp.npr)) return -1; p_vkDeviceWaitIdle(gp.dev);
+  if (on) { if (!gp_image(&gp.csky, 2048, 512, VK_FORMAT_R8G8B8A8_UNORM, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT, 1, VK_IMAGE_ASPECT_COLOR_BIT) && !gp_image(&gp.cshad, GP_BIG, GP_BIG, VK_FORMAT_D32_SFLOAT, VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT, 1, VK_IMAGE_ASPECT_DEPTH_BIT)) {
+      gp.fbcsky = gp_fb(gp.rpsky, gp.csky.v, 2048, 512); gp.fbcshad = gp_fb(gp.rps, gp.cshad.v, GP_BIG, GP_BIG); int sm = gp.smooth; gp.smooth = 0; gp.cur = gp_once(); gp.at = 0; gp.pass = -1; gp_enter(gp.cur, gp.rpsky, gp.fbcsky, 2048, 512, -1); gp_draw(sky, 0); p_vkCmdEndRenderPass(gp.cur); gp_enter(gp.cur, gp.rps, gp.fbcshad, GP_BIG, GP_BIG, 0); gp_draw(shadow, 0); p_vkCmdEndRenderPass(gp.cur); int e = gp_flush(); gp.smooth = sm; gp_second_slots(gp.csky.v, gp.cshad.v); return e; }
+    fprintf(stderr, "gp: no memory for the second sky and shadows\n"); }
+  gp_second_slots(gp.sky.v, gp.move.v); if (gp.fbcsky) p_vkDestroyFramebuffer(gp.dev, gp.fbcsky, NULL); if (gp.fbcshad) p_vkDestroyFramebuffer(gp.dev, gp.fbcshad, NULL); gp.fbcsky = gp.fbcshad = VK_NULL_HANDLE; if (!gp.csky.m) gp.csky.size = 0; if (!gp.cshad.m) gp.cshad.size = 0; gp_drop(&gp.csky); gp_drop(&gp.cshad); return on ? -1 : 0; }
+/* the colour behind everything, and which part of the depth (0 near, 1 far) the next things may use */
+static int64_t gp_clear(double r, double g, double b) { gp.clear[0] = (float)r; gp.clear[1] = (float)g; gp.clear[2] = (float)b; return 0; }
+static int64_t gp_range(double a, double b) { int s = gp.smooth && gp.pass == 2; VkViewport v = { 0, 0, (float)(s ? gp.rw : gp.w), (float)(s ? gp.rh : gp.h), (float)a, (float)b }; p_vkCmdSetViewport(gp.cur, 0, 1, &v); return 0; }
+static double gp_mesh_scale(int64_t m) { return gp.me[m].sc; }
+
+/* ---------- one picture: begin, pass 0 (still shadows, only when they change), pass 1 (moving shadows), pass 2 (the picture), end ---------- */
+static void gp_nap(void) {
+#ifdef _WIN32
+  Sleep(15);
+#else
+  usleep(15000);
+#endif
+}
+static int64_t gp_begin(void) {
+  if (gp.windowed && gp.dirty) { int r = gp_swap(); if (r) { gp_nap(); return r; } } GP_CK(p_vkWaitForFences(gp.dev, 1, &gp.fence[gp.f], 1, UINT64_MAX));
+  if (gp.windowed) { VkResult r = p_vkAcquireNextImageKHR(gp.dev, gp.sc, UINT64_MAX, gp.got[gp.f], VK_NULL_HANDLE, &gp.idx); if (r == VK_ERROR_OUT_OF_DATE_KHR) { gp.dirty = 1; return 1; } if (r != VK_SUCCESS && r != VK_SUBOPTIMAL_KHR) return -1; }
+  GP_CK(p_vkResetFences(gp.dev, 1, &gp.fence[gp.f])); gp.cur = gp.cb[gp.f]; p_vkResetCommandBuffer(gp.cur, 0); VkCommandBufferBeginInfo b = { VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO, NULL, VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT, NULL }; GP_CK(p_vkBeginCommandBuffer(gp.cur, &b)); gp.at = 0; gp.inat = 0; gp.pass = -1; return 0; }
+/* 0 still shadows, 1 moving shadows, 2 the picture, 3 and 4 the same two shadow maps with everything in the dark */
+static int64_t gp_pass(int64_t k) { gp.dark = k > 2; if (k > 2) k -= 3; if (gp.pass >= 0) p_vkCmdEndRenderPass(gp.cur); gp.pass = (int)k; if (k == 0) gp_enter(gp.cur, gp.rps, gp.fbstill, GP_BIG, GP_BIG, 0); else if (k == 1) gp_enter(gp.cur, gp.rps, gp.fbmove, GP_SMALL, GP_SMALL, 0); else if (gp.smooth) { fsr_jitter(&gp.jx, &gp.jy); if (gp.test && !fsr.ctx) gp.jx = gp.jy = (float)atof(getenv("GP_SMOOTH_TEST")); gp_enter(gp.cur, gp.rpm1, gp.fbm, gp.rw, gp.rh, 1); gp_range(0, 1); } else gp_enter(gp.cur, gp.rpm, gp.fbm, gp.w, gp.h, 1); return 0; }
+/* this thing's numbers one picture ago: the same program and shape, the same one in line. A thing that was not there gets its numbers of now: it stands still for one picture */
+static const unsigned char *gp_was(gp_prog *g, int mesh) {
+  int f = gp.sf, o = f ^ 1, p = (int)(g - gp.pr), k = 0; for (int i = gp.sn[f] - 1; i >= 0; i--) if (gp.seen[f][i].p == p && gp.seen[f][i].mesh == mesh) { k = gp.seen[f][i].k + 1; break; }
+  const unsigned char *r = g->cpu; for (int j = 0; j < gp.sn[o]; j++) { int i = (gp.hint + j) % gp.sn[o]; if (gp.seen[o][i].p == p && gp.seen[o][i].mesh == mesh && gp.seen[o][i].k == k) { r = gp.had[o] + gp.seen[o][i].at; gp.hint = i + 1; gp.hit++; break; } }
+  if (gp.sn[f] < GP_SEEN) { int i = gp.sn[f]++; gp.seen[f][i].p = p; gp.seen[f][i].mesh = mesh; gp.seen[f][i].k = k; gp.seen[f][i].at = gp.su[f]; memcpy(gp.had[f] + gp.su[f], g->cpu, (size_t)g->size); gp.su[f] += g->size; } return r; }
+/* this picture's part of a pixel, as clip space counts, y down. Not done with the viewport: drivers cut that to whole pixels and the last row and column stay empty */
+static void gp_shift(float *j) { j[0] = -2.0f * gp.jx / (float)gp.rw; j[1] = -2.0f * gp.jy / (float)gp.rh; }
+static int gp_bind(gp_prog *g, int mesh) { uint32_t al = (uint32_t)gp.props.limits.minUniformBufferOffsetAlignment; if (al < 16) al = 16; if (gp.at + 2 * GP_BLOCK > GP_RING) return -1; int s1 = gp.smooth && gp.pass >= 2 && g->pipe1, n = g->size; memcpy(gp.rmap[gp.f] + gp.at, g->cpu, (size_t)g->size); if (s1 && g->mo) { memcpy(gp.rmap[gp.f] + gp.at + g->size, gp_was(g, mesh), (size_t)g->size); n *= 2; } p_vkCmdBindPipeline(gp.cur, VK_PIPELINE_BIND_POINT_GRAPHICS, s1 ? g->pipe1 : g->pipe); if (s1) { float j[2]; gp_shift(j); gp.push(gp.cur, gp.pl, VK_SHADER_STAGE_VERTEX_BIT, 0, 8, j); } p_vkCmdBindDescriptorSets(gp.cur, VK_PIPELINE_BIND_POINT_GRAPHICS, gp.pl, 0, 1, &gp.ds[gp.f], 1, &gp.at); gp.at = (gp.at + (uint32_t)n + al - 1) / al * al; return 0; }
+static int64_t gp_draw(int64_t p, int64_t mesh) { gp_prog *g = &gp.pr[p]; VkDeviceSize z = 0; if (g->kind == 0) { if (mesh < 0 || mesh >= gp.nme) return -1; gp_mesh_t *m = &gp.me[mesh]; float s = m->sc; gp_set(p, "sc", (int64_t)(intptr_t)&s, 1); if (gp_bind(g, (int)mesh)) return -1; p_vkCmdBindVertexBuffers(gp.cur, 0, 1, &m->v, &z); p_vkCmdBindIndexBuffer(gp.cur, m->i, 0, m->wide ? VK_INDEX_TYPE_UINT32 : VK_INDEX_TYPE_UINT16); p_vkCmdDrawIndexed(gp.cur, (uint32_t)m->ni, 1, 0, 0, 0); return 0; } if (gp_bind(g, 0)) return -1; if (g->kind == 1) p_vkCmdDraw(gp.cur, 3, 1, 0, 0); else if (g->kind == 5) p_vkCmdDraw(gp.cur, 4, 1, 0, 0); else if (g->kind == 4) { p_vkCmdBindVertexBuffers(gp.cur, 0, 1, &gp.tab[0], &z); p_vkCmdDraw(gp.cur, 36, (uint32_t)gp.ntab[0], 0, 0); } else if (g->kind == 6) { p_vkCmdBindVertexBuffers(gp.cur, 0, 1, &gp.tab[1], &z); p_vkCmdDraw(gp.cur, (uint32_t)gp.ntab[1], 1, 0, 0); } else if (g->kind == 2) { p_vkCmdBindVertexBuffers(gp.cur, 0, 1, &gp.gv, &z); p_vkCmdBindIndexBuffer(gp.cur, gp.gi, 0, VK_INDEX_TYPE_UINT16); p_vkCmdDrawIndexed(gp.cur, (uint32_t)gp.gni, 1, 0, 0, 0); } return 0; }
+static int64_t gp_puffs(int64_t p, int64_t ptr, int64_t n) { if (n > GP_PUFFS) n = GP_PUFFS; if (n < 1 || gp.inat + n > GP_PUFFS * 4) return 0; memcpy(gp.imap[gp.f] + gp.inat * 8, (void *)(intptr_t)ptr, (size_t)n * 32); if (gp_bind(&gp.pr[p], 0)) return -1; VkDeviceSize o = (VkDeviceSize)gp.inat * 32; p_vkCmdBindVertexBuffers(gp.cur, 0, 1, &gp.inst_[gp.f], &o); p_vkCmdDraw(gp.cur, 4, (uint32_t)n, 0, 0); gp.inat += (int)n; return 0; }
+static void gp_letters(void) { if (!gp.tn) return; int p = gp_of_kind(GP_TEXT); if (p < 0) return; float px[2] = { (float)gp.w, (float)gp.h }; gp_set(p, "px", (int64_t)(intptr_t)px, 2); gp_range(0, 1); memcpy(gp.tmap[gp.f], gp.tq, (size_t)gp.tn * 64); if (gp_bind(&gp.pr[p], 0)) return; VkDeviceSize z = 0; p_vkCmdBindVertexBuffers(gp.cur, 0, 1, &gp.tv[gp.f], &z); p_vkCmdDraw(gp.cur, 4, (uint32_t)gp.tn, 0, 0); }
+/* a PNG with stored (uncompressed) blocks: no library, the same pixels */
+static uint32_t gp_crc(uint32_t c, const unsigned char *p, size_t n) { static uint32_t t[256]; if (!t[1]) for (uint32_t i = 0; i < 256; i++) { uint32_t v = i; for (int k = 0; k < 8; k++) v = v & 1 ? 0xEDB88320u ^ v >> 1 : v >> 1; t[i] = v; } while (n--) c = t[(c ^ *p++) & 255] ^ c >> 8; return c; }
+static void gp_be(unsigned char *p, uint32_t v) { p[0] = (unsigned char)(v >> 24); p[1] = (unsigned char)(v >> 16); p[2] = (unsigned char)(v >> 8); p[3] = (unsigned char)v; }
+static int gp_chunk(FILE *f, const char *type, const unsigned char *d, size_t n) { unsigned char h[8], t[4]; gp_be(h, (uint32_t)n); memcpy(h + 4, type, 4); gp_be(t, gp_crc(gp_crc(0xFFFFFFFFu, h + 4, 4), d, n) ^ 0xFFFFFFFFu); return fwrite(h, 1, 8, f) == 8 && fwrite(d, 1, n, f) == n && fwrite(t, 1, 4, f) == 4 ? 0 : -1; }
+static int gp_png(const char *path, int w, int h, const unsigned char *rgba) {
+  size_t row = (size_t)w * 4 + 1, raw = row * (size_t)h, blocks = (raw + 65534) / 65535, n = 2 + raw + 5 * blocks + 4; unsigned char *a = (unsigned char *)malloc(raw), *z = (unsigned char *)malloc(n); if (!a || !z) { free(a); free(z); return -1; }
+  uint32_t s1 = 1, s2 = 0; for (int y = 0; y < h; y++) { a[(size_t)y * row] = 0; memcpy(a + (size_t)y * row + 1, rgba + (size_t)y * w * 4, (size_t)w * 4); } for (size_t i = 0; i < raw; i++) { s1 = (s1 + a[i]) % 65521; s2 = (s2 + s1) % 65521; }
+  size_t o = 0; z[o++] = 0x78; z[o++] = 1; for (size_t at = 0; at < raw; at += 65535) { size_t len = raw - at < 65535 ? raw - at : 65535; z[o++] = at + len == raw; z[o++] = (unsigned char)len; z[o++] = (unsigned char)(len >> 8); z[o++] = (unsigned char)~len; z[o++] = (unsigned char)(~len >> 8); memcpy(z + o, a + at, len); o += len; } gp_be(z + o, s2 << 16 | s1); o += 4;
+  unsigned char hd[13] = { 0 }; gp_be(hd, (uint32_t)w); gp_be(hd + 4, (uint32_t)h); hd[8] = 8; hd[9] = 6; FILE *f = fopen(path, "wb"); int e = !f || fwrite("\x89PNG\r\n\x1a\n", 1, 8, f) != 8 || gp_chunk(f, "IHDR", hd, 13) || gp_chunk(f, "IDAT", z, o) || gp_chunk(f, "IEND", hd, 0); if (f && fclose(f)) e = 1; free(a); free(z); return e ? -1 : 0; }
+/* the camera, for FSR: near, far, half its height as an angle, where it looks. A sudden turn is a cut */
+static int64_t gp_lens(double n, double fa, double fov, double yaw, double pit) { float d = (float)yaw - gp.lens[3]; d -= 6.2831853f * floorf(d / 6.2831853f + 0.5f); if (fabsf(d) > 0.6f || fabsf((float)pit - gp.lens[4]) > 0.6f) gp.jump = 1; gp.lens[0] = (float)n; gp.lens[1] = (float)fa; gp.lens[2] = (float)fov; gp.lens[3] = (float)yaw; gp.lens[4] = (float)pit; return 0; }
+static int64_t gp_cut(void) { gp.jump = 1; return 0; }
+static void gp_finish(const char *png) {        /* the drawn picture, its depth and motion become the picture shown; then the words */
+  VkCommandBuffer c = gp.cur; p_vkCmdEndRenderPass(c); int f = gp.sf, all = gp.sn[f], lost = all > 8 && gp.hit * 2 < all; double t = gp_clock(), ms = gp.windowed ? (t - gp.last) * 1000.0 : 1000.0 / 30.0; gp.last = t; if (ms < 1) ms = 1; if (ms > 100) ms = 100;
+  gp_to(c, gp.fin.i, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_GENERAL, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_SHADER_WRITE_BIT | VK_ACCESS_TRANSFER_WRITE_BIT);
+  uint32_t rw = (uint32_t)gp.rw, rh = (uint32_t)gp.rh; fsr_frame q = { { gp.col.i, VK_FORMAT_R8G8B8A8_UNORM, rw, rh }, { gp.dep.i, VK_FORMAT_D32_SFLOAT, rw, rh }, { gp.mot.i, VK_FORMAT_R16G16_SFLOAT, rw, rh }, { gp.fin.i, VK_FORMAT_R8G8B8A8_UNORM, (uint32_t)gp.w, (uint32_t)gp.h }, gp.jx, gp.jy, (float)ms, gp.lens[0], gp.lens[1], gp.lens[2] * 2.0f, 0, gp.fresh || gp.jump || lost };
+  if (getenv("GP_LOUD")) fprintf(stderr, "gp: %d of %d things known from the last picture%s; %s\n", gp.hit, all, q.reset ? ", started afresh" : "", fsr_says());
+  if (fsr_run(c, &q)) { gp_to(c, gp.col.i, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_READ_BIT); VkImageSubresourceLayers l = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 }; VkImageBlit b = { l, { { 0, 0, 0 }, { gp.rw, gp.rh, 1 } }, l, { { 0, 0, 0 }, { gp.w, gp.h, 1 } } }; p_vkCmdBlitImage(c, gp.col.i, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, gp.fin.i, VK_IMAGE_LAYOUT_GENERAL, 1, &b, VK_FILTER_LINEAR); }
+  gp.fresh = gp.jump = 0; gp.sf ^= 1; gp.sn[gp.sf] = gp.su[gp.sf] = gp.hint = gp.hit = 0; gp.pass = 5; gp_enter(c, gp.rpt, gp.fbt, gp.w, gp.h, -1); gp_letters(); (void)png; }
+/* 0 the usual way (4 samples a pixel), 1 FSR at full size, 2 FSR from two thirds. Gives the way it is after the call: 0 where FSR cannot run, gp_smooth_says tells why */
+static int64_t gp_smooth(int64_t want) {
+  if (want == gp.smooth) return gp.smooth; if (want && (gp.nofsr || !(gp.can || gp.test))) return 0; if (want && !gp.had[0]) { for (int i = 0; i < 2; i++) if (!(gp.had[i] = (unsigned char *)malloc(GP_SEEN * GP_BLOCK))) return 0; if (gp_build(1)) { gp.nofsr = 1; return 0; } }
+  gp.smooth = (int)want; gp.jx = gp.jy = 0; if (gp_targets(gp.w, gp.h)) return -1; return gp.smooth; }
+static const char *gp_smooth_says(void) { return fsr_says(); }
+static int64_t gp_card(void) { return gp.props.deviceType == VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU; }      /* 1 a graphics card of its own, 0 a chip in the processor */
+static int64_t gp_end(const char *png) {
+  if (gp.pass == 2 && gp.smooth) gp_finish(png); else if (gp.pass == 2) gp_letters(); if (gp.pass >= 0) p_vkCmdEndRenderPass(gp.cur); VkImageSubresourceLayers l = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 }; VkBuffer sb = VK_NULL_HANDLE; VkDeviceMemory sm; void *sp = NULL; int64_t bytes = (int64_t)gp.w * gp.h * 4;
+  if (gp.windowed) { VkImage im = gp.scim[gp.idx]; gp_to(gp.cur, im, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT); VkImageBlit b = { l, { { 0, 0, 0 }, { gp.w, gp.h, 1 } }, l, { { 0, 0, 0 }, { gp.ww, gp.wh, 1 } } }; p_vkCmdBlitImage(gp.cur, gp.fin.i, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, im, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &b, VK_FILTER_LINEAR); gp_to(gp.cur, im, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, 0); }
+  if (png[0]) { if (gp_buf(&sb, &sm, bytes, VK_BUFFER_USAGE_TRANSFER_DST_BIT, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, &sp)) return -1; VkBufferImageCopy c = { 0, 0, 0, l, { 0, 0, 0 }, { (uint32_t)gp.w, (uint32_t)gp.h, 1 } }; p_vkCmdCopyImageToBuffer(gp.cur, gp.fin.i, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, sb, 1, &c); }
+  VkBuffer mb = VK_NULL_HANDLE; VkDeviceMemory mm; void *mp = NULL; int64_t mn = (int64_t)gp.rw * gp.rh * 4; if (png[0] && gp.smooth && getenv("GP_MOTION")) { if (gp_buf(&mb, &mm, mn, VK_BUFFER_USAGE_TRANSFER_DST_BIT, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, &mp)) return -1; gp_to(gp.cur, gp.mot.i, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_READ_BIT); VkBufferImageCopy c = { 0, 0, 0, l, { 0, 0, 0 }, { (uint32_t)gp.rw, (uint32_t)gp.rh, 1 } }; p_vkCmdCopyImageToBuffer(gp.cur, gp.mot.i, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, mb, 1, &c); }
+  GP_CK(p_vkEndCommandBuffer(gp.cur)); VkPipelineStageFlags w = VK_PIPELINE_STAGE_TRANSFER_BIT; VkSubmitInfo s = { VK_STRUCTURE_TYPE_SUBMIT_INFO }; s.commandBufferCount = 1; s.pCommandBuffers = &gp.cur; if (gp.windowed) { s.waitSemaphoreCount = 1; s.pWaitSemaphores = &gp.got[gp.f]; s.pWaitDstStageMask = &w; s.signalSemaphoreCount = 1; s.pSignalSemaphores = &gp.done[gp.idx]; } GP_CK(p_vkQueueSubmit(gp.q, 1, &s, gp.fence[gp.f]));
+  if (gp.windowed) { VkPresentInfoKHR p = { VK_STRUCTURE_TYPE_PRESENT_INFO_KHR }; p.waitSemaphoreCount = 1; p.pWaitSemaphores = &gp.done[gp.idx]; p.swapchainCount = 1; p.pSwapchains = &gp.sc; p.pImageIndices = &gp.idx; VkResult r = p_vkQueuePresentKHR(gp.q, &p); if (r == VK_ERROR_OUT_OF_DATE_KHR || r == VK_SUBOPTIMAL_KHR) gp.dirty = 1; else if (r != VK_SUCCESS) return -1; }
+  if (mb) { p_vkQueueWaitIdle(gp.q); static FILE *mf; if (!mf) mf = fopen(getenv("GP_MOTION"), "wb"); if (mf) { fwrite(mp, 1, (size_t)mn, mf); fflush(mf); } p_vkDestroyBuffer(gp.dev, mb, NULL); p_vkFreeMemory(gp.dev, mm, NULL); gp.vram -= mn; }
+  int64_t rc = 0; if (png[0]) { p_vkQueueWaitIdle(gp.q); unsigned char *q = (unsigned char *)sp; for (int64_t i = 3; i < bytes; i += 4) q[i] = 255; unsigned char *cp = (unsigned char *)malloc((size_t)bytes);   /* the chip's memory is slow to read twice */
+    if (cp) { memcpy(cp, sp, (size_t)bytes); size_t nl = strlen(png); if (nl > 5 && !strcmp(png + nl - 5, ".rgba")) { static FILE *rf; if (!rf) rf = fopen(png, "wb"); if (getenv("GP_I420") && !(gp.w & 1) && !(gp.h & 1)) { /* 4:2:0, BT.709, 16..235: 1.5 bytes a pixel for a slow line; written over the picture itself would overlap, so a second buffer */ size_t W = gp.w, H = gp.h, yn = W * H, n = yn * 3 / 2; const unsigned char *q = (const unsigned char *)cp; unsigned char *o = (unsigned char *)malloc(n); if (o) { for (size_t i = 0; i < yn; i++) o[i] = (unsigned char)(16.5f + 0.18259f * q[i * 4] + 0.61423f * q[i * 4 + 1] + 0.06201f * q[i * 4 + 2]); for (size_t y = 0; y < H / 2; y++) for (size_t x = 0; x < W / 2; x++) { const unsigned char *e = q + (y * 2 * W + x * 2) * 4; float r = 0, g = 0, b = 0; for (int k = 0; k < 4; k++) { const unsigned char *z = e + ((k & 1) + (k >> 1) * W) * 4; r += z[0]; g += z[1]; b += z[2]; } o[yn + y * W / 2 + x] = (unsigned char)(128.5f + 0.25f * (-0.10064f * r - 0.33857f * g + 0.43922f * b)); o[yn + yn / 4 + y * W / 2 + x] = (unsigned char)(128.5f + 0.25f * (0.43922f * r - 0.39894f * g - 0.04027f * b)); } } rc = rf && o && fwrite(o, 1, n, rf) == n ? 0 : -1; free(o); } else rc = rf && fwrite(cp, 1, (size_t)bytes, rf) == (size_t)bytes ? 0 : -1; if (rf) fflush(rf); } else rc = gp_png(png, gp.w, gp.h, cp); free(cp); } else rc = -1; p_vkDestroyBuffer(gp.dev, sb, NULL); p_vkFreeMemory(gp.dev, sm, NULL); gp.vram -= bytes; } gp.f ^= 1; return rc; }
+
+/* while the shaders are built: a dark screen at once, words and a bar when it takes longer than a moment. The window stays alive and can be closed */
+/* the waiting screen: one look and one bar, however many parts a start has. gp_span: the next part of the work fills the bar from a to b and takes about t seconds the first time */
+static double gp_wa = 0, gp_wb = 1, gp_wt = 3.5; static char gp_ww[2][96] = { "Preparing the graphics", "Only the first start after an update takes this long" };
+static int64_t gp_span(double a, double b, double t) { gp_wa = a; gp_wb = b; gp_wt = t; return 0; }
+static int64_t gp_wait_words(const char *a, const char *b) { snprintf(gp_ww[0], sizeof gp_ww[0], "%s", a); snprintf(gp_ww[1], sizeof gp_ww[1], "%s", b); return 0; }
+static int gp_wait_draw(double p, double a, int note) {
+  float was[3]; memcpy(was, gp.clear, sizeof was); gp.clear[0] = 0.055f; gp.clear[1] = 0.040f; gp.clear[2] = 0.032f; double W = gp.w, H = gp.h, u = H / 1080.0, bw = 460 * u; int bad = 0; gp_wipe();
+  if (a > 0) { gp_text(W * 0.5, H * 0.40, 76 * u, 0, gp_name, 0xE9DCC2, a, 0.05, 1, 0); gp_box(W * 0.5 - bw * 0.5, H * 0.535, bw, 5 * u, 0x4A3A2C, a, a); gp_box(W * 0.5 - bw * 0.5, H * 0.535, bw * p, 5 * u, 0xDB8F3C, a, a);
+    gp_text(W * 0.5, H * 0.56, 27 * u, 0, gp_ww[0], 0xB9A88C, a, 0, 1, 0); if (note) gp_text(W * 0.5, H * 0.598, 22 * u, 0, gp_ww[1], 0x8C7C66, a, 0, 1, 0); }
+  if (gp_begin() == 0) { gp_pass(2); if (gp_end("")) bad = 1; } gp_wipe(); memcpy(gp.clear, was, sizeof was); return bad; }
+static int64_t gp_wait_at(double p) { return gp_wait_draw(p, 1, 1); }      /* one picture of it, between two parts */
+static void gp_waiting(void) {
+  double t0 = gp_clock(), p = 0;
+  while (gp_work.done < gp_work.sum) {
+    gp_events(); if (gp.quit) _exit(0); double t = gp_clock() - t0, a = gp_wa > 0 ? 1 : (t - 0.35) / 0.4, q = 0.5 * gp_work.done / gp_work.sum + 0.5 * (1 - exp(-t / gp_wt)); if (a > 1) a = 1;      /* half what is done, half the time: the largest shader alone would hold the bar still */
+    p += (q - p) * 0.12; if (gp_wait_draw(gp_wa + (gp_wb - gp_wa) * p, a, gp_wa > 0 || t > 2.0)) break; gp_nap(); } }
+
+/* ---------- small things ---------- */
+static int64_t gp_poll(void) { for (int i = 0; i < 512; i++) gp.key[i] &= 1; gp.mx = gp.my = 0; if (gp.windowed) gp_events(); if (gp.key[GP_F11] & 2) gp_full(); return gp.quit; }
+static int64_t gp_key(int64_t k) { return gp.key[k & 511]; }      /* 1 held, 2 pressed since the last poll */
+/* where the pointer is, in the picture's own pixels */
+static int64_t gp_cur_x(void) { return gp.ww > 0 ? (int64_t)gp.cx * gp.w / gp.ww : 0; } static int64_t gp_cur_y(void) { return gp.wh > 0 ? (int64_t)gp.cy * gp.h / gp.wh : 0; }
+static int64_t gp_grabbed(void) { return gp.grab; } static int64_t gp_mouse_x(void) { return gp.mx; } static int64_t gp_mouse_y(void) { return gp.my; }
+static int64_t gp_width(void) { return gp.w; } static int64_t gp_height(void) { return gp.h; } static int64_t gp_win_w(void) { return gp.windowed ? gp.ww : gp.w; } static int64_t gp_win_h(void) { return gp.windowed ? gp.wh : gp.h; }
+static int64_t gp_size(int64_t w, int64_t h) { if (w < 160) w = 160; if (h < 90) h = 90; return w == gp.w && h == gp.h ? 0 : gp_targets((int)w, (int)h); }
+static double gp_time(void) { return gp_clock() - gp.t0; }
+static const char *gp_device(void) { return gp.props.deviceName; }
+static int64_t gp_bytes(void) { return gp.vram; }
+static int64_t gp_close(void) { if (gp.dev) p_vkDeviceWaitIdle(gp.dev); return 0; }
+#endif

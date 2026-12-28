@@ -15,3 +15,5 @@ eng-sim
 /eng
 /still
 *.spv
+/raster
+/raster.d/

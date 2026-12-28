@@ -1,0 +1,6 @@
+#version 450
+layout(std140, set = 0, binding = 0) uniform U_ { mat4 vp; mat4 lvp; vec3 sun; float sc; };
+layout(set = 0, binding = 3) uniform sampler2DShadow shade;
+vec3 lit(vec3 base, vec3 n, vec3 p) { vec4 l = lvp * vec4(p, 1.0); float s = texture(shade, vec3(l.xy * 0.5 + 0.5, l.z - 0.004)); vec3 c = base * (vec3(1.15, 1.02, 0.86) * max(dot(n, sun), 0.0) * s + vec3(0.30, 0.36, 0.46)); return pow(clamp(c, 0.0, 1.0), vec3(1.0 / 2.2)); }
+layout(location = 0) in vec3 p; layout(location = 1) in vec3 n; layout(location = 2) in vec3 col; layout(location = 0) out vec4 o;
+void main() { o = vec4(lit(col, normalize(n), p), 1.0); }

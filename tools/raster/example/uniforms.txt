@@ -1,0 +1,33 @@
+program text 16 1 0 text
+px 0 vec2 0
+program skybake 16 1 0 full bake atopen w=4
+sun 0 vec3 0
+program sky 64 1 0 full
+cf 0 vec3 0
+cr 16 vec3 0
+cu 32 vec3 0
+fov 48 vec2 0
+program ground 144 1 0 grid w=2
+vp 0 mat4 0
+lvp 64 mat4 0
+sun 128 vec3 0
+program boxes 144 1 0 boxes
+vp 0 mat4 0
+lvp 64 mat4 0
+sun 128 vec3 0
+program solid 144 1 0 mesh
+vp 0 mat4 0
+lvp 64 mat4 0
+sun 128 vec3 0
+sc 140 float 0
+program deep 144 0 0 mesh depth
+lvp 64 mat4 0
+sc 140 float 0
+program deepbox 144 0 0 boxes depth
+lvp 64 mat4 0
+program spark 96 1 0 dust
+vp 0 mat4 0
+cr 64 vec3 0
+cu 80 vec3 0
+grid 64 64
+surfaces surf.rgba 2

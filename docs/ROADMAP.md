@@ -22,7 +22,7 @@ The goal: any codebase that builds on ME reuses its features, and the line betwe
 
 **A feature counts as moved only when a game builds it from ME and has deleted its own copy.**
 
-1. **Raster layer** (Vulkan), with an example of ME's own.
+1. **Raster layer** (Vulkan), with an example of ME's own. A first version is in (`engine/vk/gp.h`, [RASTER.md](RASTER.md)); not yet proven on a real card by a game.
 2. **A small library that knows nothing of game state:** run-length input journal, state hash, test runner (record, replay against pinned results, many seeded runs).
 3. **What games share:** mesh kit and light baking with its packed format; window, start-up, pause and settings pages, key handling; screenshot and film modes; on-screen text; sound; effects; browser test and packing tools.
 4. **One command each for a desktop and a web build** (owner, 2026-12-28). A first version exists inside a game built on ME and has replayed its pinned runs in wasm. In order:

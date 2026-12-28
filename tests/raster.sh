@@ -1,0 +1,25 @@
+#!/bin/sh
+# tests/raster.sh: the Vulkan raster layer. Run it after touching engine/vk/gp.h, their shaders or tools/raster.
+# Needs the Vulkan and X11 headers, glslangValidator and a device (a software driver such as llvmpipe will do; no window is opened).
+cd "$(dirname "$0")/.."
+T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
+fail(){ echo "raster: $1"; exit 1; }
+./build-raster.sh example "$T/raster" >"$T/build.log" 2>&1 || { tail -20 "$T/build.log"; fail "build"; }
+R=$T/raster; D=$T/raster.d
+err(){ want=$1; shift; o=$("$R" "$@" 2>/dev/null); rc=$?; [ $rc -eq $want ] && echo "$o" | grep -q "\"code\":$want," || fail "expected $want, got $rc: $* -> $o"; }
+"$R" help-json | grep -q '"shot"' || fail "help-json"
+"$R" guide | grep -q '"ok":true' || fail "guide"
+err 82
+err 80 bogus
+err 82 shot "$D"
+err 92 shot /nonexistent "$T/a.png"
+err 80 shot "$D" "$T/a.png" --nope
+err 85 shot "$D" "$T/a.png" --size 64
+o=$("$R" shot "$D" "$T/a.png" --size 480x270) || fail "shot: $o"
+echo "$o" | grep -q '"ok":true' || fail "shot: $o"
+"$R" shot "$D" "$T/b.png" --size 480x270 >/dev/null && cmp -s "$T/a.png" "$T/b.png" || fail "the same still twice differs"
+"$R" shot "$D" "$T/s.png" --size 480x270 --second >/dev/null || fail "second sky and shadows"
+cp "$D/shaders/uniforms.txt" "$T/u"; sed -i 's/^program sky 64 1 0 full/program sky 64 1 0 ful/' "$D/shaders/uniforms.txt"
+err 105 shot "$D" "$T/a.png"
+cp "$T/u" "$D/shaders/uniforms.txt"
+echo ok

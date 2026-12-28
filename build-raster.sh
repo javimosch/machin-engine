@@ -1,0 +1,34 @@
+#!/bin/sh
+# raster: the Vulkan raster layer (engine/vk/gp.h) and ME's example scene. Optional: nothing else needs it.
+#   ./build-raster.sh [out]             needs machin, the Vulkan headers and, on Linux, the X11 headers
+#   ./build-raster.sh example [out]     also needs glslangValidator: builds ./raster and the folder <out>.d with its shaders
+# VKHEADERS / GLSLANG default to a sibling machin-vk checkout, then to the system's.
+# STB=DIR (holds stb_truetype.h) turns letters on; FONT=FILE.ttf is then copied into the example's folder.
+set -e
+cd "$(dirname "$0")"
+ROOT=$(pwd)
+EX=""
+if [ "$1" = example ]; then EX=1; shift; fi
+OUT=${1:-raster}
+VKINC=${VKHEADERS:-$ROOT/../machin-vk/third_party/Vulkan-Headers/include}
+[ -f "$VKINC/vulkan/vulkan.h" ] || VKINC=/usr/include
+[ -f "$VKINC/vulkan/vulkan.h" ] || { echo "Vulkan headers not found (set VKHEADERS to the folder that holds vulkan/vulkan.h)" >&2; exit 1; }
+T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
+LETTERS=""
+if [ -n "$STB" ]; then
+  [ -f "$STB/stb_truetype.h" ] || { echo "no stb_truetype.h in STB=$STB" >&2; exit 1; }
+  STB=$(cd "$STB" && pwd); LETTERS='#define GP_LETTERS'
+fi
+# machin takes the extern header path literally, so real paths are substituted into build copies
+sed "s|@VKINC@|$VKINC|;s|@STB@|$STB|;s|@FSR@|$ROOT/engine/vk/fsr.h|;s|^//@LETTERS@\$|$LETTERS|" engine/vk/gp.h.in > "$T/gp.h"
+sed "s|@GPH@|$T/gp.h|" tools/raster/50_main.src > "$T/raster.src"
+machin encode engine/05_cli.src engine/06_util.src "$T/raster.src" > raster.mfl
+machin build raster.mfl -o "$OUT"
+[ -n "$EX" ] || exit 0
+G=${GLSLANG:-$ROOT/../machin-vk/third_party/glslang/bin/glslangValidator}
+[ -x "$G" ] || G=$(command -v glslangValidator) || { echo "glslangValidator not found: set GLSLANG" >&2; exit 1; }
+D=$OUT.d; rm -rf "$D/shaders"; mkdir -p "$D/shaders"
+spv() { "$G" -V --target-env vulkan1.0 "$1" -o "$D/shaders/$2.spv" > "$T/glsl.log" || { cat "$T/glsl.log" >&2; exit 1; }; }      # FILE NAME
+for f in tools/raster/example/*.vert tools/raster/example/*.frag engine/vk/text.vert engine/vk/text.frag; do spv "$f" "$(basename "$f")"; done
+cp tools/raster/example/uniforms.txt "$D/shaders/uniforms.txt"
+if [ -n "$LETTERS" ] && [ -n "$FONT" ]; then mkdir -p "$D/font"; cp "$FONT" "$D/font/letters.ttf"; echo "font font/letters.ttf" >> "$D/shaders/uniforms.txt"; fi

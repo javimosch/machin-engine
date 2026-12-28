@@ -2,7 +2,7 @@
 
 Goal: a game engine whose development loop is cheap for AI agents (tokens x tries), written in machin (MFL). Headless, deterministic,
 software-rendered. A Vulkan renderer is planned as a second renderer behind the same snapshot contract; what is here today is
-`engine/vk/fsr.h` and a host for offline stills (`engine/vk/still.h`). Direction: [docs/VISION.md](docs/VISION.md), [docs/NORTH-STAR.md](docs/NORTH-STAR.md), [docs/ROADMAP.md](docs/ROADMAP.md).
+`engine/vk/fsr.h` a host for offline stills (`engine/vk/still.h`) and a first version of the raster layer (`engine/vk/gp.h`). Direction: [docs/VISION.md](docs/VISION.md), [docs/NORTH-STAR.md](docs/NORTH-STAR.md), [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ## Sim and view
 The sim is integer state stepped from inputs; drawing only reads it. `*_view.src` and render files hold drawing, `headless/sources.txt`
@@ -16,11 +16,11 @@ lists what builds without them (`build-headless.sh` -> `eng-sim`). Behaviour is 
 |---|---|
 | `engine/` | CLI errors, PNG, software raster and r3d, glTF loader, font, flipbook FX, skinned rigs: names no game |
 | `engine/world/` | terrain, clipmap, sky, water, trees, grass, terrain textures |
-| `engine/vk/` | `fsr.h`, `still.h`: optional, view only ([docs/FSR.md](docs/FSR.md), [docs/STILL.md](docs/STILL.md)) |
+| `engine/vk/` | `fsr.h`, `still.h`, `gp.h`: optional, view only ([docs/FSR.md](docs/FSR.md), [docs/STILL.md](docs/STILL.md), [docs/RASTER.md](docs/RASTER.md)) |
 | `games/flight/` | the flight and on-foot game, scenarios, check files |
 | `games/alley/` | the first-stage demo: decor scene reader, frame pipeline, replay, explain, swarm |
 | `app/`, `headless/` | command catalog and router; the sim-only entry |
-| `tools/` | `eng` (the build loop; `phone/` is its phone check) and `still` (Vulkan stills), each its own binary; FSR fetch and test |
+| `tools/` | `eng` (the build loop; `phone/` is its phone check) `still` (Vulkan stills) and `raster` (the layer's example scene), each its own binary; FSR fetch and test |
 
 ## The contract
 A run = f(scene text, plan text, input bitmasks). Camera state is integers (1/16 cm, 1/100 degree). Frames render only at checkpoints,

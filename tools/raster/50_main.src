@@ -1,0 +1,295 @@
+// raster: ME's example scene for the Vulkan raster layer (engine/vk/gp.h). Its own binary (build-raster.sh),
+// so eng-read stays headless and builds without Vulkan headers. View only: nothing here reads or writes a sim.
+
+extern "gp" {
+  header "@GPH@"
+  fn gp_open(int, int, string, string, int) int
+  fn gp_mesh(string) int
+  fn gp_table(int, string) int
+  fn gp_prog_id(string) int
+  fn gp_set(int, string, int, int) int
+  fn gp_second(int, int, int) int
+  fn gp_begin() int
+  fn gp_pass(int) int
+  fn gp_draw(int, int) int
+  fn gp_puffs(int, int, int) int
+  fn gp_text(f64, f64, f64, f64, string, int, f64, f64, int, f64) f64
+  fn gp_box(f64, f64, f64, f64, int, f64, f64) int
+  fn gp_wipe() int
+  fn gp_end(string) int
+  fn gp_device() string
+  fn gp_bytes() int
+  fn gp_close() int
+}
+
+func VERSION() (v) { v = "0.1.0" }
+
+func gpu_fail(kind, msg, rc) { cli_fail(105, kind, msg + " (" + str(rc) + ")", "raster guide") }
+
+func floats(v) (p) {
+    p = alloc(len(v) * 4 + 4)
+    i := 0
+    while i < len(v) {
+        poke_f32(p, i * 4, v[i])
+        i = i + 1
+    }
+}
+
+func set(prog, name, v) { gp_set(prog, name, floats(v), len(v)) }
+
+func dot3(a, b) (r) { r = a[0] * b[0] + a[1] * b[1] + a[2] * b[2] }
+
+func unit(a) (r) {
+    l := sqrt(dot3(a, a))
+    r = []float{a[0] / l, a[1] / l, a[2] / l}
+}
+
+func cross3(a, b) (r) { r = []float{a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]} }
+
+// a perspective view, 16 numbers column by column, OpenGL's clip space (the shaders turn it for Vulkan)
+func view(eye, r, u, f, tx, ty) (m) {
+    near := 0.3
+    far := 500.0
+    a := (far + near) / (far - near)
+    b := 0.0 - 2.0 * far * near / (far - near)
+    m = []float{}
+    j := 0
+    while j < 3 {
+        m = append(m, r[j] / tx)
+        m = append(m, u[j] / ty)
+        m = append(m, a * f[j])
+        m = append(m, f[j])
+        j = j + 1
+    }
+    m = append(m, 0.0 - dot3(r, eye) / tx)
+    m = append(m, 0.0 - dot3(u, eye) / ty)
+    m = append(m, b - a * dot3(f, eye))
+    m = append(m, 0.0 - dot3(f, eye))
+}
+
+// the sun's flat view over the scene: x y in -1..1, depth 0..1
+func sunview(sun) (m) {
+    r := unit(cross3([]float{0.0, 1.0, 0.0}, sun))
+    u := cross3(sun, r)
+    m = []float{}
+    j := 0
+    while j < 3 {
+        m = append(m, r[j] / 34.0)
+        m = append(m, u[j] / 34.0)
+        m = append(m, 0.0 - sun[j] / 120.0)
+        m = append(m, 0.0)
+        j = j + 1
+    }
+    m = append(m, 0.0)
+    m = append(m, 0.0)
+    m = append(m, 0.5)
+    m = append(m, 1.0)
+}
+
+func put(path, p, n) { if write_file_bytes(path, ptr_bytes(p, n)) < 0 { cli_fail(92, "not_found", "cannot write " + path, "raster guide") } }
+
+// the scene's own shapes, made at the start: an eight-sided stone (mesh/stone.swm), a table of blocks and a small surface picture
+func make_shapes(dir) {
+    mkdir(dir + "/mesh")
+    nv := 24
+    size := 16 + nv * 24 + nv * 2
+    p := alloc(size)
+    poke_i32(p, 4, nv)
+    poke_i32(p, 8, nv)
+    poke_f32(p, 12, 16.0)
+    v := 0
+    f := 0
+    while f < 8 {
+        sx := 1
+        sy := 1
+        sz := 1
+        if f % 2 == 1 { sx = 0 - 1 }
+        if (f / 2) % 2 == 1 { sy = 0 - 1 }
+        if f / 4 == 1 { sz = 0 - 1 }
+        k := 0
+        while k < 3 {
+            at := 16 + v * 24
+            // 2048 units a metre: the stone stands 7 m left of the middle, 4 m towards the eye
+            x := 0 - 14336
+            y := 4900
+            z := 0 - 8192
+            if k == 0 { x = x + sx * 4500 }
+            if k == 1 { y = y + sy * 4900 }
+            if k == 2 { z = z + sz * 4500 }
+            poke_i16(p, at, x)
+            poke_i16(p, at + 2, y)
+            poke_i16(p, at + 4, z)
+            poke_i16(p, at + 6, 32767)
+            poke_i8(p, at + 8, sx * 73)
+            poke_i8(p, at + 9, sy * 73)
+            poke_i8(p, at + 10, sz * 73)
+            poke_u8(p, at + 12, 190)
+            poke_u8(p, at + 13, 90)
+            poke_u8(p, at + 14, 60)
+            poke_u8(p, at + 15, 255)
+            poke_i16(p, 16 + nv * 24 + v * 2, v)
+            v = v + 1
+            k = k + 1
+        }
+        f = f + 1
+    }
+    put(dir + "/mesh/stone.swm", p, size)
+    // x y z height, width depth shade spare
+    rows := []float{-14.0, 0.0, 6.0, 5.0, 4.0, 4.0, 1.0, 0.0, -9.0, 0.0, 15.0, 9.0, 3.0, 5.0, 0.8, 0.0, 11.0, 0.0, 8.0, 3.5, 6.0, 3.0, 1.2, 0.0, 16.0, 0.0, 22.0, 12.0, 4.0, 4.0, 0.9, 0.0, 4.0, 0.0, 30.0, 6.0, 9.0, 3.0, 0.7, 0.0}
+    put(dir + "/mesh/blocks.tab", floats(rows), len(rows) * 4)
+    w := 16
+    s := alloc(w * w * 4 * 2)
+    i := 0
+    while i < w * w * 2 {
+        g := 90 + ((i % w / 4 + i / w / 4) % 2) * 110
+        poke_u8(s, i * 4, g)
+        poke_u8(s, i * 4 + 1, g)
+        poke_u8(s, i * 4 + 2, g)
+        poke_u8(s, i * 4 + 3, 255)
+        i = i + 1
+    }
+    put(dir + "/surf.rgba", s, w * w * 4 * 2)
+}
+
+func num(name, v, lo, hi) (n) {
+    bad := len(v) == 0 || len(v) > 6
+    i := 0
+    while !bad && i < len(v) {
+        if v[i:i + 1] < "0" || v[i:i + 1] > "9" { bad = true }
+        i = i + 1
+    }
+    n = 0
+    if !bad { n = parse_int(v) }
+    if bad || n < lo || n > hi { cli_fail(85, "invalid_value", name + " wants a whole number from " + str(lo) + " to " + str(hi) + ", got: " + v, "raster help-json") }
+}
+
+func shot(a) {
+    size := "960x540"
+    second := false
+    pos := []string{}
+    i := 2
+    while i < len(a) {
+        t := a[i]
+        if t == "--second" {
+            second = true
+        } else if t == "--json" || t == "--yes" || t == "-y" || t == "--no-interactive" {
+        } else if t == "--size" {
+            if i + 1 >= len(a) { cli_fail(82, "missing_argument", "missing value for " + t, "raster help-json") }
+            i = i + 1
+            size = a[i]
+        } else if len(t) > 1 && t[0:1] == "-" {
+            cli_fail(80, "invalid_argument", "unknown argument: " + t, "raster help-json")
+        } else {
+            pos = append(pos, t)
+        }
+        i = i + 1
+    }
+    if len(pos) < 2 { cli_fail(82, "missing_argument", "want DIR OUT.png", "raster help-json") }
+    if len(pos) > 2 { cli_fail(80, "invalid_argument", "unknown argument: " + pos[2], "raster help-json") }
+    wh := split(size, "x")
+    if len(wh) != 2 { cli_fail(85, "invalid_value", "--size wants WxH, got: " + size, "raster help-json") }
+    w := num("width", wh[0], 160, 4096)
+    h := num("height", wh[1], 90, 4096)
+    dir := pos[0]
+    if len(read_file_bytes(dir + "/shaders/uniforms.txt")) == 0 { cli_fail(92, "not_found", "no shaders/uniforms.txt under " + dir + " (./build-raster.sh example makes the folder)", "raster guide") }
+    make_shapes(dir)
+
+    rc := gp_open(w, h, "", dir, 4)
+    if rc != 0 { gpu_fail("no_vulkan", "the raster layer did not start", rc) }
+    stone := gp_mesh("stone")
+    if stone < 0 || gp_table(0, "blocks") < 0 { gpu_fail("setup_failed", "the example's shapes did not load", stone) }
+
+    sun := unit([]float{-0.45, 0.62, -0.30})
+    eye := []float{0.0, 9.0, -30.0}
+    f := unit([]float{0.0, -0.08, 1.0})
+    r := unit(cross3([]float{0.0, 1.0, 0.0}, f))
+    u := cross3(f, r)
+    ty := 0.44
+    tx := ty * float(w) / float(h)
+    vp := view(eye, r, u, f, tx, ty)
+    lvp := sunview(sun)
+
+    bake := gp_prog_id("skybake")
+    sky := gp_prog_id("sky")
+    ground := gp_prog_id("ground")
+    boxes := gp_prog_id("boxes")
+    solid := gp_prog_id("solid")
+    deep := gp_prog_id("deep")
+    deepbox := gp_prog_id("deepbox")
+    spark := gp_prog_id("spark")
+    set(sky, "cf", f)
+    set(sky, "cr", r)
+    set(sky, "cu", u)
+    set(sky, "fov", []float{tx, ty})
+    for _, p := range []int{ground, boxes, solid} {
+        set(p, "vp", vp)
+        set(p, "lvp", lvp)
+        set(p, "sun", sun)
+    }
+    set(deep, "lvp", lvp)
+    set(deepbox, "lvp", lvp)
+    set(spark, "vp", vp)
+    set(spark, "cr", r)
+    set(spark, "cu", u)
+    if second {
+        set(bake, "sun", sun)
+        rc = gp_second(1, bake, deepbox)
+        if rc != 0 { gpu_fail("setup_failed", "no second sky and shadows", rc) }
+    }
+
+    // two frames: the last one is the still
+    frame := 0
+    while frame < 2 {
+        rc = gp_begin()
+        if rc != 0 { gpu_fail("dispatch_failed", "a frame did not start", rc) }
+        gp_pass(0)
+        gp_draw(deepbox, 0)
+        gp_draw(deep, stone)
+        gp_pass(2)
+        gp_draw(sky, 0)
+        gp_draw(ground, 0)
+        gp_draw(boxes, 0)
+        gp_draw(solid, stone)
+        gp_puffs(spark, floats([]float{-6.0, 4.0, 2.0, 1.4, 1.0, 0.6, 0.2, 0.8, -4.5, 5.2, 2.5, 0.9, 1.0, 0.8, 0.4, 0.7}), 2)
+        gp_wipe()
+        gp_box(16.0, 16.0, 220.0, 8.0, 14388028, 1.0, 0.2)
+        gp_text(16.0, 30.0, 22.0, 0.0, "raster: the example scene", 15326402, 1.0, 0.0, 0, 0.6)
+        out := ""
+        if frame == 1 { out = pos[1] }
+        rc = gp_end(out)
+        if rc != 0 { gpu_fail("dispatch_failed", "the frame could not be drawn or written", rc) }
+        frame = frame + 1
+    }
+    device := gp_device()
+    bytes_used := gp_bytes()
+    gp_close()
+    println("{\"ok\":true,\"out\":" + json(pos[1]) + ",\"device\":" + json(device) + ",\"w\":" + str(w) + ",\"h\":" + str(h) + ",\"card_bytes\":" + str(bytes_used) + "}")
+}
+
+func help_json() (s) {
+    s = "{\"version\":\"" + VERSION() + "\",\"tool\":\"raster\",\"output\":\"json\",\"commands\":{"
+    s = s + "\"shot\":{\"args\":[\"DIR\",\"OUT.png\"],\"flags\":[\"--size WxH\",\"--second\"],\"auth\":false,\"desc\":\"one still of the example scene, no window; DIR holds shaders/ (build-raster.sh example)\"},"
+    s = s + "\"guide\":{\"args\":[],\"flags\":[],\"auth\":false,\"desc\":\"what the layer expects\"},"
+    s = s + "\"help-json\":{\"args\":[],\"flags\":[],\"auth\":false,\"desc\":\"this catalog\"},"
+    s = s + "\"version\":{\"args\":[],\"flags\":[],\"auth\":false,\"desc\":\"tool version\"}},"
+    s = s + "\"exit_codes\":{\"0\":\"ok\",\"80\":\"bad arguments\",\"82\":\"missing argument\",\"85\":\"bad value\",\"92\":\"not found\",\"105\":\"Vulkan failed\"}}"
+}
+
+func guide() {
+    g := []string{"DIR holds shaders/NAME.{vert,frag,comp}.spv, shaders/uniforms.txt (programs, their kinds and numbers), mesh/ and whatever uniforms.txt names.", "The layer's contract is docs/RASTER.md. shot writes its own small shapes into DIR, then draws one PNG.", "A picture is view only: nothing of it enters a sim."}
+    parts := []string{}
+    for _, x := range g { parts = append(parts, json(x)) }
+    println("{\"ok\":true,\"version\":\"" + VERSION() + "\",\"tool\":\"raster\",\"guide\":[" + join(parts, ",") + "]}")
+}
+
+func main() {
+    a := args()
+    if len(a) < 2 { cli_fail(82, "missing_argument", "no command", "raster guide") }
+    verb := a[1]
+    if verb == "help" || verb == "--help" || verb == "-h" || verb == "--help-json" { verb = "help-json" }
+    if verb == "shot" { shot(a) }
+    else if verb == "help-json" { println(help_json()) }
+    else if verb == "version" { println("{\"ok\":true,\"version\":\"" + VERSION() + "\",\"tool\":\"raster\"}") }
+    else if verb == "guide" { guide() }
+    else { cli_fail(80, "unknown_command", "unknown command: " + verb, "raster help-json") }
+}

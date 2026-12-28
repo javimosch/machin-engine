@@ -7,6 +7,7 @@ One command takes a change to where you look at it, and says how long each step 
     eng loop pc                   # change -> test PC (needs the variables the loop lists under env)
     eng loop page --dry-run       # what would run
     eng guide                     # the manifest format
+    eng phone BUILD --places F    # time a web build at a phone's size (PHONE-CHECK.md)
 
 The game owns the steps, in `game.json` (at its root or in `games/NAME/`): `name`, `root` (relative to the manifest), `needs`, and `loops`, each with `name`, `steps` (`name`, `run`) and optionally `env`, `url`, `serve`.
 

@@ -8,6 +8,7 @@ What is in the repo:
 - **Flight and on-foot game** (`games/flight`, the main test bed): a ship on Jolt physics, landing, eject, first-person combat, enemies and a tank, C4, destruction, a live viewer in the browser.
 - **Alley demo** (`games/alley`, the first stage): a small street scene with the original replay, golden and swarm tools.
 - **`eng`** (`tools/eng`): one command from a change to where you look at it, each step timed ([docs/BUILD-LOOP.md](docs/BUILD-LOOP.md)).
+- **Phone check** (`eng phone`): time a web build at a phone's size on a machine with a graphics card ([docs/PHONE-CHECK.md](docs/PHONE-CHECK.md)).
 - **FSR for Vulkan renderers** (`engine/vk/fsr.h`, optional): smoothing and upscaling on Windows ([docs/FSR.md](docs/FSR.md)). The repo holds no real-time Vulkan renderer yet.
 - **Vulkan stills** (`tools/still`, optional): run a compute shader over a snapshot and get a PNG ([docs/STILL.md](docs/STILL.md)).
 
@@ -72,7 +73,7 @@ Audio loops are not committed either: `assets/audio/render.sh` renders them with
     games/alley/     the alley demo and the replay/swarm tools
     app/             the command catalog and CLI router
     headless/        the sim-only build (sources.txt)
-    tools/           eng, fsr, still
+    tools/           eng, fsr, phone, still
     assets/ jolt/ tests/ docs/
 
 There is no module system: the build scripts hand every `*.src` to machin. `engine/` must not name a game; games may use `engine/`. Not fully clean yet: the replay tools in `games/alley/src` are used by flight too.

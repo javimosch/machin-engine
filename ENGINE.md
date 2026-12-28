@@ -20,7 +20,7 @@ lists what builds without them (`build-headless.sh` -> `eng-sim`). Behaviour is 
 | `games/flight/` | the flight and on-foot game, scenarios, check files |
 | `games/alley/` | the first-stage demo: decor scene reader, frame pipeline, replay, explain, swarm |
 | `app/`, `headless/` | command catalog and router; the sim-only entry |
-| `tools/` | `eng` (the build loop) and `still` (Vulkan stills), each its own binary; FSR fetch and test |
+| `tools/` | `eng` (the build loop; `phone/` is its phone check) and `still` (Vulkan stills), each its own binary; FSR fetch and test |
 
 ## The contract
 A run = f(scene text, plan text, input bitmasks). Camera state is integers (1/16 cm, 1/100 degree). Frames render only at checkpoints,

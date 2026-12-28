@@ -37,6 +37,7 @@ The journal bit table is in `docs/NORTH-STAR.md` (appendix). Pulses (eject, dism
 - `pkill -f pattern` kills your own shell if the pattern is in your command line: use `pkill -x eng-read`.
 
 ## Working rules
+- Queued work is in beads (`br list`, `br show ID`), committed under `.beads/`. This repo is public: `br` records the local folder as `source_repo_path`, so before committing remove that key from `.beads/issues.jsonl`.
 - **This repo is public: never name a private game or project in it.** Agents: that covers files, comments, examples, test data, commit messages, branch names, and issues or PRs (including the ones filed on MT tool repos, which are public too). Write "a game built on ME". Also leave out its content (story, characters, art), private paths and machine names. Before every push, search the outgoing diff and commit messages for them.
 - Branch, small commits, tests green, then push. Do not change committed goldens/recordings unless the visible change is intended; re-record with `golden update` / the record commands in `tests/run.sh` and mention it.
 - One live viewer per machine uses ports 8821-8824; use other ports (`--port N --peers ...`) if one is already running, and never kill another agent's `eng-read`.

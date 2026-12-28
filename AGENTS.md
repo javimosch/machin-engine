@@ -16,6 +16,8 @@ Needs machin >= 0.153 (`machin guide` for the language), Jolt (`sh jolt/build-jo
 ## Tools: MT first
 ME works with [Machin Technologies](https://machin-technologies.intrane.fr/) tools whenever one can do the job. Use them and dogfood them; a gap is an issue on that tool's repo, treated as soon as possible. Read [docs/MT-TOOLS.md](docs/MT-TOOLS.md) before making or changing any asset, sound, effect or content tool.
 
+**Look there before writing by hand.** For any asset or world need (a model, a plant, a rock, a building, a sound, an effect, land data, a character), first check https://machin-technologies.intrane.fr/ and the tool it points to; write your own only when none can do it, and file what was missing.
+
 To get a change in front of your eyes, use `eng loop` ([docs/BUILD-LOOP.md](docs/BUILD-LOOP.md)).
 
 ## Layout

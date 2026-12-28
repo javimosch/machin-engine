@@ -179,11 +179,16 @@ static int gp_word(gp_prog *g, const char *w) {
 static int gp_table_read(void) {
   long n; char *b = (char *)gp_read("shaders/uniforms.txt", &n); if (!b) return -1; gp_prog *g = NULL; int bad = 0; gp.layers = 1; gp.gx = 150; gp.gy = 190;
   for (char *l = b, *next; l && *l && !bad; l = next) { next = strchr(l, '\n'); if (next) *next++ = 0; char a[96], t[16]; int x, y, mo = 0, used = 0;
-    if (sscanf(l, "program %15s %d %d %d%n", a, &x, &y, &mo, &used) >= 3) { if (gp.npr == 32 || x > GP_BLOCK) bad = 1; else { g = &gp.pr[gp.npr++]; strcpy(g->n, a); g->mo = mo; g->size = x; g->weight = 1; if (used) for (char *w = strtok(l + used, " \r"); w; w = strtok(NULL, " \r")) if (gp_word(g, w)) bad = 1; } }
+    if (sscanf(l, " %95s", a) != 1 || a[0] == '#') continue;      /* nothing else is passed over in silence */
+    int program = !strcmp(a, "program"); if (program && sscanf(l, " program %95s", a) != 1) a[0] = 0;
+    if ((program || g) && strlen(a) > 15) { fprintf(stderr, "gp: shaders/uniforms.txt: a name has at most 15 letters: %s\n", a); bad = 1; }
+    else if (sscanf(l, "program %15s %d %d %d%n", a, &x, &y, &mo, &used) >= 3) { if (gp.npr == 32 || x > GP_BLOCK) bad = 1; else { g = &gp.pr[gp.npr++]; strcpy(g->n, a); g->mo = mo; g->size = x; g->weight = 1; if (used) for (char *w = strtok(l + used, " \r"); w; w = strtok(NULL, " \r")) if (gp_word(g, w)) bad = 1; } }
     else if (sscanf(l, "font %95s", a) == 1) strcpy(gp.fontfile, a);
     else if (sscanf(l, "surfaces %95s %d", a, &x) == 2 && x > 0 && x <= 16) { strcpy(gp.surffile, a); gp.layers = x; }
     else if (sscanf(l, "grid %d %d", &x, &y) == 2 && x > 0 && y > 0 && (x + 1) * (y + 1) <= 65536) { gp.gx = x; gp.gy = y; }
-    else if (g && sscanf(l, "%15s %d %15s %d", a, &x, t, &y) == 4) { if (g->nu == 32 || strlen(a) > 15) bad = 1; else { gp_uni *u = &g->u[g->nu++]; strcpy(u->n, a); u->at = x; u->cnt = y ? y : 1; u->type = !strcmp(t, "mat4") ? 16 : !strcmp(t, "mat3") ? 9 : t[0] == 'v' ? t[3] - '0' : 1; } } }
+    else if (g && sscanf(l, "%15s %d %15s %d", a, &x, t, &y) == 4) { if (g->nu == 32 || strlen(a) > 15) bad = 1; else { gp_uni *u = &g->u[g->nu++]; strcpy(u->n, a); u->at = x; u->cnt = y ? y : 1; u->type = !strcmp(t, "mat4") ? 16 : !strcmp(t, "mat3") ? 9 : t[0] == 'v' ? t[3] - '0' : 1; } }
+    else { fprintf(stderr, "gp: shaders/uniforms.txt: not understood: %.60s\n", l); bad = 1; } }
+  for (int i = 0, n_text = 0; i < gp.npr; i++) if (gp.pr[i].kind == GP_TEXT && ++n_text == 2) { fprintf(stderr, "gp: shaders/uniforms.txt: one program of the kind text, not two\n"); bad = 1; }
   free(b); if (bad) fprintf(stderr, "gp: shaders/uniforms.txt: more than the layer holds, or a word it does not know\n"); return bad ? -1 : 0; }
 static int gp_of_kind(int k) { for (int i = 0; i < gp.npr; i++) if (gp.pr[i].kind == k) return i; return -1; }
 static int gp_letters_pipe(void) { int i = gp_of_kind(GP_TEXT); return i < 0 ? 0 : gp_pipe(&gp.pr[i], 0); }      /* the letters first, so that the rest can be waited for on a drawn screen: gp_build */

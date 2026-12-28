@@ -21,7 +21,7 @@ A folder, given to `gp_open`:
 | `shaders/NAME.vert.spv`, `NAME.frag.spv` | one pair per program; `NAME.m.*` too for the FSR way |
 | `mesh/NAME.swm`, `mesh/NAME.tab` | shapes (`gp_mesh`) and rows of 8 numbers (`gp_table`) |
 
-`shaders/uniforms.txt`, one program per line followed by one line per number:
+`shaders/uniforms.txt`, one program per line followed by one line per number. Names have at most 15 letters; blank lines and lines starting with `#` are comments; any other line that is not understood is an error:
 
 ```
 program NAME SIZE ? MOTION words...
@@ -32,7 +32,7 @@ SIZE is the bytes of its uniform block (at most 1600), the next field is read an
 twice (now and one picture ago). The words:
 
 - what it draws: `mesh` (default) `full` (one triangle over the picture) `grid` `dust` (instanced quads, `gp_puffs`)
-  `boxes` (36 vertices per row of table 0) `strip` (four corners) `points` (table 1) `text`
+  `boxes` (36 vertices per row of table 0) `strip` (four corners) `points` (table 1) `text` (one program only)
 - how: `depth` (shadow maps only) `bake` (paints a sky) `atopen` (painted once by `gp_open`) `glow` (blended, leaves depth)
   `cull` `nocolor`
 - `w=N`: how long it takes to build against the others; the slowest are built first.

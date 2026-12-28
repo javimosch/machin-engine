@@ -22,4 +22,13 @@ echo "$o" | grep -q '"ok":true' || fail "shot: $o"
 cp "$D/shaders/uniforms.txt" "$T/u"; sed -i 's/^program sky 64 1 0 full/program sky 64 1 0 ful/' "$D/shaders/uniforms.txt"
 err 105 shot "$D" "$T/a.png"
 cp "$T/u" "$D/shaders/uniforms.txt"
+# nothing in uniforms.txt is passed over in silence, and there is one program for letters
+refused(){ cp "$T/u" "$D/shaders/uniforms.txt"; printf '%s\n' "$@" >> "$D/shaders/uniforms.txt"; o=$("$R" shot "$D" "$T/a.png" --size 480x270 2>"$T/err"); [ $? -eq 105 ] && grep -q 'uniforms.txt' "$T/err" || fail "should be refused: $*"; }
+refused 'program a_name_that_is_too_long 16 1 0 full'
+refused 'program abcdefghijklmno12 16 1 0 full'
+refused 'a_number_with_a_long_name 0 vec3 0'
+refused 'gird 10 10'
+refused 'program text2 16 1 0 text' 'px 0 vec2 0'
+cp "$T/u" "$D/shaders/uniforms.txt"; printf '\n# a comment\n' >> "$D/shaders/uniforms.txt"
+"$R" shot "$D" "$T/a.png" --size 480x270 >/dev/null || fail "blank lines and comments are allowed"
 echo ok

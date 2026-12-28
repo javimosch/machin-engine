@@ -6,20 +6,21 @@ Everything else (genre, graphics, platform) is a means. If a feature makes an ag
 
 ## Principles
 1. **A run is a pure function.** Scenario + integer input journal -> state. No clocks, no unseeded randomness. A bug report is a journal; a fix is verified by replaying it.
-2. **Everything checkable from a command line.** Build, test, still image at tick N, state line per tick, hash per tick. No agent should need a window to know if a change worked.
+2. **Headless first.** Everything that happens is checkable from a command line: events and why, state by name, check files, hashes. The sim builds and runs without a renderer. A still is for lighting, art, readability and feel; needing one to answer a behaviour question means a query is missing.
 3. **State is small, integer and hashable.** One `world_hash` covers all sim state; it is compared between the CLI and the live server and between machines. New state that is not hashed does not exist.
 4. **Scenarios are data.** Worlds, units and starts are text (decor `.dec` -> `plan.json`), reviewable in a diff, not code.
-5. **Cheap to read, cheap to edit.** One file per system, no annotations, no module system (machin). A cold agent reads README + ENGINE + AGENTS (~3k tokens) and finishes a typical task in 4-10 tool calls.
+5. **Cheap to read, cheap to edit.** One file per system, no annotations, no module system (machin). A cold agent reads README + ENGINE + AGENTS (~4k tokens) and finishes a typical task in 4-10 tool calls.
 6. **Honest measurement.** Report cost as tokens x tries on named tasks, with the baseline and the limits stated. A claim without a measurement is a hypothesis.
 
 ## What "good" looks like (targets, not yet all met)
-| Measure | Today | Target |
+| Measure | Last measured | Target |
 |---|---|---|
-| Build after an edit | ~26 s (whole program through C) | < 5 s (incremental) |
-| Test suite | ~1 min, 49 checks | same, parallel, < 20 s |
-| Frame (352x192 software, scene with units) | ~15 ms | stay < 20 ms with 20+ units (needs LOD) |
-| Cold agent, typical task | ~50k tokens, 4-10 calls (6 tasks, n=1) | halve it with better introspection |
-| Replay agrees across machines | yes (x86-64, 2 machines) | also CI on a clean machine |
+| Build after an edit, sim only (`build-headless.sh`) | ~9 s (24 Dec, busy 8-core laptop) | < 5 s |
+| Build after an edit, everything (`build.sh`) | 114-165 s (same day and machine) | < 5 s (incremental) |
+| Test suite | ~100 s, 62 checks (same) | parallel, < 20 s |
+| Frame (352x192 software, scene with units) | ~15 ms (22 Dec) | stay < 20 ms with 20+ units (needs LOD) |
+| Cold agent, typical task | ~50k tokens, 4-10 calls (22 Dec, 6 tasks, n=1) | halve it |
+| Replay agrees across machines | yes (22 Dec, x86-64, 2 machines) | also CI on a clean machine |
 | Hot reload of scripts/scenarios | no | yes, same journal keeps replaying |
 
 ## Not goals

@@ -1,6 +1,6 @@
 # Roadmap
 
-Status as of 2026-12-22. Each stage ends with tests, goldens and a frame-time check. Order is intent, not a promise.
+Status as of 2026-12-24. Each stage ends with tests, goldens and a frame-time check. Order is intent, not a promise.
 
 ## Done
 - **Engine seed:** software 3D, replay/verify/golden/explain/swarm, parallel renderers, serve-path hash test.
@@ -10,16 +10,22 @@ Status as of 2026-12-22. Each stage ends with tests, goldens and a frame-time ch
 - **Scenarios as data:** `.dec` -> `plan.json` -> engine, with `hovertank`, `soldier`, `mast`, `player`, `ship`.
 - **Rigged humanoids:** SKN1 skins (machin-carto-bauges), soldiers and third-person player.
 - **Repo:** folder split (`engine/`, `games/`, `app/`), AGENTS.md, public.
+- **CLI for agents:** command catalog, `help-json`, embedded `guide`, typed errors.
+- **Headless first:** named state, events with causes, `.check` files, sim-only build.
+- **Loop:** `eng` runs a game's edit-to-see steps and times them.
+- **FSR:** optional header for Vulkan renderers (Windows).
 
 ## Next (small, in order)
-1. **Enemy patrols and line of sight** (soldiers walk routes from scenario data; vision cone + occlusion by terrain/structures).
-2. More enemies per scenario; LOD for skinned figures (4,340 tris each today).
+1. **Build speed:** the full build is the loop bottleneck (per-file or incremental builds; `eng` skipping unchanged steps; version stamps in builds).
+2. **Enemy patrols and line of sight** (soldiers walk routes from scenario data; vision cone + occlusion by terrain/structures).
 3. Wire scenario `hear_walk/run/shot` keys into the AI (currently reported as unused).
-4. Soldier-specific model and clips (idle, aim, run, crouch) through the forma/ossature/elan pipeline.
-5. Introspection API: JSON trace of any state field per tick, `why` explanations for AI decisions, per-system timings.
-6. Build speed: per-file or incremental builds (the loop bottleneck).
+4. More enemies per scenario; LOD for skinned figures (4,340 tris each today).
+5. Soldier-specific model and clips (idle, aim, run, crouch).
+6. Per-system timings for the flight game, and text checks for games other than flight.
 
 ## Then
+- **A shared Vulkan renderer** in `engine/`, beside the software one, view only.
+- **Web packaging** and its checks.
 - **World from terroir data** behind `tr_height`, with the procedural generator as detail/fallback.
 - **Layering:** move replay/hash helpers to `engine/`, split `Ship` into world state and player state, then decide on two repos.
 - **Hot reload** of scenarios and scripts with the journal still replaying.

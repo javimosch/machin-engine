@@ -28,6 +28,7 @@ From the MT site on 24 December 2026. Check the site for the current list and ve
 | Clouds | [machin-clouds](https://github.com/javimosch/machin-clouds) | MIT |
 | Ocean | [machin-ocean](https://github.com/javimosch/machin-ocean) | MIT |
 | Grass | [OpenGrass](https://github.com/javimosch/opengrass) | MIT |
+| Looking at and timing a rendered scene, reading very long shader or C lines (experimental: savings not measured) | [coulisse](https://github.com/javimosch/coulisse) | MIT |
 
 "Noncommercial" is PolyForm Noncommercial 1.0.0: a commercial game, including its assets, needs a paid licence.
 

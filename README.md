@@ -8,7 +8,8 @@ What is in the repo:
 - **Flight and on-foot game** (`games/flight`, the main test bed): a ship on Jolt physics, landing, eject, first-person combat, enemies and a tank, C4, destruction, a live viewer in the browser.
 - **Alley demo** (`games/alley`, the first stage): a small street scene with the original replay, golden and swarm tools.
 - **`eng`** (`tools/eng`): one command from a change to where you look at it, each step timed ([docs/BUILD-LOOP.md](docs/BUILD-LOOP.md)).
-- **FSR for Vulkan renderers** (`engine/vk/fsr.h`, optional): smoothing and upscaling on Windows ([docs/FSR.md](docs/FSR.md)). The repo holds no Vulkan renderer of its own yet.
+- **FSR for Vulkan renderers** (`engine/vk/fsr.h`, optional): smoothing and upscaling on Windows ([docs/FSR.md](docs/FSR.md)). The repo holds no real-time Vulkan renderer yet.
+- **Vulkan stills** (`tools/still`, optional): run a compute shader over a snapshot and get a PNG ([docs/STILL.md](docs/STILL.md)).
 
 ## Quick start
 
@@ -66,12 +67,12 @@ Audio loops are not committed either: `assets/audio/render.sh` renders them with
 
     engine/          game-agnostic: CLI errors, png, software raster, r3d, glTF loader, font, FX flipbooks, skinned rigs
     engine/world/    terrain, clipmap, sky, water, trees, grass (the height function is still this world's)
-    engine/vk/       fsr.h
+    engine/vk/       fsr.h, still.h
     games/flight/    the flight and on-foot game, scenarios (*.dec -> plans/), checks/. Also holds the `Ship` state struct every system hangs off
     games/alley/     the alley demo and the replay/swarm tools
     app/             the command catalog and CLI router
     headless/        the sim-only build (sources.txt)
-    tools/           eng, fsr
+    tools/           eng, fsr, still
     assets/ jolt/ tests/ docs/
 
 There is no module system: the build scripts hand every `*.src` to machin. `engine/` must not name a game; games may use `engine/`. Not fully clean yet: the replay tools in `games/alley/src` are used by flight too.

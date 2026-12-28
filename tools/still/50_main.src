@@ -1,0 +1,237 @@
+// still: render a snapshot with a Vulkan compute shader into a PNG, or one PNG per record (engine/vk/still.h).
+// Its own binary (build-still.sh), so eng-read stays headless and builds without Vulkan headers.
+
+extern "still" {
+  header "@STILL_H@"
+  fn st_init() int
+  fn st_device_name() string
+  fn st_setup(int, int, string, string, int) int
+  fn st_tile(int, int, int, int) int
+  fn st_pixels() int
+  fn st_buffer_bytes() int
+  fn st_poke(int, int, int) int
+  fn st_peak_ram() int
+  fn st_device_local_bytes() int
+}
+
+func VERSION() (v) { v = "0.1.0" }
+
+func gpu_fail(kind, msg, rc) { cli_fail(105, kind, msg + " (" + str(rc) + ")", "still guide") }
+
+// pass 0 covers the picture in tiles of 128 px (workgroups of 8x8). With post: passes 1..7 at quarter size, then pass 8 in tiles.
+func tiles(push, w, h, pass) {
+    poke_i32(push, 20, pass)
+    ty := 0
+    while ty < h {
+        tx := 0
+        while tx < w {
+            poke_i32(push, 8, tx)
+            poke_i32(push, 12, ty)
+            rc := st_tile(push, 24, 16, 16)
+            if rc != 0 { gpu_fail("dispatch_failed", "the dispatch failed", rc) }
+            tx = tx + 128
+        }
+        ty = ty + 128
+    }
+}
+
+func frame(push, w, h, post) {
+    tiles(push, w, h, 0)
+    if post == 0 { return }
+    poke_i32(push, 8, 0)
+    poke_i32(push, 12, 0)
+    p := 1
+    while p < 8 {
+        poke_i32(push, 20, p)
+        rc := st_tile(push, 24, (w / 4 + 7) / 8, (h / 4 + 7) / 8)
+        if rc != 0 { gpu_fail("dispatch_failed", "a post pass failed", rc) }
+        p = p + 1
+    }
+    tiles(push, w, h, 8)
+}
+
+func save(path, w, h) {
+    px := st_pixels()
+    n := w * h
+    rgb := []int{}
+    i := 0
+    while i < n {
+        rgb = append(rgb, peek_u8(px, i * 4) * 65536 + peek_u8(px, i * 4 + 1) * 256 + peek_u8(px, i * 4 + 2))
+        i = i + 1
+    }
+    if write_file_bytes(path, png_bytes(w, h, rgb)) < 0 { cli_fail(92, "not_found", "cannot write " + path, "") }
+}
+
+func pad4(n) (s) {
+    s = str(n)
+    while len(s) < 4 { s = "0" + s }
+}
+
+// a whole number in [lo, hi], or a typed error
+func num(name, v, lo, hi) (n) {
+    bad := len(v) == 0 || len(v) > 9
+    i := 0
+    while !bad && i < len(v) {
+        if v[i:i + 1] < "0" || v[i:i + 1] > "9" { bad = true }
+        i = i + 1
+    }
+    n = 0
+    if !bad { n = parse_int(v) }
+    if bad || n < lo || n > hi { cli_fail(85, "invalid_value", name + " wants a whole number from " + str(lo) + " to " + str(hi) + ", got: " + v, "still help-json") }
+}
+
+func help_json() (s) {
+    s = "{\"version\":\"" + VERSION() + "\",\"tool\":\"still\",\"output\":\"json\",\"commands\":{"
+    s = s + "\"render\":{\"args\":[\"SNAPSHOT\",\"SHADER.spv\",\"OUT\"],\"flags\":[\"--size WxH\",\"--spp N\",\"--post\",\"--frames FILE\",\"--record BYTES\",\"--head BYTES\",\"--first N\",\"--count N\"],\"auth\":false,\"desc\":\"one PNG, or one per record with --frames (OUT is then a prefix)\"},"
+    s = s + "\"guide\":{\"args\":[],\"flags\":[\"--human\"],\"auth\":false,\"desc\":\"the shader and file contract\"},"
+    s = s + "\"help-json\":{\"args\":[],\"flags\":[],\"auth\":false,\"desc\":\"this catalog\"},"
+    s = s + "\"version\":{\"args\":[],\"flags\":[],\"auth\":false,\"desc\":\"tool version\"}},"
+    s = s + "\"exit_codes\":{\"0\":\"ok\",\"80\":\"bad arguments\",\"82\":\"missing argument\",\"85\":\"bad value\",\"92\":\"not found\",\"105\":\"Vulkan failed\"}}"
+}
+
+func guide_lines() (g) {
+    g = []string{}
+    g = append(g, "SNAPSHOT: any file of 256 bytes or more. The shader reads it as storage buffer 1; its layout is between you and your shader.")
+    g = append(g, "SHADER.spv: a compute shader, local size 8x8, entry main. Buffer 0 is the picture (one uint per point), buffer 1 the snapshot.")
+    g = append(g, "Push constants, 24 bytes: int w, h, tile_x, tile_y, spp, pass. Skip points outside w x h: tiles are 128 px.")
+    g = append(g, "Pass 0 draws every tile and must leave RGBA8 in buffer 0 at y * w + x. With --post, passes 1..7 run once over a quarter-size grid and pass 8 over every tile writes the RGBA8; buffer 0 has room for five quarter-size pictures after the frame.")
+    g = append(g, "--frames FILE: fixed records of --record bytes. Of each, the first --head bytes go to the start of the snapshot and the rest to byte 256.")
+    g = append(g, "Example: tools/still/example draws the terrain of 'eng-read hq-export'. A picture is view only: nothing of it enters the sim.")
+}
+
+func guide(a) {
+    g := guide_lines()
+    i := 0
+    if has_flag(a, "--human") {
+        println("# still")
+        while i < len(g) {
+            println("- " + g[i])
+            i = i + 1
+        }
+        return
+    }
+    parts := []string{}
+    while i < len(g) {
+        parts = append(parts, json(g[i]))
+        i = i + 1
+    }
+    println("{\"ok\":true,\"version\":\"" + VERSION() + "\",\"tool\":\"still\",\"guide\":[" + join(parts, ",") + "]}")
+}
+
+func has_flag(a, name) (r) {
+    r = false
+    k := 0
+    while k < len(a) {
+        if a[k] == name { r = true }
+        k = k + 1
+    }
+}
+
+func render(a) {
+    size := "1920x1080"
+    spp_s := "9"
+    frames := ""
+    rec_s := "24"
+    head_s := "24"
+    first_s := "0"
+    count_s := "0"
+    post := 0
+    pos := []string{}
+    i := 2
+    while i < len(a) {
+        t := a[i]
+        if t == "--post" {
+            post = 1
+        } else if t == "--json" || t == "--yes" || t == "-y" || t == "--no-interactive" {
+        } else if t == "--size" || t == "--spp" || t == "--frames" || t == "--record" || t == "--head" || t == "--first" || t == "--count" {
+            if i + 1 >= len(a) { cli_fail(82, "missing_argument", "missing value for " + t, "still help-json") }
+            i = i + 1
+            if t == "--size" { size = a[i] }
+            if t == "--spp" { spp_s = a[i] }
+            if t == "--frames" { frames = a[i] }
+            if t == "--record" { rec_s = a[i] }
+            if t == "--head" { head_s = a[i] }
+            if t == "--first" { first_s = a[i] }
+            if t == "--count" { count_s = a[i] }
+        } else if len(t) > 1 && t[0:1] == "-" {
+            cli_fail(80, "invalid_argument", "unknown argument: " + t, "still help-json")
+        } else {
+            pos = append(pos, t)
+        }
+        i = i + 1
+    }
+    if len(pos) < 3 { cli_fail(82, "missing_argument", "want SNAPSHOT SHADER.spv OUT", "still help-json") }
+    if len(pos) > 3 { cli_fail(80, "invalid_argument", "unknown argument: " + pos[3], "still help-json") }
+    wh := split(size, "x")
+    if len(wh) != 2 { cli_fail(85, "invalid_value", "--size wants WxH, got: " + size, "still help-json") }
+    w := num("width", wh[0], 8, 8192)
+    h := num("height", wh[1], 8, 8192)
+    spp := num("--spp", spp_s, 1, 4096)
+    snap := len(read_file_bytes(pos[0]))
+    if snap == 0 { cli_fail(92, "not_found", "no snapshot file, or an empty one: " + pos[0], "") }
+    if snap < 256 { cli_fail(85, "invalid_value", "a snapshot has at least 256 bytes: " + pos[0], "still guide") }
+    code := read_file_bytes(pos[1])
+    if len(code) == 0 { cli_fail(92, "not_found", "no shader file, or an empty one: " + pos[1], "") }
+    if len(code) < 20 || len(code) % 4 != 0 || to_hex(bytes_sub(code, 0, 4)) != "03022307" { cli_fail(85, "invalid_value", "not a SPIR-V file: " + pos[1], "glslangValidator -V shader.comp -o shader.spv") }
+
+    // records are checked before the card is touched
+    rec := 0
+    head := 0
+    first := 0
+    last := 0
+    fr := 0
+    if len(frames) > 0 {
+        rec = num("--record", rec_s, 4, 16777216)
+        head = num("--head", head_s, 0, rec)
+        first = num("--first", first_s, 0, 999999999)
+        count := num("--count", count_s, 0, 999999999)
+        fb := read_file_bytes(frames)
+        if len(fb) == 0 { cli_fail(92, "not_found", "no frames file, or an empty one: " + frames, "") }
+        total := len(fb) / rec
+        last = total
+        if count > 0 && first + count < total { last = first + count }
+        if last <= first { cli_fail(85, "invalid_value", "no such frames: " + str(total) + " records in " + frames, "") }
+        fr = alloc(len(fb) + 4)
+        poke_bytes(fr, 0, fb)
+    }
+
+    t0 := now_ms()
+    rc := st_init()
+    if rc != 0 { gpu_fail("no_vulkan", "Vulkan did not start", rc) }
+    rc = st_setup(w, h, pos[0], pos[1], 24)
+    if rc != 0 { gpu_fail("setup_failed", "the pipeline could not be set up", rc) }
+    push := alloc(24)
+    poke_i32(push, 0, w)
+    poke_i32(push, 4, h)
+    poke_i32(push, 16, spp)
+    t1 := now_ms()
+    common := ",\"device\":" + json(st_device_name()) + ",\"w\":" + str(w) + ",\"h\":" + str(h) + ",\"spp\":" + str(spp) + ",\"setup_ms\":" + str(t1 - t0)
+    if len(frames) > 0 {
+        k := first
+        while k < last {
+            if head > 0 && st_poke(0, fr + k * rec, head) != 0 { cli_fail(85, "invalid_value", "--head is larger than the snapshot", "still guide") }
+            if rec > head && st_poke(256, fr + k * rec + head, rec - head) != 0 { cli_fail(85, "invalid_value", "a record does not fit in the snapshot", "still guide") }
+            frame(push, w, h, post)
+            save(pos[2] + pad4(k) + ".png", w, h)
+            k = k + 1
+        }
+        println("{\"ok\":true,\"frames\":" + str(last - first) + ",\"first\":" + str(first) + ",\"out\":" + json(pos[2]) + common + ",\"render_ms\":" + str(now_ms() - t1) + ",\"peak_ram_bytes\":" + str(st_peak_ram()) + "}")
+        return
+    }
+    frame(push, w, h, post)
+    t2 := now_ms()
+    save(pos[2], w, h)
+    println("{\"ok\":true,\"out\":" + json(pos[2]) + common + ",\"render_ms\":" + str(t2 - t1) + ",\"write_ms\":" + str(now_ms() - t2) + ",\"buffer_bytes\":" + str(st_buffer_bytes()) + ",\"device_local_bytes\":" + str(st_device_local_bytes()) + ",\"peak_ram_bytes\":" + str(st_peak_ram()) + "}")
+}
+
+func main() {
+    a := args()
+    if len(a) < 2 { cli_fail(82, "missing_argument", "no command", "still guide") }
+    verb := a[1]
+    if verb == "help" || verb == "--help" || verb == "-h" || verb == "--help-json" { verb = "help-json" }
+    if verb == "render" { render(a) }
+    else if verb == "help-json" { println(help_json()) }
+    else if verb == "version" { println("{\"ok\":true,\"version\":\"" + VERSION() + "\",\"tool\":\"still\"}") }
+    else if verb == "guide" { guide(a) }
+    else { cli_fail(80, "unknown_command", "unknown command: " + verb, "still help-json") }
+}

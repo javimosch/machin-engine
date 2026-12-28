@@ -19,7 +19,7 @@ ME works with [Machin Technologies](https://machin-technologies.intrane.fr/) too
 To get a change in front of your eyes, use `eng loop` ([docs/BUILD-LOOP.md](docs/BUILD-LOOP.md)).
 
 ## Layout
-`engine/` game-agnostic (raster, png, glb, font, FX flipbooks, skinned rigs), `engine/world/` terrain/sky/water/trees/grass, `games/flight/` the spaceship + on-foot game, `games/alley/` the first-stage demo and its replay/swarm tools, `app/50_main.src` the CLI router, `engine/vk/fsr.h` optional FSR, `tools/` (`eng`, `fsr`). One game binary; `eng` is its own. Files are numbered only to sort; there is no module system, every function is global.
+`engine/` game-agnostic (raster, png, glb, font, FX flipbooks, skinned rigs), `engine/world/` terrain/sky/water/trees/grass, `games/flight/` the spaceship + on-foot game, `games/alley/` the first-stage demo and its replay/swarm tools, `app/50_main.src` the CLI router, `engine/vk/` optional Vulkan headers (FSR, stills), `tools/` (`eng`, `fsr`, `still`). One game binary; `eng` and `still` are their own. Files are numbered only to sort; there is no module system, every function is global.
 CLI: every command needs a row in `app/10_catalog.src` (it validates argv and prints `help-json`); errors go through `cli_fail(code, type, message, hint)` in `engine/05_cli.src`, never a bare `exit(1)`.
 Rule: `engine/` must not name a game; games may use `engine/`. Put new game code under `games/<name>/`, new generic code under `engine/`.
 

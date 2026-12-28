@@ -13,3 +13,5 @@ tests/golden/diff_*.png
 !assets/fx/*.png
 eng-sim
 /eng
+/still
+*.spv

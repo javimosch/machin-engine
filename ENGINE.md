@@ -1,8 +1,8 @@
 # machin-engine: architecture and API note
 
 Goal: a game engine whose development loop is cheap for AI agents (tokens x tries), written in machin (MFL). Headless, deterministic,
-software-rendered. A Vulkan renderer is planned as a second renderer behind the same snapshot contract; only `engine/vk/fsr.h` is here
-today. Direction: [docs/VISION.md](docs/VISION.md), [docs/NORTH-STAR.md](docs/NORTH-STAR.md), [docs/ROADMAP.md](docs/ROADMAP.md).
+software-rendered. A Vulkan renderer is planned as a second renderer behind the same snapshot contract; what is here today is
+`engine/vk/fsr.h` and a host for offline stills (`engine/vk/still.h`). Direction: [docs/VISION.md](docs/VISION.md), [docs/NORTH-STAR.md](docs/NORTH-STAR.md), [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ## Sim and view
 The sim is integer state stepped from inputs; drawing only reads it. `*_view.src` and render files hold drawing, `headless/sources.txt`
@@ -16,11 +16,11 @@ lists what builds without them (`build-headless.sh` -> `eng-sim`). Behaviour is 
 |---|---|
 | `engine/` | CLI errors, PNG, software raster and r3d, glTF loader, font, flipbook FX, skinned rigs: names no game |
 | `engine/world/` | terrain, clipmap, sky, water, trees, grass, terrain textures |
-| `engine/vk/` | `fsr.h`, optional, view only ([docs/FSR.md](docs/FSR.md)) |
+| `engine/vk/` | `fsr.h`, `still.h`: optional, view only ([docs/FSR.md](docs/FSR.md), [docs/STILL.md](docs/STILL.md)) |
 | `games/flight/` | the flight and on-foot game, scenarios, check files |
 | `games/alley/` | the first-stage demo: decor scene reader, frame pipeline, replay, explain, swarm |
 | `app/`, `headless/` | command catalog and router; the sim-only entry |
-| `tools/` | `eng` (the build loop, separate binary), FSR fetch and test |
+| `tools/` | `eng` (the build loop) and `still` (Vulkan stills), each its own binary; FSR fetch and test |
 
 ## The contract
 A run = f(scene text, plan text, input bitmasks). Camera state is integers (1/16 cm, 1/100 degree). Frames render only at checkpoints,

@@ -23,5 +23,5 @@ It buys, in one design: replay, bug reports as journals, golden-frame regression
 
 ## Open questions
 - When does the engine/game split become two repos (a stable engine API, a second game)?
-- Rendering: the software renderer is the one in this repo. A Vulkan renderer that games can share is planned behind the same snapshot contract; today only the optional [FSR header](FSR.md) for it is here. WebGPU preview: open.
+- Rendering: the software renderer is the one in this repo. A Vulkan renderer that games can share is planned behind the same snapshot contract; today only the optional [FSR header](FSR.md) for it and a [host for offline stills](STILL.md) are here. WebGPU preview: open.
 - Networking: lockstep over the journal first; relay servers later.

@@ -17,7 +17,19 @@ Status as of 2026-12-28. Each stage ends with tests, goldens and a frame-time ch
 - **Vulkan stills:** `tools/still` runs a compute shader over a snapshot.
 - **Phone check:** `eng phone` times a web build at a phone's size.
 
-## Next (small, in order)
+## Now: everything reusable lives in ME
+The goal: any codebase that builds on ME reuses its features, and the line between engine and game is clear.
+
+**A feature counts as moved only when a game builds it from ME and has deleted its own copy.**
+
+1. **Raster layer** (Vulkan), with an example of ME's own.
+2. **A small library that knows nothing of game state:** run-length input journal, state hash, test runner (record, replay against pinned results, many seeded runs).
+3. **What games share:** mesh kit and light baking with its packed format; window, start-up, pause and settings pages, key handling; screenshot and film modes; on-screen text; sound; effects; browser test and packing tools.
+4. **One browser renderer**, once two uses of it have agreed inside a game.
+
+How a game adopts it: at the start of a new piece of work, never in the middle of one; by ME commit, with a one-line way back; with no change to recorded runs or reference pictures and no worse frame time or memory. Every module has a prefix of its own (machin has no modules: all names are global), a headless test, and the example as its first user. `engine/` names no game.
+
+## Next for ME's own games
 1. **Build speed:** the full build is the loop bottleneck (per-file or incremental builds; `eng` skipping unchanged steps; version stamps in builds).
 2. **Enemy patrols and line of sight** (soldiers walk routes from scenario data; vision cone + occlusion by terrain/structures).
 3. Wire scenario `hear_walk/run/shot` keys into the AI (currently reported as unused).
@@ -26,7 +38,6 @@ Status as of 2026-12-28. Each stage ends with tests, goldens and a frame-time ch
 6. Per-system timings for the flight game, and text checks for games other than flight.
 
 ## Then
-- **A shared Vulkan renderer** in `engine/`, beside the software one, view only.
 - **Web packaging** and its checks (the phone timing is done, packaging is not).
 - **World from terroir data** behind `tr_height`, with the procedural generator as detail/fallback.
 - **Layering:** move replay/hash helpers to `engine/`, split `Ship` into world state and player state, then decide on two repos.

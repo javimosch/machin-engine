@@ -94,7 +94,8 @@ func guide_lines() (g) {
     g = append(g, "SNAPSHOT: any file of 256 bytes or more. The shader reads it as storage buffer 1; its layout is between you and your shader.")
     g = append(g, "SHADER.spv: a compute shader, local size 8x8, entry main. Buffer 0 is the picture (one uint per point), buffer 1 the snapshot.")
     g = append(g, "Push constants, 24 bytes: int w, h, tile_x, tile_y, spp, pass. Skip points outside w x h: tiles are 128 px.")
-    g = append(g, "Pass 0 draws every tile and must leave RGBA8 in buffer 0 at y * w + x. With --post, passes 1..7 run once over a quarter-size grid and pass 8 over every tile writes the RGBA8; buffer 0 has room for five quarter-size pictures after the frame.")
+    g = append(g, "Pass 0 draws every tile and must leave RGBA8 in buffer 0 at y * w + x. With --post (width and height then multiples of 4), passes 1..7 run once over a quarter-size grid and pass 8 over every tile writes the RGBA8; buffer 0 has room for five quarter-size pictures after the frame.")
+    g = append(g, "Contract 1: the 24 push bytes, the two buffers and the passes stay as written here; a change to them gets a new number.")
     g = append(g, "--frames FILE: fixed records of --record bytes. Of each, the first --head bytes go to the start of the snapshot and the rest to byte 256.")
     g = append(g, "Example: tools/still/example draws the terrain of 'eng-read hq-export'. A picture is view only: nothing of it enters the sim.")
 }
@@ -167,6 +168,7 @@ func render(a) {
     w := num("width", wh[0], 8, 8192)
     h := num("height", wh[1], 8, 8192)
     spp := num("--spp", spp_s, 1, 4096)
+    if post == 1 && (w % 4 != 0 || h % 4 != 0) { cli_fail(85, "invalid_value", "with --post the width and height are multiples of 4, got: " + size, "still guide") }
     snap := len(read_file_bytes(pos[0]))
     if snap == 0 { cli_fail(92, "not_found", "no snapshot file, or an empty one: " + pos[0], "") }
     if snap < 256 { cli_fail(85, "invalid_value", "a snapshot has at least 256 bytes: " + pos[0], "still guide") }
@@ -211,8 +213,11 @@ func render(a) {
         while k < last {
             if head > 0 && st_poke(0, fr + k * rec, head) != 0 { cli_fail(85, "invalid_value", "--head is larger than the snapshot", "still guide") }
             if rec > head && st_poke(256, fr + k * rec + head, rec - head) != 0 { cli_fail(85, "invalid_value", "a record does not fit in the snapshot", "still guide") }
-            frame(push, w, h, post)
-            save(pos[2] + pad4(k) + ".png", w, h)
+            // the picture's integers and PNG are freed with each record, so a long sequence does not grow
+            arena {
+                frame(push, w, h, post)
+                save(pos[2] + pad4(k) + ".png", w, h)
+            }
             k = k + 1
         }
         println("{\"ok\":true,\"frames\":" + str(last - first) + ",\"first\":" + str(first) + ",\"out\":" + json(pos[2]) + common + ",\"render_ms\":" + str(now_ms() - t1) + ",\"peak_ram_bytes\":" + str(st_peak_ram()) + "}")

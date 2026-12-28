@@ -27,7 +27,7 @@
  X(vkMapMemory) X(vkCreateShaderModule) X(vkCreateDescriptorSetLayout) X(vkCreatePipelineLayout) \
  X(vkCreateComputePipelines) X(vkCreateDescriptorPool) X(vkAllocateDescriptorSets) X(vkUpdateDescriptorSets) \
  X(vkCreateCommandPool) X(vkAllocateCommandBuffers) X(vkBeginCommandBuffer) X(vkCmdBindPipeline) \
- X(vkCmdBindDescriptorSets) X(vkCmdPushConstants) X(vkCmdDispatch) X(vkEndCommandBuffer) X(vkQueueSubmit) \
+ X(vkCmdBindDescriptorSets) X(vkCmdPushConstants) X(vkCmdDispatch) X(vkCmdPipelineBarrier) X(vkEndCommandBuffer) X(vkQueueSubmit) \
  X(vkQueueWaitIdle) X(vkResetCommandBuffer)
 #define ST_DECL(f) static PFN_##f st_##f;
 ST_FNS(ST_DECL)
@@ -122,7 +122,7 @@ static int64_t st_setup(int64_t w, int64_t h, const char *snap, const char *spv,
   ST_CK(st_vkCreatePipelineLayout(st.dev, &pli, NULL, &st.pl));
   VkComputePipelineCreateInfo cp = { VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO };
   cp.stage.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO; cp.stage.stage = VK_SHADER_STAGE_COMPUTE_BIT; cp.stage.module = sm; cp.stage.pName = "main"; cp.layout = st.pl;
-  /* AMD's compiler takes ~30 s on this shader with optimisation and ~7 s without, for the same render time. */
+  /* AMD's compiler took ~30 s on a large shader with optimisation and ~7 s without, for the same render time. */
   if (!getenv("STILL_OPT")) cp.flags = VK_PIPELINE_CREATE_DISABLE_OPTIMIZATION_BIT;
   ST_CK(st_vkCreateComputePipelines(st.dev, VK_NULL_HANDLE, 1, &cp, NULL, &st.pipe));
   VkDescriptorPoolSize ps = { VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 2 };
@@ -146,6 +146,9 @@ static int64_t st_tile(int64_t push_ptr, int64_t pushsz, int64_t gx, int64_t gy)
   st_vkCmdBindDescriptorSets(st.cb, VK_PIPELINE_BIND_POINT_COMPUTE, st.pl, 0, 1, &st.ds, 0, NULL);
   st_vkCmdPushConstants(st.cb, st.pl, VK_SHADER_STAGE_COMPUTE_BIT, 0, (uint32_t)pushsz, (const void*)(intptr_t)push_ptr);
   st_vkCmdDispatch(st.cb, (uint32_t)gx, (uint32_t)gy, 1);
+  /* the host reads the picture from mapped memory: make the shader's writes visible to it */
+  VkMemoryBarrier mb = { VK_STRUCTURE_TYPE_MEMORY_BARRIER }; mb.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT; mb.dstAccessMask = VK_ACCESS_HOST_READ_BIT;
+  st_vkCmdPipelineBarrier(st.cb, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_HOST_BIT, 0, 1, &mb, 0, NULL, 0, NULL);
   ST_CK(st_vkEndCommandBuffer(st.cb));
   VkSubmitInfo si = { VK_STRUCTURE_TYPE_SUBMIT_INFO }; si.commandBufferCount = 1; si.pCommandBuffers = &st.cb;
   ST_CK(st_vkQueueSubmit(st.q, 1, &si, VK_NULL_HANDLE));

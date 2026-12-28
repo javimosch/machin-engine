@@ -37,4 +37,10 @@ o=$("$S" render "$T/snap" $SPV "$T/f" --size 160x90 --spp 1 --frames "$T/frames"
 cmp -s "$T/a.png" "$T/f0000.png" || fail "record 0 should draw the snapshot's own camera"
 cmp -s "$T/a.png" "$T/f0001.png" && fail "record 1 moves the camera, the picture should change"
 err 85 render "$T/snap" $SPV "$T/f" --frames "$T/frames" --first 5
+err 85 render "$T/snap" $SPV "$T/a.png" --size 162x90 --post
+# a long sequence must not grow: the peak of 40 frames stays near the peak of 2
+python3 -I -c 'import sys; a=open(sys.argv[1],"rb").read(); open(sys.argv[2],"wb").write(a*20)' "$T/frames" "$T/frames40"
+peak(){ "$S" render "$T/snap" $SPV "$T/m" --size 640x360 --spp 1 --frames "$1" | grep -o '"peak_ram_bytes":[0-9]*' | cut -d: -f2; }
+p2=$(peak "$T/frames"); p40=$(peak "$T/frames40")
+[ -n "$p2" ] && [ -n "$p40" ] && [ $((p40 - p2)) -lt 30000000 ] || fail "memory grows with the sequence: 2 frames $p2, 40 frames $p40"
 echo ok

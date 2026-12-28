@@ -1,6 +1,6 @@
 # Roadmap
 
-Status as of 2026-12-24. Each stage ends with tests, goldens and a frame-time check. Order is intent, not a promise.
+Status as of 2026-12-28. Each stage ends with tests, goldens and a frame-time check. Order is intent, not a promise.
 
 ## Done
 - **Engine seed:** software 3D, replay/verify/golden/explain/swarm, parallel renderers, serve-path hash test.
@@ -14,6 +14,8 @@ Status as of 2026-12-24. Each stage ends with tests, goldens and a frame-time ch
 - **Headless first:** named state, events with causes, `.check` files, sim-only build.
 - **Loop:** `eng` runs a game's edit-to-see steps and times them.
 - **FSR:** optional header for Vulkan renderers (Windows).
+- **Vulkan stills:** `tools/still` runs a compute shader over a snapshot.
+- **Phone check:** `eng phone` times a web build at a phone's size.
 
 ## Next (small, in order)
 1. **Build speed:** the full build is the loop bottleneck (per-file or incremental builds; `eng` skipping unchanged steps; version stamps in builds).
@@ -25,7 +27,7 @@ Status as of 2026-12-24. Each stage ends with tests, goldens and a frame-time ch
 
 ## Then
 - **A shared Vulkan renderer** in `engine/`, beside the software one, view only.
-- **Web packaging** and its checks.
+- **Web packaging** and its checks (the phone timing is done, packaging is not).
 - **World from terroir data** behind `tr_height`, with the procedural generator as detail/fallback.
 - **Layering:** move replay/hash helpers to `engine/`, split `Ship` into world state and player state, then decide on two repos.
 - **Hot reload** of scenarios and scripts with the journal still replaying.

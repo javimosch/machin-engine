@@ -1,5 +1,5 @@
 // raster: ME's example scene for the Vulkan raster layer (engine/vk/gp.h). Its own binary (build-raster.sh),
-// so eng-read stays headless and builds without Vulkan headers. View only: nothing here reads or writes a sim.
+// so eng-read stays headless and builds without Vulkan headers. ViewCam only: nothing here reads or writes a sim.
 
 extern "gp" {
   header "@GPH@"
@@ -17,9 +17,6 @@ extern "gp" {
   fn gp_box(f64, f64, f64, f64, int, f64, f64) int
   fn gp_wipe() int
   fn gp_end(string) int
-  fn gp_reload() int
-  fn gp_poll() int
-  fn gp_override(string, int, int) int
   fn gp_device() string
   fn gp_bytes() int
   fn gp_close() int
@@ -188,13 +185,6 @@ func scene(dir, w, h, second, title) (sc) {
     if stone < 0 || gp_table(0, "blocks") < 0 { gpu_fail("setup_failed", "the example's shapes did not load", stone) }
 
     sun := unit([]float{-0.45, 0.62, -0.30})
-    eye := []float{0.0, 9.0, -30.0}
-    f := unit([]float{0.0, -0.08, 1.0})
-    r := unit(cross3([]float{0.0, 1.0, 0.0}, f))
-    u := cross3(f, r)
-    ty := 0.44
-    tx := ty * float(w) / float(h)
-    vp := view(eye, r, u, f, tx, ty)
     lvp := sunview(sun)
 
     bake := gp_prog_id("skybake")
@@ -205,20 +195,12 @@ func scene(dir, w, h, second, title) (sc) {
     deep := gp_prog_id("deep")
     deepbox := gp_prog_id("deepbox")
     spark := gp_prog_id("spark")
-    set(sky, "cf", f)
-    set(sky, "cr", r)
-    set(sky, "cu", u)
-    set(sky, "fov", []float{tx, ty})
     for _, p := range []int{ground, boxes, solid} {
-        set(p, "vp", vp)
         set(p, "lvp", lvp)
         set(p, "sun", sun)
     }
     set(deep, "lvp", lvp)
     set(deepbox, "lvp", lvp)
-    set(spark, "vp", vp)
-    set(spark, "cr", r)
-    set(spark, "cu", u)
     if second {
         set(bake, "sun", sun)
         rc = gp_second(1, bake, deepbox)
@@ -228,30 +210,46 @@ func scene(dir, w, h, second, title) (sc) {
     sc = Scene{stone, deep, deepbox, sky, ground, boxes, solid, spark}
 }
 
+// the example's own camera, and how a camera reaches its shaders (lens: half the height as a tangent)
+func start_view() (v) { v = ViewCam{0.0, 9.0, -30.0, 0.0, 0.0, 0.44, -4.5739, 0.0, 1.0} }
+
+func look(sc, v) {
+    r, u, f := view_basis(v)
+    eye := []float{v.x, v.y, v.z}
+    ty := v.lens
+    tx := ty * v.aspect
+    vp := view(eye, r, u, f, tx, ty)
+    set(sc.sky, "cf", f)
+    set(sc.sky, "cr", r)
+    set(sc.sky, "cu", u)
+    set(sc.sky, "fov", []float{tx, ty})
+    for _, p := range []int{sc.ground, sc.boxes, sc.solid, sc.spark} { set(p, "vp", vp) }
+    set(sc.spark, "cr", r)
+    set(sc.spark, "cu", u)
+}
+
+func frame(sc, out) (rc) {
+    rc = gp_begin()
+    if rc != 0 { return }
+    gp_pass(0)
+    gp_draw(sc.deepbox, 0)
+    gp_draw(sc.deep, sc.stone)
+    gp_pass(2)
+    gp_draw(sc.sky, 0)
+    gp_draw(sc.ground, 0)
+    gp_draw(sc.boxes, 0)
+    gp_draw(sc.solid, sc.stone)
+    gp_puffs(sc.spark, floats([]float{-6.0, 4.0, 2.0, 1.4, 1.0, 0.6, 0.2, 0.8, -4.5, 5.2, 2.5, 0.9, 1.0, 0.8, 0.4, 0.7}), 2)
+    gp_wipe()
+    gp_box(16.0, 16.0, 220.0, 8.0, 14388028, 1.0, 0.2)
+    gp_text(16.0, 30.0, 22.0, 0.0, "raster: the example scene", 15326402, 1.0, 0.0, 0, 0.6)
+    rc = gp_end(out)
+}
+
 // two frames: the last one is the still
 func picture(sc, out) (rc) {
-    frame := 0
-    rc = 0
-    while frame < 2 && rc == 0 {
-        rc = gp_begin()
-        if rc != 0 { return }
-        gp_pass(0)
-        gp_draw(sc.deepbox, 0)
-        gp_draw(sc.deep, sc.stone)
-        gp_pass(2)
-        gp_draw(sc.sky, 0)
-        gp_draw(sc.ground, 0)
-        gp_draw(sc.boxes, 0)
-        gp_draw(sc.solid, sc.stone)
-        gp_puffs(sc.spark, floats([]float{-6.0, 4.0, 2.0, 1.4, 1.0, 0.6, 0.2, 0.8, -4.5, 5.2, 2.5, 0.9, 1.0, 0.8, 0.4, 0.7}), 2)
-        gp_wipe()
-        gp_box(16.0, 16.0, 220.0, 8.0, 14388028, 1.0, 0.2)
-        gp_text(16.0, 30.0, 22.0, 0.0, "raster: the example scene", 15326402, 1.0, 0.0, 0, 0.6)
-        to := ""
-        if frame == 1 { to = out }
-        rc = gp_end(to)
-        frame = frame + 1
-    }
+    rc = frame(sc, "")
+    if rc == 0 { rc = frame(sc, out) }
 }
 
 func shot(a) {
@@ -282,6 +280,9 @@ func shot(a) {
     w := num("width", wh[0], 160, 4096)
     h := num("height", wh[1], 90, 4096)
     sc := scene(pos[0], w, h, second, "")
+    cam := start_view()
+    cam.aspect = float(w) / float(h)
+    look(sc, cam)
     rc := picture(sc, pos[1])
     if rc != 0 { gpu_fail("dispatch_failed", "the frame could not be drawn or written", rc) }
     device := gp_device()
@@ -290,7 +291,7 @@ func shot(a) {
     println("{\"ok\":true,\"out\":" + json(pos[1]) + ",\"device\":" + json(device) + ",\"w\":" + str(w) + ",\"h\":" + str(h) + ",\"card_bytes\":" + str(bytes_used) + "}")
 }
 
-// draw DIR: the example as a host of the draw loop (docs/DRAW.md), without a window
+// draw DIR: the example in the shared window loop (docs/DRAW.md)
 func draw(a) {
     seconds := 600
     idle := 300
@@ -318,70 +319,19 @@ func draw(a) {
     title := ""
     if window { title = "raster: draw loop" }
     sc := scene(dir, 960, 540, false, title)
-    if !dr_open(dir, seconds, idle) { cli_fail(92, "not_found", "cannot write under " + dir + "/draw", "raster guide") }
-    n := 0
-    why := ""
-    while len(why) == 0 {
-        verb, args := dr_next()
-        if verb == "stop" {
-            dr_ok("")
-            why = "stop"
-        } else if len(verb) > 0 {
-            arena { serve(sc, verb, args) }
-            n = n + 1
-        } else {
-            why = dr_over()
-            if !window { sleep(30) }
-        }
-        // somebody is watching: keep drawing, and end when the window is closed
-        if window && len(why) == 0 {
-            if gp_poll() != 0 { why = "window closed" }
-            else {
-                arena {
-                    if picture(sc, "") != 0 { sleep(100) }
-                }
-                sleep(10)
-            }
-        }
-    }
+    why := view_run(dir, window, seconds, idle, start_view(), func(v, out) {
+        look(sc, v)
+        return frame(sc, out)
+    })
     gp_close()
-    println("{\"ok\":true,\"ended\":" + json(why) + ",\"requests\":" + str(n) + "}")
-}
-
-func serve(sc, verb, args) {
-    if verb == "ping" { dr_ok("") }
-    else if verb == "reload" {
-        t0 := now_ms()
-        rc := gp_reload()
-        if rc == 0 { dr_ok(",\"reload_ms\":" + str(now_ms() - t0)) }
-        else if rc == 1 { dr_no("restart_needed", "the programs in uniforms.txt changed") }
-        else if rc == 0 - 1 { dr_no("bad_uniforms", "uniforms.txt is wrong (see the program's log); nothing changed") }
-        else { dr_no("bad_shader", "a shader did not build (see the program's log); nothing changed") }
-    } else if verb == "set" {
-        p, k := dr_floats(args, 1)
-        if len(args) < 2 || k < 0 { dr_no("invalid_value", "set NAME NUMBER...") }
-        else {
-            hits := gp_override(args[0], p, k)
-            if hits > 0 { dr_ok(",\"programs\":" + str(hits)) }
-            else { dr_no("not_found", "no program has " + args[0] + " with " + str(k) + " numbers") }
-        }
-    } else if verb == "unset" {
-        name := ""
-        if len(args) > 0 { name = args[0] }
-        dr_ok(",\"removed\":" + str(gp_override(name, 0, 0)))
-    } else if verb == "shot" {
-        name := "shot"
-        if len(args) > 0 { name = args[0] }
-        if !dr_name(name) { dr_no("invalid_value", "a picture's name is letters, digits, - and _") }
-        else if picture(sc, dr_picture(name)) != 0 { dr_no("dispatch_failed", "the picture could not be drawn or written") }
-        else { dr_ok(",\"file\":" + json("draw/" + name + ".png")) }
-    } else { dr_no("not_supported", "this program does not know: " + verb) }
+    if why[0:1] == "c" { cli_fail(92, "not_found", why, "raster guide") }
+    println("{\"ok\":true,\"ended\":" + json(why) + "}")
 }
 
 func help_json() (s) {
     s = "{\"version\":\"" + VERSION() + "\",\"tool\":\"raster\",\"output\":\"json\",\"commands\":{"
     s = s + "\"shot\":{\"args\":[\"DIR\",\"OUT.png\"],\"flags\":[\"--size WxH\",\"--second\"],\"auth\":false,\"desc\":\"one still of the example scene, no window; DIR holds shaders/ (build-raster.sh example)\"},"
-    s = s + "\"draw\":{\"args\":[\"DIR\"],\"flags\":[\"--seconds N\",\"--idle N\",\"--window\"],\"auth\":false,\"desc\":\"stay running and take reload, set, shot and stop from DIR/draw (docs/DRAW.md)\"},"
+    s = s + "\"draw\":{\"args\":[\"DIR\"],\"flags\":[\"--seconds N\",\"--idle N\",\"--window\"],\"auth\":false,\"desc\":\"stay running: fly-in along DIR/fly.txt, fly by hand, take requests from DIR/draw (docs/DRAW.md)\"},"
     s = s + "\"guide\":{\"args\":[],\"flags\":[],\"auth\":false,\"desc\":\"what the layer expects\"},"
     s = s + "\"help-json\":{\"args\":[],\"flags\":[],\"auth\":false,\"desc\":\"this catalog\"},"
     s = s + "\"version\":{\"args\":[],\"flags\":[],\"auth\":false,\"desc\":\"tool version\"}},"

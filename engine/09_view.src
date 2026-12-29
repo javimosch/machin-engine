@@ -1,0 +1,167 @@
+// view: a camera that flies in along keyframes and is then flown by hand (docs/DRAW.md). Pure: no window, no files.
+// The window loop around it is engine/vk/view.src.in. ViewCam only: floats and wall clock, never near a sim.
+// Lengths are the program's own units, y up; heading 0 looks along +z and grows to the right; angles in degrees.
+// shift is for a level camera that keeps verticals upright (the lens slides, by half picture heights); lens is the
+// program's own measure of how wide it sees. A program uses the fields it needs.
+type ViewCam struct {
+    x float
+    y float
+    z float
+    heading float
+    shift float
+    lens float
+    pitch float
+    t float           // seconds along the fly-in, -1 when flown by hand
+    aspect float      // width by height of the picture being drawn
+}
+
+type Fly struct {
+    times []float
+    keys []ViewCam
+    speed float       // units a second
+    by_shift bool     // looking up and down moves the shift, not the pitch
+}
+
+func vw_fly() (f) { f = Fly{[]float{}, []ViewCam{}, 4.0, false} }
+
+func vw_rad(d) (r) { r = d * 0.017453292519943295 }
+
+func vw_cross(a, b) (r) { r = []float{a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]} }
+
+// where the camera looks: right, up, forward
+func view_basis(v) (r, u, f) {
+    h := vw_rad(v.heading)
+    p := vw_rad(v.pitch)
+    f = []float{sin(h) * cos(p), sin(p), cos(h) * cos(p)}
+    r = []float{cos(h), 0.0, 0.0 - sin(h)}
+    u = vw_cross(f, r)
+}
+
+func vw_near(a, to) (b) {             // the same heading as a, within half a turn of to
+    b = a
+    while b - to > 180.0 { b = b - 360.0 }
+    while to - b > 180.0 { b = b + 360.0 }
+}
+
+// DIR/fly.txt: "key SECONDS x y z heading shift lens [pitch]" with seconds rising, "speed N", "tilt shift|pitch",
+// blank lines and # comments. bad is "" or what is wrong; then nothing of the text is used
+func vw_parse(text) (f, bad) {
+    f = vw_fly()
+    bad = ""
+    n := 0
+    for _, line := range split(text, "\n") {
+        n = n + 1
+        w := []string{}
+        for _, t := range split(trim(line), " ") {
+            if len(t) > 0 { w = append(w, t) }
+        }
+        if len(w) == 0 || w[0][0:1] == "#" { continue }
+        nums := []float{}
+        ok := true
+        i := 1
+        while i < len(w) {
+            if dr_number(w[i]) { nums = append(nums, parse_float(w[i])) } else { ok = false }
+            i = i + 1
+        }
+        if w[0] == "tilt" && len(w) == 2 && (w[1] == "shift" || w[1] == "pitch") {
+            f.by_shift = w[1] == "shift"
+        } else if w[0] == "speed" && ok && len(nums) == 1 && nums[0] > 0.0 {
+            f.speed = nums[0]
+        } else if w[0] == "key" && ok && (len(nums) == 7 || len(nums) == 8) {
+            pitch := 0.0
+            if len(nums) == 8 { pitch = nums[7] }
+            k := ViewCam{nums[1], nums[2], nums[3], nums[4], nums[5], nums[6], pitch, nums[0], 1.0}
+            last := len(f.keys) - 1
+            if nums[0] < 0.0 || (last >= 0 && nums[0] <= f.times[last]) { bad = "line " + str(n) + ": seconds must rise" }
+            else {
+                if last >= 0 { k.heading = vw_near(k.heading, f.keys[last].heading) }
+                f.times = append(f.times, nums[0])
+                f.keys = append(f.keys, k)
+            }
+        } else {
+            bad = "line " + str(n) + " is not understood"
+        }
+        if len(bad) > 0 {
+            f = vw_fly()
+            return
+        }
+    }
+}
+
+func vw_end(f) (t) {
+    t = 0.0
+    if len(f.times) > 0 { t = f.times[len(f.times) - 1] }
+}
+
+func vw_of(k, i) (v) {
+    v = k.x
+    if i == 1 { v = k.y }
+    if i == 2 { v = k.z }
+    if i == 3 { v = k.heading }
+    if i == 4 { v = k.shift }
+    if i == 5 { v = k.lens }
+    if i == 6 { v = k.pitch }
+}
+
+// the camera t seconds into the path: a smooth curve through the keys that starts and ends at rest
+func vw_at(f, t) (v) {
+    n := len(f.keys)
+    v = ViewCam{0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, t, 1.0}
+    if n == 0 { return }
+    i := 0
+    while i < n - 2 && t > f.times[i + 1] { i = i + 1 }
+    j := i + 1
+    if n == 1 { j = 0 }
+    s := 0.0
+    dt := 0.0
+    if j != i {
+        dt = f.times[j] - f.times[i]
+        s = (t - f.times[i]) / dt
+        if s < 0.0 { s = 0.0 }
+        if s > 1.0 { s = 1.0 }
+    }
+    out := []float{}
+    c := 0
+    while c < 7 {
+        p0 := vw_of(f.keys[i], c)
+        p1 := vw_of(f.keys[j], c)
+        m0 := 0.0
+        m1 := 0.0
+        if i > 0 && j != i { m0 = (p1 - vw_of(f.keys[i - 1], c)) / (f.times[j] - f.times[i - 1]) }
+        if j < n - 1 && j != i { m1 = (vw_of(f.keys[j + 1], c) - p0) / (f.times[j + 1] - f.times[i]) }
+        s2 := s * s
+        s3 := s2 * s
+        out = append(out, (2.0 * s3 - 3.0 * s2 + 1.0) * p0 + (s3 - 2.0 * s2 + s) * dt * m0 + (3.0 * s2 - 2.0 * s3) * p1 + (s3 - s2) * dt * m1)
+        c = c + 1
+    }
+    v = ViewCam{out[0], out[1], out[2], out[3], out[4], out[5], out[6], t, 1.0}
+}
+
+// flown by hand: ahead, side and up are -1 0 1, turn and tilt are degrees (to the right, upwards)
+func vw_move(f, v, ahead, side, up, turn, tilt, fast, dt) (w) {
+    w = v
+    w.t = 0.0 - 1.0
+    w.heading = v.heading + turn
+    if f.by_shift {
+        w.shift = v.shift - tilt * 0.02
+        if w.shift > 2.0 { w.shift = 2.0 }
+        if w.shift < -2.0 { w.shift = -2.0 }
+    } else {
+        w.pitch = v.pitch + tilt
+        if w.pitch > 89.0 { w.pitch = 89.0 }
+        if w.pitch < -89.0 { w.pitch = -89.0 }
+    }
+    step := f.speed * dt
+    if fast { step = step * 4.0 }
+    h := vw_rad(w.heading)
+    w.x = v.x + (sin(h) * float(ahead) + cos(h) * float(side)) * step
+    w.z = v.z + (cos(h) * float(ahead) - sin(h) * float(side)) * step
+    w.y = v.y + float(up) * step
+}
+
+func vw_num(x) (s) { s = str(float(int(x * 1000.0)) / 1000.0) }
+
+// the line that keeps this camera as a keyframe
+func vw_line(v, t) (s) {
+    s = "key " + vw_num(t) + " " + vw_num(v.x) + " " + vw_num(v.y) + " " + vw_num(v.z) + " " + vw_num(v.heading) + " " + vw_num(v.shift) + " " + vw_num(v.lens) + " " + vw_num(v.pitch)
+}

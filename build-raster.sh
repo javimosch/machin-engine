@@ -23,7 +23,8 @@ fi
 # machin takes the extern header path literally, so real paths are substituted into build copies
 sed "s|@VKINC@|$VKINC|;s|@STB@|$STB|;s|@FSR@|$ROOT/engine/vk/fsr.h|;s|^//@LETTERS@\$|$LETTERS|" engine/vk/gp.h.in > "$T/gp.h"
 sed "s|@GPH@|$T/gp.h|" tools/raster/50_main.src > "$T/raster.src"
-machin encode engine/05_cli.src engine/06_util.src engine/08_draw.src "$T/raster.src" > raster.mfl
+sed "s|@GPH@|$T/gp.h|" engine/vk/view.src.in > "$T/view.src"
+machin encode engine/05_cli.src engine/06_util.src engine/08_draw.src engine/09_view.src "$T/view.src" "$T/raster.src" > raster.mfl
 if [ "$TARGET" = windows ]; then machin build raster.mfl --target windows --ldflags "-lgdi32" -o "$OUT"; else machin build raster.mfl -o "$OUT"; fi
 [ -n "$EX" ] || exit 0
 G=${GLSLANG:-$ROOT/../machin-vk/third_party/glslang/bin/glslangValidator}

@@ -23,7 +23,7 @@ type Manifest struct {
     loops []Loop
 }
 
-func VERSION() (v) { v = "0.4.0" }
+func VERSION() (v) { v = "0.5.0" }
 
 // single-quote for sh
 func q(s) (r) {
@@ -291,7 +291,7 @@ func loops_json(m) (s) {
 func help_json() (s) {
     s = "{\"version\":\"" + VERSION() + "\",\"tool\":\"eng\",\"output\":\"json\",\"commands\":{"
     s = s + "\"phone\":{\"args\":[\"BUILD\"],\"flags\":[\"--places <file>\",\"--config <file>\",\"--limit <ms>\",\"--factor <n>\",\"--judge card|queued\",\"--only <names>\",\"--wait <s>\",\"--moved <pct>\",\"--allow-software\"],\"auth\":false,\"desc\":\"time a web build at a phone size on a machine with a graphics card (docs/PHONE-CHECK.md)\"},"
-    s = s + "\"draw\":{\"args\":[\"start|ping|reload|set|unset|view|shot|stop\",\"...\"],\"flags\":[\"--run <command>\",\"-o <file>\",\"--wait <s>\"],\"auth\":false,\"desc\":\"drive a program that stays running, here or on a test PC (docs/DRAW.md)\"},"
+    s = s + "\"draw\":{\"args\":[\"start|ping|reload|set|unset|view|shot|stop\",\"...\"],\"flags\":[\"--run <command>\",\"-o <file>\",\"--at <s>\",\"--wait <s>\"],\"auth\":false,\"desc\":\"drive a program that stays running, here or on a test PC (docs/DRAW.md)\"},"
     s = s + "\"loop\":{\"args\":[\"NAME\"],\"flags\":[\"--manifest <path>\",\"--dry-run\"],\"auth\":false},"
     s = s + "\"loops\":{\"args\":[],\"flags\":[\"--manifest <path>\"],\"auth\":false},"
     s = s + "\"doctor\":{\"args\":[],\"flags\":[\"--manifest <path>\"],\"auth\":false},"
@@ -308,7 +308,7 @@ func guide_json() (s) {
     s = s + ",\"model\":{\"manifest\":\"game.json (here, or games/NAME/game.json): name, root, needs, loops. The game owns the steps; eng runs and times them.\",\"loop\":\"A named list of shell steps run from root, in order, stopping at the first failure. Optional env (variables that must be set), url and serve. With url: wait (seconds to wait for it), and dir with check (a file under dir that url must serve unchanged, so a stale or foreign server fails the loop). A step that found nothing to do prints the line eng: skipped. dirty is about tracked files; untracked is a count.\"}"
     s = s + ",\"loop\":[\"eng doctor\",\"change the source\",\"eng loop page (or the loop you need)\",\"check behaviour in text first; look only for how it looks\"]"
     s = s + ",\"concepts\":{\"manifest_example\":\"{\\\"name\\\":\\\"demo\\\",\\\"root\\\":\\\".\\\",\\\"needs\\\":[\\\"machin\\\"],\\\"loops\\\":[{\\\"name\\\":\\\"page\\\",\\\"url\\\":\\\"http://127.0.0.1:8947/\\\",\\\"serve\\\":\\\"node serve.mjs\\\",\\\"steps\\\":[{\\\"name\\\":\\\"rules\\\",\\\"run\\\":\\\"sh wasm.sh\\\"}]}]}\"}"
-    s = s + ",\"commands\":{\"all\":[\"eng loop NAME [--manifest PATH] [--dry-run]\",\"eng phone BUILD --places FILE [--config FILE] [--limit MS --factor N]\",\"eng draw start --run \\\"PROGRAM ARGS\\\"\",\"eng draw reload [FILE.spv ...]\",\"eng draw set NAME N...\",\"eng draw unset [NAME]\",\"eng draw view HEADING PITCH\",\"eng draw shot [-o FILE.png|jpg]\",\"eng draw stop\",\"eng loops\",\"eng doctor\",\"eng guide [--human]\",\"eng help-json\",\"eng version\"]}"
+    s = s + ",\"commands\":{\"all\":[\"eng loop NAME [--manifest PATH] [--dry-run]\",\"eng phone BUILD --places FILE [--config FILE] [--limit MS --factor N]\",\"eng draw start --run \\\"PROGRAM ARGS\\\"\",\"eng draw reload [FILE.spv ...]\",\"eng draw set NAME N...\",\"eng draw unset [NAME]\",\"eng draw view HEADING PITCH\",\"eng draw shot [-o FILE.png|jpg] [--at SECONDS]\",\"eng draw stop\",\"eng loops\",\"eng doctor\",\"eng guide [--human]\",\"eng help-json\",\"eng version\"]}"
     s = s + ",\"examples\":[{\"goal\":\"See what a loop would run\",\"do\":[\"eng loop page --dry-run\"]},{\"goal\":\"Update the running page\",\"do\":[\"eng loop page\"]}]"
     s = s + ",\"gotchas\":[\"Keep machine names, folders and secrets out of game.json: put them in environment variables and list those under env.\",\"eng does not start servers; serving:false means start it with serve_with.\",\"draw: ENG_DRAW_DIR is the program folder, ENG_DRAW_SSH the Windows test PC (unset: this machine). Shaders and values change in the running program; a change to its code needs stop and start.\",\"eng does not skip unchanged steps yet; that is up to the step's own script.\",\"Steps run with sh and can do anything: read a manifest before running it.\"]"
     s = s + ",\"version\":\"" + VERSION() + "\",\"see_also\":[\"help-json\",\"version\"]}}"

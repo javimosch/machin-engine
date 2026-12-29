@@ -122,15 +122,20 @@ func draw_cmd(a) {
     run := ""
     out := ""
     wait := 20
+    at := ""
     rest := []string{}
     i := 3
     while i < len(a) {
         t := a[i]
-        if (sub == "start" && t == "--run") || (sub == "shot" && t == "-o") || t == "--wait" {
+        if (sub == "start" && t == "--run") || (sub == "shot" && (t == "-o" || t == "--at")) || t == "--wait" {
             if i + 1 >= len(a) { cli_fail(82, "missing_argument", "missing value for " + t, "eng guide") }
             i = i + 1
             if t == "--run" { run = a[i] }
             else if t == "-o" { out = a[i] }
+            else if t == "--at" {
+                if !dr_number(a[i]) { draw_bad("--at is seconds into the path") }
+                at = a[i]
+            }
             else {
                 if !dr_number(a[i]) || parse_int(a[i]) < 1 || parse_int(a[i]) > 600 { draw_bad("--wait is 1 to 600 seconds") }
                 wait = parse_int(a[i])
@@ -167,6 +172,7 @@ func draw_cmd(a) {
         if n != 2 || !dr_number(rest[0]) || !dr_number(rest[1]) { cli_fail(82, "missing_argument", "view HEADING PITCH, in hundredths of a degree", "eng guide") }
     }
     if (sub == "set" || sub == "unset" || sub == "view") && n > 0 { request = sub + " " + join(rest, " ") }
+    if sub == "shot" && len(at) > 0 { request = "shot shot " + at }
 
     f := far_from_env()
     t0 := now_ms()
@@ -177,7 +183,9 @@ func draw_cmd(a) {
     if sub == "reload" {
         for _, file := range rest {
             p := split(file, "/")
-            if !far_put(f, file, "shaders/" + p[len(p) - 1]) { cli_fail(92, "not_found", "cannot copy " + file + " into " + f.dir + "/shaders", "") }
+            into := "shaders/" + p[len(p) - 1]
+            if p[len(p) - 1] == "fly.txt" { into = "fly.txt" }          // the camera path lives beside the program
+            if !far_put(f, file, into) { cli_fail(92, "not_found", "cannot copy " + file + " into " + f.dir, "") }
         }
     }
     reply := far_ask(f, request, wait)

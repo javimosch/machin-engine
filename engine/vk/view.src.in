@@ -1,0 +1,190 @@
+// view: the window loop for a program over gp.h: fly-in, then flown by hand, with the draw loop's requests
+// (docs/DRAW.md). A build replaces @GPH@ with the path of its gp.h and encodes this file with engine/08_draw.src and
+// engine/09_view.src. A program that uses it does not declare these functions itself (machin refuses a second time).
+extern "gp" {
+  header "@GPH@"
+  fn gp_poll() int
+  fn gp_key(int) int
+  fn gp_grab(int) int
+  fn gp_grabbed() int
+  fn gp_mouse_x() int
+  fn gp_mouse_y() int
+  fn gp_width() int
+  fn gp_height() int
+  fn gp_win_w() int
+  fn gp_win_h() int
+  fn gp_size(int, int) int
+  fn gp_reload() int
+  fn gp_override(string, int, int) int
+}
+
+func vw_held(c) (b) { b = (gp_key(c) & 1) != 0 }
+func vw_hit(c) (b) { b = (gp_key(c) & 2) != 0 }
+func vw_axis(plus, minus, plus2, minus2) (a) {
+    a = 0
+    if vw_held(plus) || vw_held(plus2) { a = 1 }
+    if vw_held(minus) || vw_held(minus2) { a = a - 1 }
+}
+
+func vw_shaped(v) (w) {
+    w = v
+    w.aspect = float(gp_width()) / float(gp_height())
+}
+
+// DIR/fly.txt; a file that is not there is an empty path, a wrong one keeps the old path
+func vw_load(dir, old) (f, bad) {
+    f, bad = vw_parse(read_file(dir + "/fly.txt"))
+    if len(bad) > 0 {
+        eprintln("view: fly.txt: " + bad)
+        f = old
+    }
+}
+
+// start: the camera without a fly.txt. vw_paint(v, out) draws one whole picture, gp_begin to gp_end(out), and returns
+// gp_end's result (or what failed before it). window: the program opened one; it is then flown with
+// W A S D, E or space up, Q down, shift faster, a click to take the mouse (arrows turn too), R replays the fly-in,
+// K keeps the camera as a keyframe, Esc lets the mouse go and then closes. Returns why it ended
+func view_run(dir, window, seconds, idle, start, vw_paint) (why) {
+    why = ""
+    f, bad := vw_load(dir, vw_fly())
+    if !dr_open(dir, seconds, idle) {
+        why = "cannot write under " + dir + "/draw"
+        return
+    }
+    v := start
+    v.t = 0.0 - 1.0
+    began := now_ms()
+    playing := window && len(f.keys) > 1
+    if len(f.keys) > 0 { v = vw_at(f, 0.0) }
+    was := now_ms()
+    path := read_file(dir + "/fly.txt")
+    while len(why) == 0 {
+        now := now_ms()
+        dt := float(now - was) / 1000.0
+        was = now
+        if dt > 0.25 { dt = 0.25 }
+        verb, args := dr_next()
+        if verb == "stop" {
+            dr_ok("")
+            why = "stop"
+        } else if verb == "ping" {
+            dr_ok("")
+        } else if verb == "reload" {
+            t0 := now_ms()
+            rc := gp_reload()
+            g, wrong := vw_load(dir, f)
+            f = g
+            // a new path: show it from its start
+            now_path := read_file(dir + "/fly.txt")
+            if len(wrong) == 0 && now_path != path {
+                path = now_path
+                if len(f.keys) > 0 {
+                    v = vw_at(f, 0.0)
+                    began = now_ms()
+                    playing = window && len(f.keys) > 1
+                }
+            }
+            if rc == 0 && len(wrong) == 0 { dr_ok(",\"reload_ms\":" + str(now_ms() - t0)) }
+            else if rc == 1 { dr_no("restart_needed", "the programs in uniforms.txt changed") }
+            else if rc == 0 - 1 { dr_no("bad_uniforms", "uniforms.txt is wrong (see the program's log); nothing changed") }
+            else if rc != 0 { dr_no("bad_shader", "a shader did not build (see the program's log); nothing changed") }
+            else { dr_no("bad_path", "fly.txt: " + wrong) }
+        } else if verb == "set" {
+            p, k := dr_floats(args, 1)
+            if len(args) < 2 || k < 0 { dr_no("invalid_value", "set NAME NUMBER...") }
+            else {
+                hits := gp_override(args[0], p, k)
+                if hits > 0 { dr_ok(",\"programs\":" + str(hits)) }
+                else { dr_no("not_found", "no program has " + args[0] + " with " + str(k) + " numbers") }
+            }
+        } else if verb == "unset" {
+            name := ""
+            if len(args) > 0 { name = args[0] }
+            dr_ok(",\"removed\":" + str(gp_override(name, 0, 0)))
+        } else if verb == "view" {
+            if len(args) != 2 || !dr_number(args[0]) || !dr_number(args[1]) { dr_no("invalid_value", "view HEADING TILT, in hundredths") }
+            else {
+                v.heading = parse_float(args[0]) * 0.01
+                if f.by_shift { v.shift = parse_float(args[1]) * 0.01 } else { v.pitch = parse_float(args[1]) * 0.01 }
+                v.t = 0.0 - 1.0
+                playing = false
+                dr_ok("")
+            }
+        } else if verb == "shot" {
+            name := "shot"
+            if len(args) > 0 { name = args[0] }
+            c := v
+            fine := dr_name(name)
+            if len(args) > 1 {
+                if dr_number(args[1]) && len(f.keys) > 0 { c = vw_at(f, parse_float(args[1])) } else { fine = false }
+            }
+            if !fine { dr_no("invalid_value", "shot NAME [SECONDS], seconds only with a path in fly.txt") }
+            else {
+                c = vw_shaped(c)
+                rc2 := 0
+                arena {
+                    rc2 = vw_paint(c, "")
+                    if rc2 == 0 { rc2 = vw_paint(c, dr_picture(name)) }
+                }
+                if rc2 != 0 { dr_no("dispatch_failed", "the picture could not be drawn or written") }
+                else { dr_ok(",\"file\":" + json("draw/" + name + ".png")) }
+            }
+        } else if len(verb) > 0 {
+            dr_no("not_supported", "this program does not know: " + verb)
+        }
+        if len(why) == 0 { why = dr_over() }
+        if len(why) > 0 { continue }
+        if !window {
+            sleep(30)
+            continue
+        }
+        if gp_poll() != 0 {
+            why = "window closed"
+            continue
+        }
+        if gp_win_w() > 0 { gp_size(gp_win_w(), gp_win_h()) }
+        if vw_hit(266) && gp_grabbed() == 0 { gp_grab(1) }
+        if vw_hit(257) {
+            if gp_grabbed() == 1 { gp_grab(0) } else { why = "window closed" }
+        }
+        turn := float(vw_axis(263, 262, 263, 262)) * 60.0 * dt
+        tilt := float(vw_axis(260, 261, 260, 261)) * 45.0 * dt
+        if gp_grabbed() == 1 {
+            turn = turn + float(gp_mouse_x()) * 0.07
+            tilt = tilt - float(gp_mouse_y()) * 0.07
+        }
+        ahead := vw_axis(87, 83, 87, 83)
+        side := vw_axis(68, 65, 68, 65)
+        up := vw_axis(69, 81, 258, 81)
+        if vw_hit(82) && len(f.keys) > 1 {
+            began = now_ms()
+            playing = true
+        }
+        if ahead != 0 || side != 0 || up != 0 || turn != 0.0 || tilt != 0.0 {
+            playing = false
+            v = vw_move(f, v, ahead, side, up, turn, tilt, vw_held(256), dt)
+            dr_touched = now_ms()          // somebody is flying it: not idle
+        }
+        if playing {
+            t := float(now_ms() - began) / 1000.0
+            v = vw_at(f, t)
+            if t >= vw_end(f) { playing = false }
+        }
+        if vw_hit(75) {
+            at := 0.0
+            if len(f.keys) > 0 { at = vw_end(f) + 3.0 }
+            had := read_file(dir + "/fly.txt")
+            if len(had) > 0 && had[len(had) - 1:len(had)] != "\n" { had = had + "\n" }
+            write_file(dir + "/fly.txt", had + vw_line(v, at) + "\n")
+            path = read_file(dir + "/fly.txt")          // our own line is not a new path
+            g2, wrong2 := vw_load(dir, f)
+            f = g2
+            println("view: kept " + vw_line(v, at))
+        }
+        shown := vw_shaped(v)
+        arena {
+            if vw_paint(shown, "") != 0 { sleep(100) }
+        }
+        sleep(5)
+    }
+}

@@ -8,6 +8,8 @@ A program opens its window once and stays running. While somebody watches it, a 
     eng draw unset                        # back to the program's own values
     eng draw view 9000 -500               # camera heading and pitch, if the program has one
     eng draw shot -o now.jpg              # one picture, fetched (.png for the full size)
+    eng draw shot --at 2.5 -o then.jpg    # the picture the camera path has at 2.5 s
+    eng draw reload fly.txt               # a new camera path; the window replays it
     eng draw stop
 
 `ENG_DRAW_DIR` is the program's folder. `ENG_DRAW_SSH` is a Windows test PC to run it on (unset: this machine). On a test PC, somebody must be logged in: the window is started by a scheduled task that is deleted at once. Neither variable belongs in a repo.
@@ -26,10 +28,34 @@ Measured once with the example, a Windows PC with a graphics card on the local n
 - A second sky or second shadows (`gp_second`) are remade only when the program makes them again.
 - `set` changes a value on its way to the shaders. It does not change what the program computed from it, such as a shadow matrix from the sun.
 - `reload` cannot add, remove or rename programs, or change the font, surfaces or grid: it answers `restart_needed`.
-- `view` is answered by the program; ME's example has no such camera and says `not_supported`.
+- The window loop flies through everything: no walking, no collision, no sound.
+
+## A fly-in, then free flight
+
+`engine/vk/view.src.in` is the whole window loop. A program opens `gp`, loads what it draws and hands over one function:
+
+    why := view_run(dir, window, seconds, idle, start, func(v, out) {
+        // set the camera's numbers from v, then gp_begin() .. your draws .. and:
+        return gp_end(out)
+    })
+
+`v` is a `ViewCam`: `x y z heading shift lens pitch t aspect`. `view_basis(v)` gives right, up and forward; how a camera becomes a matrix stays the program's. `start` is the camera when there is no path.
+
+`DIR/fly.txt` is the path, a smooth curve through its keys that starts and ends at rest:
+
+    speed 4                                     # flying, units a second
+    tilt pitch                                  # or shift: a level camera that keeps verticals upright
+    key 0   0 9 -30   0 0 0.44 -4.5             # key SECONDS x y z heading shift lens [pitch]
+    key 4   14 6 -12  -45 0 0.44 -8
+
+In the window: `W A S D` move, `E` or space up, `Q` down, shift faster, a click takes the mouse (arrows turn too), `R` replays the fly-in, `K` adds the camera to `fly.txt` as a new key (fly a path yourself this way), `Esc` lets the mouse go and then closes. With `view`, `eng draw view HEADING TILT` turns the camera, in hundredths.
+
+To build, copy what `build-raster.sh` does: your `gp.h` from `engine/vk/gp.h.in`, the path of it put in place of `@GPH@` in `view.src.in`, and `machin encode` of `engine/05_cli.src` if you use it, `engine/08_draw.src`, `engine/09_view.src`, that file and your program. The program must not declare the functions `view.src.in` declares (machin refuses a second time). `uniforms.txt` must give each program its kind (docs/RASTER.md).
+
+On a Windows PC with a graphics card, the path, `--at`, `W` and `K` were tried once, with keys sent to the window. The mouse was not.
 
 ## For the program
 
-`engine/08_draw.src` carries the requests; `engine/vk/gp.h` has `gp_reload()` and `gp_override()`. Copy the loop from `draw` in `tools/raster/50_main.src`: `dr_open`, then `dr_next` once a picture, answer with `dr_ok` or `dr_no`, end when `dr_over` says so.
+`engine/08_draw.src` carries the requests; `engine/vk/gp.h` has `gp_reload()` and `gp_override()`. A program with its own loop calls `dr_open`, then `dr_next` once a picture, answers with `dr_ok` or `dr_no`, and ends when `dr_over` says so.
 
 The files, in `DIR/draw`: `cmd` is one line `ID VERB [ARGS]` ending in a newline (a half-copied file has none yet); `done` is the answer, one JSON line with the same `id`; `ready` appears once the program listens. No port is opened and nothing is killed: the program ends on `stop`, after `--seconds`, after `--idle` without a request, or when its window is closed.

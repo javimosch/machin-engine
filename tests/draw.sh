@@ -24,7 +24,17 @@ ok unset; shot c; same a c || fail "unset does not restore"
 no 90 set nosuch 1
 no 90 set sun 1
 no 85 set sun x
-no 90 view 100 0
+no 90 shot --at 1                       # there is no path yet
+ok view 9000 0; shot v; same a v && fail "view does not turn the camera"
+ok view 0 -457
+printf 'key 0 0 9 -30 0 0 0.44 -4.57\nkey 4 12 6 -14 -40 0 0.44 -8\n' > "$T/fly.txt"
+ok reload "$T/fly.txt"; ok shot --at 0 -o "$T/p0.png"; ok shot --at 4 -o "$T/p4.png"; same p0 p4 && fail "the path does not move the camera"
+shot p; same p p0 || fail "a new path is not shown from its start"
+echo 'key 0 1 2' > "$T/fly.txt"
+no 90 reload "$T/fly.txt"; echo "$o" | grep -q bad_path || fail "bad path: $o"
+ok shot --at 4 -o "$T/q4.png"; same p4 q4 || fail "a bad path replaced the good one"
+rm "$D/fly.txt"; : > "$T/fly.txt"; ok reload "$T/fly.txt"; ok view 0 -457
+shot a
 sed 's/textureLod(sky, uv, 0.0).rgb/textureLod(sky, uv, 0.0).rgb * vec3(1.0, 0.3, 0.3)/' tools/raster/example/sky.frag > "$T/sky.frag"
 "$G" -V --target-env vulkan1.0 "$T/sky.frag" -o "$T/sky.frag.spv" >/dev/null || fail "compile"
 ok reload "$T/sky.frag.spv"; shot d; same a d && fail "a reloaded shader changes nothing"

@@ -11,6 +11,7 @@ What is in the repo:
 - **Phone check** (`eng phone`): time a web build at a phone's size on a machine with a graphics card ([docs/PHONE-CHECK.md](docs/PHONE-CHECK.md)).
 - **FSR for Vulkan renderers** (`engine/vk/fsr.h`, optional): smoothing and upscaling on Windows ([docs/FSR.md](docs/FSR.md)). The repo holds no real-time Vulkan renderer yet.
 - **Vulkan stills** (`tools/still`, optional): run a compute shader over a snapshot and get a PNG ([docs/STILL.md](docs/STILL.md)).
+- **Scene files** (`tools/scene`, optional): a short text file into a lit picture or a window to fly through, ray traced on the graphics card, no bake ([docs/SCENE.md](docs/SCENE.md)).
 - **Draw loop** (`eng draw`, optional): a program stays running while new shaders and values reach its window, with a camera that flies in along keyframes and is then flown by hand, also on a Windows test PC ([docs/DRAW.md](docs/DRAW.md)).
 - **Vulkan raster layer** (`engine/vk/gp.h`, optional, first version): meshes, shadows, sky and particles, view only ([docs/RASTER.md](docs/RASTER.md)).
 

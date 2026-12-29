@@ -38,11 +38,11 @@ twice (now and one picture ago). The words:
 - `w=N`: how long it takes to build against the others; the slowest are built first.
 
 Single lines: `font FILE.ttf` (letters; needs a build with `STB=`), `surfaces FILE LAYERS` (square RGBA8 layers, one file,
-binding 7), `data FILE` (32-bit words, a read-only storage buffer at binding 8 for fragment shaders; read again by
+binding 7), `more FILE` (a second such file, at binding 9), `data FILE` (32-bit words, a read-only storage buffer at binding 8 for fragment shaders; read again by
 `gp_reload`), `grid X Y` (the grid's size, default 150 190).
 
 Bindings, set 0: 0 the program's numbers, 1 the sky, 2 the small (moving) shadow map, 3 the large (still) one, 4 and 5 the
-second sky and shadows (`gp_second`), 6 the letter sheet, 7 the surfaces, 8 the data.
+second sky and shadows (`gp_second`), 6 the letter sheet, 7 the surfaces, 8 the data, 9 the more data.
 
 ## A frame
 `gp_begin`, `gp_pass(0|1|2)` with `gp_set` / `gp_draw` / `gp_puffs`, letters

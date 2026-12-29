@@ -13,7 +13,7 @@ func bad(why) { if len(g_perr) == 0 { g_perr = "line " + str(g_line) + ": " + wh
 
 func is_key(t) (ok) {
     ok = false
-    for _, k := range split("at size tile set turn color color2 heading pitch shift look eye lens exposure sill power face round style top light frame fill seed on scale level gloss emit tilt width side rise fall mouth bend rough rock height from to cliffs cover near patch", " ") {
+    for _, k := range split("at size tile set turn color color2 heading pitch shift look eye lens exposure sill power face round style top light frame fill seed on scale level gloss emit tilt width side rise fall mouth bend rough rock height from to cliffs cover near patch depth fill density tussock range ruin clouds", " ") {
         if k == t { ok = true }
     }
 }
@@ -500,7 +500,7 @@ func line_name(line) (name) {
     g_pos = rest
 }
 
-func is_land_line(name) (ok) { ok = name == "land" || name == "ridge" || name == "mountain" || name == "water" || name == "grass" || name == "rock" || name == "clouds" || name == "haze" }
+func is_land_line(name) (ok) { ok = name == "land" || name == "ridge" || name == "mountain" || name == "water" || name == "grass" || name == "rock" || name == "clouds" || name == "haze" || name == "shade" || name == "blades" }
 
 // the ground, or the water where it lies higher
 func surface_h(x, z) (y) {
@@ -540,6 +540,8 @@ func land_pass(sc, lines) (out) {
         else if name == "grass" { grass_line() }
         else if name == "rock" { rock_line() }
         else if name == "clouds" { clouds_line() }
+        else if name == "shade" { shade_line() }
+        else if name == "blades" { blades_line() }
         else { haze_line() }
         unused_check(name)
         if len(g_perr) > 0 { return }

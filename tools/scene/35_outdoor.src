@@ -109,6 +109,22 @@ func haze_line() {
     if given("color") { g_land.haze_col = rgb_lin(colour_key("color", "daylight")) }
 }
 
+func shade_line() {
+    positionals("shade", 0, 0)
+    g_land.shade = key_in("depth", 0.65, 0.0, 1.0)
+    g_land.fill = key_in("fill", 0.65, 0.0, 3.0)
+    g_land.cloud_shade = key_in("clouds", 0.85, 0.0, 1.0)
+}
+
+func blades_line() {
+    positionals("blades", 0, 0)
+    g_land.blade = key_in("height", 0.3, 0.05, 1.5)
+    g_land.density = key_in("density", 1.0, 0.2, 2.0)
+    g_land.tussock = key_in("tussock", 0.5, 0.0, 1.0)
+    g_land.reach = key_in("range", 45.0, 5.0, 120.0)
+    g_land.blade_seed = int(one("seed", 1.0))
+}
+
 // ---------- meshes from .glb ----------
 func jnum(js, path, d) (v) {
     s, err := json_get(js, path)

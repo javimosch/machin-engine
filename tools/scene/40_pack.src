@@ -350,9 +350,8 @@ func pack_land(p, og) {
     poke_f32(p, (at + 19) * 4, g_hmax)
     put3(p, at + 20, l.water_col[0], l.water_col[1], l.water_col[2])
     poke_f32(p, (at + 23) * 4, l.rough)
-    k := 24
-    while k < 32 {
-        put_word(p, at + k, 0)
-        k = k + 1
-    }
+    put3(p, at + 24, l.shade, l.fill, l.cloud_shade)
+    put3(p, at + 27, l.blade, l.density, l.tussock)
+    poke_f32(p, (at + 30) * 4, l.reach)
+    poke_f32(p, (at + 31) * 4, float(l.blade_seed))
 }

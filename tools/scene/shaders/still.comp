@@ -1,0 +1,219 @@
+#version 450
+#extension GL_GOOGLE_include_directive : require
+// The still: paths traced into per-point sums, the light smoothed by surface, then exposed and written as RGBA8.
+// ../host.h runs the passes: 0 trace (in batches), 1 mean, 2 smooth (5 times), 3 measure, 4 write.
+layout(local_size_x = 8, local_size_y = 8) in;
+layout(std430, binding = 0) buffer Out { uint px[]; };
+#define SNAP 1
+#include "trace.glsl"
+// planes of w*h vec4: 0 light on the first matte surface (rgb, sum of squares), 1 everything else (rgb, samples),
+// 2 that surface's colour (rgb, matte samples), 3 normal and distance, 4 position and material, 5 and 6 smoothing,
+// 7 the bounced part of the light
+layout(std430, binding = 2) buffer Work { vec4 wk[]; };
+layout(push_constant) uniform Push { int w, h, tx, ty, base, spp, pass, step_; float exposure; int src; } pc;
+
+int at(int plane, ivec2 p) { return plane * pc.w * pc.h + p.y * pc.w + p.x; }
+
+// every light that matters at p, or n of them chosen by how much they could give
+vec3 direct(vec3 p, vec3 n, bool all_of_them) {
+    uint nl = s[3], lights = s[8];
+    vec3 sum = sun_light(p, n, vec2(rand(), rand()));
+    if (nl == 0u) return sum;
+    if (all_of_them && nl <= 6u) {
+        for (uint i = 0u; i < nl; i++) sum += sample_light(lights + i * 16u, p, n, vec2(rand(), rand()));
+        return sum;
+    }
+    uint use = min(nl, 64u);
+    float w[64];
+    float total = 0.0;
+    for (uint i = 0u; i < use; i++) { w[i] = weigh(lights + i * 16u, p, n); total += w[i]; }
+    if (total <= 0.0) return sum;
+    int picks = all_of_them ? 3 : 1;
+    float u = rand();
+    for (int k = 0; k < picks; k++) {
+        float x = fract(u + float(k) / float(picks)) * total, acc = 0.0;
+        for (uint i = 0u; i < use; i++) {
+            acc += w[i];
+            if (acc >= x && w[i] > 0.0) {
+                sum += sample_light(lights + i * 16u, p, n, vec2(rand(), rand())) * (total / (w[i] * float(picks)));
+                break;
+            }
+        }
+    }
+    return sum;
+}
+
+vec3 clip_(vec3 c, float m) { float l = max(c.r, max(c.g, c.b)); return l > m ? c * (m / l) : c; }
+
+vec3 mirror(vec3 rd, vec3 n, float gloss) {
+    float rough = (1.0 - min(gloss, 1.0)) * 0.45;
+    vec3 v = vec3(rand(), rand(), rand()) * 2.0 - 1.0;
+    vec3 d = reflect(rd, n) + v * rough;
+    d += n * max(0.02 - dot(d, n), 0.0);
+    return normalize(d);
+}
+
+// what a mirror ray sees: one surface and its direct light
+vec3 shine(vec3 ro, vec3 rd) {
+    Hit h;
+    if (!trace(ro, rd, h)) return sky(rd);
+    vec3 p = ro + rd * h.t;
+    Surface sf = surface(h, p);
+    p += h.n * 0.0007;
+    return sf.emit + sf.albedo * (direct(p, h.n, false) + 0.08);
+}
+
+void path(ivec2 px_, int n_) {
+    rng = pcg(uint(px_.x) + pcg(uint(px_.y) + pcg(uint(n_) + 1u)));
+    // the first sample looks through the middle and gives the guides; the rest are spread evenly (R2 sequence)
+    float rot = float(pcg(uint(px_.x) * 1973u + uint(px_.y) * 9277u) >> 8u) / 16777216.0;
+    vec2 j = n_ == 0 ? vec2(0.5) : fract(vec2(rot) + float(n_) * vec2(0.7548776662, 0.5698402910));
+    vec2 q = (vec2(px_) + j) / vec2(pc.w, pc.h) * 2.0 - 1.0;
+    q.y = -q.y;
+    float h_ = F(20), pitch = F(21);
+    vec3 f = vec3(sin(h_) * cos(pitch), sin(pitch), cos(h_) * cos(pitch));
+    vec3 r = vec3(cos(h_), 0.0, -sin(h_));
+    vec3 u = cross(f, r);
+    vec3 ro, rd;
+    camera_ray(q, float(pc.w) / float(pc.h), V(16u), f, r, u, F(19), F(22), ro, rd);
+
+    vec3 T = vec3(1.0), demod = vec3(0.0), other = vec3(0.0), bounced = vec3(0.0), alb = vec3(0.0);
+    bool first = false, sharp = true;           // first: the light is kept apart from the surface's colour
+    for (int b = 0; b < 5; b++) {
+        Hit h;
+        bool hit = trace(ro, rd, h);
+        if (!hit) {
+            if (b == 0 || sharp || (s[10] & 1u) == 0u) {
+                vec3 c = T * sky(rd);
+                if (b > 0) c = clip_(c, 12.0);
+                if (first) demod += c; else other += c;
+            }
+            if (n_ == 0 && b == 0) { wk[at(3, px_)] = vec4(0.0, 0.0, 0.0, 1e6); wk[at(4, px_)] = vec4(ro + rd * 1e4, -1.0); }
+            break;
+        }
+        vec3 p = ro + rd * h.t;
+        Surface sf = surface(h, p);
+        if (n_ == 0 && b == 0) { wk[at(3, px_)] = vec4(h.n, h.t); wk[at(4, px_)] = vec4(p, float(h.mat)); }
+        if (dot(sf.emit, sf.emit) > 0.0 && (b == 0 || sharp || !sf.listed)) {
+            vec3 c = T * sf.emit;
+            if (b > 0) c = clip_(c, 12.0);
+            if (first) demod += c; else other += c;
+        }
+        p += h.n * 0.0007;
+        // a shine: at the first surface its mirror ray is followed every sample beside the matte light, not drawn by
+        // lot, so a dark glossy thing does not speckle
+        float fr = 0.0;
+        if (sf.gloss > 0.0) fr = sf.metal ? 1.0 : fresnel(sf.gloss, clamp(-dot(rd, h.n), 0.0, 1.0));
+        if (b == 0 && fr > 0.0) {
+            vec3 d = mirror(rd, h.n, sf.gloss);
+            vec3 c = clip_(shine(p, d), 6.0);
+            other += T * c * (sf.metal ? sf.albedo : vec3(fr));
+            if (sf.metal) break;
+        } else if (sf.metal) {
+            T *= sf.albedo;
+            rd = mirror(rd, h.n, sf.gloss); ro = p; sharp = true;
+            continue;
+        }
+        if (b == 0) { first = true; alb = sf.albedo * (1.0 - fr); }
+        else T *= sf.albedo;
+        if (max(T.r, max(T.g, T.b)) <= 0.0) break;
+        vec3 c = T * direct(p, h.n, b == 0);
+        if (b > 0) { c = clip_(c, 8.0); bounced += c; }
+        if (first) demod += c; else other += c;
+        if (b == 4) break;
+        if (b >= 2) {
+            float live = clamp(max(T.r, max(T.g, T.b)) * 1.5, 0.05, 1.0);
+            if (rand() > live) break;
+            T /= live;
+        }
+        rd = cosine_dir(h.n, vec2(rand(), rand()));
+        ro = p; sharp = false;
+    }
+    float l = dot(demod, vec3(0.3, 0.6, 0.1));
+    wk[at(0, px_)] += vec4(demod, l * l);
+    wk[at(1, px_)] += vec4(other, 1.0);
+    wk[at(2, px_)] += vec4(alb, first ? 1.0 : 0.0);
+    wk[at(7, px_)] += vec4(bounced, 0.0);
+}
+
+vec3 composed(ivec2 p, int src) {
+    vec4 o = wk[at(1, p)], a = wk[at(2, p)];
+    float n = max(o.w, 1.0);
+    return wk[at(src, p)].rgb * a.rgb / n + o.rgb / n;
+}
+
+void smooth_(ivec2 p) {
+    int from = pc.src, to = 11 - pc.src;
+    vec4 c = wk[at(from, p)];
+    vec4 g = wk[at(3, p)], x = wk[at(4, p)];
+    if (wk[at(2, p)].w == 0.0) { wk[at(to, p)] = c; return; }
+    // the noise here, itself smoothed over the neighbours
+    float var = 0.0, vw = 0.0;
+    for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) {
+        ivec2 q = clamp(p + ivec2(i, j), ivec2(0), ivec2(pc.w - 1, pc.h - 1));
+        float k = (i == 0 ? 2.0 : 1.0) * (j == 0 ? 2.0 : 1.0);
+        var += wk[at(from, q)].w * k; vw += k;
+    }
+    var = var / vw;
+    float lum = dot(c.rgb, vec3(0.3, 0.6, 0.1));
+    float tol = 3.0 * sqrt(max(var, 0.0)) + 0.02 * lum + 0.002;
+    vec3 sum = c.rgb * 0.140625;
+    float ws = 0.140625, vs = c.w * 0.140625 * 0.140625;
+    const float K[3] = float[3](0.375, 0.25, 0.0625);
+    for (int j = -2; j <= 2; j++) for (int i = -2; i <= 2; i++) {
+        if (i == 0 && j == 0) continue;
+        ivec2 q = p + ivec2(i, j) * pc.step_;
+        if (q.x < 0 || q.y < 0 || q.x >= pc.w || q.y >= pc.h || wk[at(2, q)].w == 0.0) continue;
+        vec4 cq = wk[at(from, q)], gq = wk[at(3, q)], xq = wk[at(4, q)];
+        float wn = pow(max(dot(g.xyz, gq.xyz), 0.0), 48.0);
+        float wp = exp(-abs(dot(g.xyz, xq.xyz - x.xyz)) / (0.0025 * g.w + 0.001));
+        float wd = exp(-distance(xq.xyz, x.xyz) / (0.02 * g.w * float(pc.step_) + 0.05));
+        float wl = exp(-abs(dot(cq.rgb, vec3(0.3, 0.6, 0.1)) - lum) / tol);
+        float k = K[abs(i)] * K[abs(j)] * wn * wp * wd * wl;
+        sum += cq.rgb * k; ws += k; vs += cq.w * k * k;
+    }
+    wk[at(to, p)] = vec4(sum / ws, vs / (ws * ws));
+}
+
+void main() {
+    ivec2 p = ivec2(gl_GlobalInvocationID.xy) + ivec2(pc.tx, pc.ty);
+    if (pc.pass == 3) {
+        // 64 x 36 cells: how bright the picture is, and how much light has bounced
+        ivec2 c = ivec2(gl_GlobalInvocationID.xy);
+        if (c.x >= 64 || c.y >= 36) return;
+        float lg = 0.0;
+        vec3 bounce = vec3(0.0);
+        for (int j = 0; j < 4; j++) for (int i = 0; i < 4; i++) {
+            ivec2 q = ivec2((vec2(c) + (vec2(i, j) + 0.5) / 4.0) / vec2(64, 36) * vec2(pc.w, pc.h));
+            lg += log(dot(composed(q, pc.src), vec3(0.3, 0.6, 0.1)) + 0.0005);
+            bounce += wk[at(7, q)].rgb / max(wk[at(1, q)].w, 1.0);
+        }
+        int k = (c.y * 64 + c.x) * 4;
+        px[k] = floatBitsToUint(lg / 16.0);
+        px[k + 1] = floatBitsToUint(bounce.r / 16.0);
+        px[k + 2] = floatBitsToUint(bounce.g / 16.0);
+        px[k + 3] = floatBitsToUint(bounce.b / 16.0);
+        return;
+    }
+    if (p.x >= pc.w || p.y >= pc.h) return;
+    if (pc.pass == 0) {
+        if (pc.base == 0) for (int k = 0; k < 8; k++) if (k != 3 && k != 4) wk[at(k, p)] = vec4(0.0);
+        for (int i = 0; i < pc.spp; i++) path(p, pc.base + i);
+    } else if (pc.pass == 1) {
+        vec4 d = wk[at(0, p)];
+        float n = max(wk[at(2, p)].w, 1.0);
+        vec3 m = d.rgb / n;
+        float l = dot(m, vec3(0.3, 0.6, 0.1));
+        wk[at(5, p)] = vec4(m, max(d.w / n - l * l, 0.0) / n);
+    } else if (pc.pass == 2) {
+        smooth_(p);
+    } else {
+        vec3 c = composed(p, pc.src) * pc.exposure;
+        vec2 q = (vec2(p) + 0.5) / vec2(pc.w, pc.h) - 0.5;
+        c *= 1.0 - 0.28 * dot(q, q);
+        vec3 o = tonemap(c);
+        float dith = (float(pcg(uint(p.x) * 7919u + uint(p.y) * 104729u) >> 8u) / 16777216.0 - 0.5) / 255.0;
+        uvec3 v = uvec3(clamp((o + dith) * 255.0 + 0.5, 0.0, 255.0));
+        px[p.y * pc.w + p.x] = v.r | (v.g << 8u) | (v.b << 16u) | 0xff000000u;
+    }
+}

@@ -1,0 +1,461 @@
+// scene: a text scene file into a lit picture, on this machine or on a test PC that has the program already
+// (docs/SCENE.md). Its own binary (build-scene.sh), so eng-read stays headless and builds without Vulkan headers.
+// Machine names and folders come from the environment, never from the repo.
+
+extern "scene" {
+  header "@HOST_H@"
+  fn st_device_name() string
+  fn sc_draw(string, string, string, int, int, int, int) int
+  fn sc_stat(int) f64
+}
+
+func VERSION() (v) { v = "0.1.0" }
+
+func q(t) (s) { s = "'" + replace(t, "'", "'\\''") + "'" }
+
+// only characters that mean the same to sh, cmd.exe and scp: no spaces, quotes or shell signs
+func sc_plain(t, more) (ok) {
+    ok = len(t) > 0 && len(t) <= 200 && t[0:1] != "-"
+    i := 0 - 1
+    while ok && (i + 1) < len(t) {
+        i = i + 1
+        c := t[i:i + 1]
+        ok = (c >= "a" && c <= "z") || (c >= "A" && c <= "Z") || (c >= "0" && c <= "9") || c == "_" || c == "-" || c == "." || index(more, c) >= 0
+    }
+}
+
+func whole(name, v, lo, hi) (n) {
+    bad := len(v) == 0 || len(v) > 6
+    i := 0 - 1
+    while !bad && (i + 1) < len(v) {
+        i = i + 1
+        if v[i:i + 1] < "0" || v[i:i + 1] > "9" { bad = true }
+    }
+    n = 0
+    if !bad { n = parse_int(v) }
+    if bad || n < lo || n > hi { cli_fail(85, "invalid_value", name + " wants a whole number from " + str(lo) + " to " + str(hi) + ", got: " + v, "scene help-json") }
+}
+
+type Opts struct {
+    pos []string
+    out string
+    size string
+    spp string
+    quality string
+    local bool
+    stop bool
+    shot string
+}
+
+func parse_opts(a) (o) {
+    o = Opts{[]string{}, "", "", "", "good", false, false, ""}
+    i := 1
+    while (i + 1) < len(a) {
+        i = i + 1
+        t := a[i]
+        if t == "-o" || t == "--out" || t == "--size" || t == "--spp" || t == "--quality" || t == "--shot" {
+            if i + 1 >= len(a) { cli_fail(82, "missing_argument", "missing value for " + t, "scene help-json") }
+            i = i + 1
+            if t == "--size" { o.size = a[i] }
+            else if t == "--spp" { o.spp = a[i] }
+            else if t == "--quality" { o.quality = a[i] }
+            else if t == "--shot" { o.shot = a[i] }
+            else { o.out = a[i] }
+        } else if t == "--local" { o.local = true }
+        else if t == "--stop" { o.stop = true }
+        else if t == "--json" || t == "--yes" || t == "-y" || t == "--no-interactive" {
+        } else if len(t) > 1 && t[0:1] == "-" {
+            cli_fail(80, "invalid_argument", "unknown argument: " + t, "scene help-json")
+        } else {
+            o.pos = append(o.pos, t)
+        }
+    }
+}
+
+func picture_size(o) (w, h, spp) {
+    w = 1280
+    h = 720
+    spp = 128
+    if o.quality == "draft" { w = 640 h = 360 spp = 32 }
+    else if o.quality == "best" { w = 1920 h = 1080 spp = 256 }
+    else if o.quality != "good" { cli_fail(85, "invalid_value", "--quality is draft, good or best, got: " + o.quality, "scene help-json") }
+    if len(o.size) > 0 {
+        wh := split(o.size, "x")
+        if len(wh) != 2 { cli_fail(85, "invalid_value", "--size wants WxH, got: " + o.size, "scene help-json") }
+        w = whole("width", wh[0], 128, 4096)
+        h = whole("height", wh[1], 72, 4096)
+    }
+    if len(o.spp) > 0 { spp = whole("--spp", o.spp, 1, 16384) }
+}
+
+func dir_of(path) (d) {
+    p := split(path, "/")
+    d = ""
+    if len(p) > 1 {
+        head := []string{}
+        i := 0 - 1
+        while (i + 1) < len(p) - 1 {
+            i = i + 1
+            head = append(head, p[i])
+        }
+        d = join(head, "/")
+    }
+}
+
+// where this program's own files are: beside it
+func home_dir() (d) {
+    a := args()
+    d = dir_of(replace(a[0], "\\", "/"))
+    if len(d) == 0 { d = "." }
+}
+
+// reads and compiles a scene file, or ends with a typed error naming the line
+func load(file) (sc, p, size) {
+    text := read_file(file)
+    if len(text) == 0 { cli_fail(92, "not_found", "no scene file, or an empty one: " + file, "scene guide") }
+    s2, err := parse_scene(text, dir_of(file))
+    if len(err) > 0 { cli_fail(85, "invalid_scene", file + ": " + err, "scene parts") }
+    sc = s2
+    p2, n := pack_scene(sc)
+    p = p2
+    size = n
+}
+
+func save_snap(path, p, size) {
+    if write_file_raw(path, p, size) < 0 { cli_fail(92, "not_found", "cannot write " + path, "") }
+}
+
+func counts(sc) (s) { s = ",\"prims\":" + str(g_nprims) + ",\"lights\":" + str(len(g_lights)) + ",\"windows\":" + str(len(g_wins)) }
+
+// ---------- the test PC ----------
+type Far struct {
+    host string       // "" = this machine
+    dir string
+    opts string
+    tmp string
+}
+
+func far_from_env(local) (f) {
+    host := env("SCENE_SSH")
+    if local { host = "" }
+    dir := env("SCENE_DIR")
+    tmp := env("HOME") + "/.cache/scene"
+    if len(env("HOME")) == 0 { tmp = "." }
+    mkdir(env("HOME") + "/.cache")
+    mkdir(tmp)
+    if len(host) > 0 {
+        if !sc_plain(host, "@") { cli_fail(85, "invalid_value", "SCENE_SSH wants user@host or a name from ssh's config", "scene guide") }
+        if len(dir) == 0 { cli_fail(82, "missing_env", "SCENE_DIR: the program's folder on the test PC", "export SCENE_DIR=C:/Users/NAME/scene") }
+        if !sc_plain(dir, "/:~") { cli_fail(85, "invalid_value", "SCENE_DIR on a test PC: letters, digits, . _ - / : only, forward slashes", "scene guide") }
+    }
+    f = Far{host, dir, "-o ConnectTimeout=8 -o BatchMode=yes -o ControlMaster=auto -o ControlPersist=60 -o ControlPath=" + q(tmp + "/ssh-%C"), tmp}
+}
+
+func win(path) (w) { w = join(split(path, "/"), "\\") }
+
+// runs a cmd.exe line in the program's folder on the test PC
+func far_run(f, line) (code, out) {
+    c, o, e := exec("ssh " + f.opts + " " + q(f.host) + " " + q("cd /d " + win(f.dir) + " && " + line))
+    code = c
+    out = trim(o)
+    if c != 0 && len(out) == 0 { out = trim(e) }
+}
+
+func far_put(f, from, to) (ok) {
+    if len(f.host) == 0 { c, o, e := exec("cp " + q(from) + " " + q(to)) ok = c == 0 }
+    else { c2, o2, e2 := exec("scp -q " + f.opts + " " + q(from) + " " + q(f.host + ":" + to)) ok = c2 == 0 }
+}
+
+func far_get(f, from, to) (ok) {
+    if len(f.host) == 0 { c, o, e := exec("cp " + q(from) + " " + q(to)) ok = c == 0 }
+    else { c2, o2, e2 := exec("scp -q " + f.opts + " " + q(f.host + ":" + from) + " " + q(to)) ok = c2 == 0 }
+}
+
+// ---------- drawing ----------
+func shader_dir() (d) {
+    d = env("SCENE_SHADERS")
+    if len(d) == 0 { d = home_dir() + "/scene.d" }
+}
+
+// draws a snapshot on this machine; the result's fields, or a typed error
+func draw_here(snap, out, w, h, spp) (fields) {
+    spv := shader_dir() + "/still.spv"
+    if len(read_file_bytes(spv)) == 0 { cli_fail(92, "not_found", "no shader " + spv + " (./build-scene.sh makes it)", "scene guide") }
+    rc := sc_draw(snap, spv, out, w, h, spp, 92)
+    if rc == 1 { cli_fail(105, "no_vulkan", "Vulkan did not start", "scene guide") }
+    if rc == 2 { cli_fail(105, "setup_failed", "the card's memory or the pipeline could not be set up", "try a smaller --size") }
+    if rc == 3 { cli_fail(105, "dispatch_failed", "a pass failed on the card", "try a smaller --size or --spp") }
+    if rc != 0 { cli_fail(92, "not_found", "cannot write " + out, "") }
+    fields = "\"device\":" + json(st_device_name()) + ",\"w\":" + str(w) + ",\"h\":" + str(h) + ",\"spp\":" + str(spp) + ",\"setup_ms\":" + str(int(sc_stat(0))) + ",\"trace_ms\":" + str(int(sc_stat(1))) + ",\"post_ms\":" + str(int(sc_stat(2))) + ",\"write_ms\":" + str(int(sc_stat(3))) + ",\"exposure\":" + str(sc_stat(4)) + ",\"bounce\":[" + str(sc_stat(5)) + "," + str(sc_stat(6)) + "," + str(sc_stat(7)) + "]"
+}
+
+// draws the snapshot where the environment says, leaves the JPEG at out; the program's own result line
+func draw_snap(f, p, size, out, w, h, spp) (reply) {
+    job := "job-" + str(now_ms())
+    snap := f.tmp + "/" + job + ".snap"
+    save_snap(snap, p, size)
+    if len(f.host) == 0 {
+        reply = "{\"ok\":true," + draw_here(snap, out, w, h, spp) + "}"
+        remove(snap)
+        return
+    }
+    if !far_put(f, snap, f.dir + "/" + job + ".snap") { cli_fail(92, "not_found", "cannot copy into " + f.dir + " on the test PC", "check SCENE_SSH and SCENE_DIR; 'scene push' copies the program there") }
+    remove(snap)
+    code, o := far_run(f, "scene.exe draw " + job + ".snap -o " + job + ".jpg --size " + str(w) + "x" + str(h) + " --spp " + str(spp) + " --local")
+    fetched := code == 0 && far_get(f, f.dir + "/" + job + ".jpg", out)
+    c2, o2 := far_run(f, "del /q " + job + ".snap " + job + ".jpg 2>nul")
+    if code != 0 {
+        if index(o, "\"ok\":false") >= 0 {
+            println(o)
+            exit(code)
+        }
+        cli_fail(105, "remote_failed", "the program on the test PC did not run: " + o, "scene push")
+    }
+    if !fetched { cli_fail(92, "not_found", "the picture was drawn but could not be fetched", "") }
+    lines := split(o, "\n")
+    reply = trim(lines[len(lines) - 1])
+}
+
+func render(a) {
+    o := parse_opts(a)
+    if len(o.pos) != 1 { cli_fail(82, "missing_argument", "want one scene FILE", "scene help-json") }
+    if len(o.out) == 0 { cli_fail(82, "missing_argument", "want -o OUT.jpg", "scene help-json") }
+    w, h, spp := picture_size(o)
+    t0 := now_ms()
+    sc, p, size := load(o.pos[0])
+    t1 := now_ms()
+    f := far_from_env(o.local)
+    reply := draw_snap(f, p, size, o.out, w, h, spp)
+    println("{\"ok\":true,\"out\":" + json(o.out) + counts(sc) + ",\"compile_ms\":" + str(t1 - t0) + ",\"total_ms\":" + str(now_ms() - t0) + ",\"remote\":" + str(len(f.host) > 0) + ",\"draw\":" + reply + "}")
+}
+
+func draw(a) {
+    o := parse_opts(a)
+    if len(o.pos) != 1 || len(o.out) == 0 { cli_fail(82, "missing_argument", "want SNAPSHOT -o OUT.jpg", "scene help-json") }
+    w, h, spp := picture_size(o)
+    if len(read_file_bytes(o.pos[0])) < 256 { cli_fail(92, "not_found", "no snapshot: " + o.pos[0], "scene compile") }
+    println("{\"ok\":true," + draw_here(o.pos[0], o.out, w, h, spp) + "}")
+}
+
+func compile(a) {
+    o := parse_opts(a)
+    if len(o.pos) != 1 || len(o.out) == 0 { cli_fail(82, "missing_argument", "want FILE -o SNAPSHOT", "scene help-json") }
+    t0 := now_ms()
+    sc, p, size := load(o.pos[0])
+    save_snap(o.out, p, size)
+    println("{\"ok\":true,\"out\":" + json(o.out) + counts(sc) + ",\"bytes\":" + str(size) + ",\"tree_depth\":" + str(g_depth) + ",\"compile_ms\":" + str(now_ms() - t0) + "}")
+}
+
+func check(a) {
+    o := parse_opts(a)
+    if len(o.pos) != 1 { cli_fail(82, "missing_argument", "want one scene FILE", "scene help-json") }
+    sc, p, size := load(o.pos[0])
+    println("{\"ok\":true" + counts(sc) + ",\"bytes\":" + str(size) + ",\"tree_depth\":" + str(g_depth) + "}")
+}
+
+// ---------- the window ----------
+func ask(f, vdir, request, wait) (reply) {
+    reply = ""
+    id := str(now_ms())
+    from := f.tmp + "/view.cmd"
+    write_file(from, id + " " + request + "\n")
+    if !far_put(f, from, vdir + "/draw/cmd") { return }
+    to := f.tmp + "/view.done"
+    until := now_ms() + wait * 1000
+    while now_ms() < until {
+        remove(to)
+        if far_get(f, vdir + "/draw/done", to) {
+            s := read_file(to)
+            head := "{\"id\":" + json(id) + ","
+            if len(s) > len(head) && s[0:len(head)] == head && s[len(s) - 1:len(s)] == "\n" {
+                reply = trim(s)
+                return
+            }
+        }
+        sleep(60)
+    }
+}
+
+func field(text, path) (v) {
+    got, err := json_get(text, path)
+    v = got
+    if len(err) > 0 { v = "" }
+}
+
+func camera_path(sc) (t) {
+    c := sc.cam
+    tilt := "pitch"
+    if c.shift != 0.0 { tilt = "shift" }
+    // the window's lens is half the picture's height as a tangent, for 16:9
+    t = "tilt " + tilt + "\nspeed 1.5\nkey 0 " + str(c.x) + " " + str(c.y) + " " + str(c.z) + " " + str(c.heading) + " " + str(c.shift) + " " + str(18.0 / c.lens * 9.0 / 16.0) + " " + str(c.pitch) + "\n"
+}
+
+func view(a) {
+    o := parse_opts(a)
+    f := far_from_env(o.local)
+    base := f.dir
+    if len(f.host) == 0 && len(base) == 0 { base = home_dir() }
+    vdir := base + "/scene.view"
+    if o.stop {
+        r := ask(f, vdir, "stop", 5)
+        if len(r) == 0 { cli_fail(92, "not_found", "no window answered", "") }
+        println("{\"ok\":true,\"stopped\":true}")
+        return
+    }
+    if len(o.pos) > 1 || (len(o.pos) == 0 && len(o.shot) == 0) { cli_fail(82, "missing_argument", "want one scene FILE, or --shot OUT, or --stop", "scene help-json") }
+    t0 := now_ms()
+    said := ""
+    if len(o.pos) == 1 {
+        sc, p, size := load(o.pos[0])
+        // a small still first: the window takes its exposure and bounced light from it
+        probe := draw_snap(f, p, size, f.tmp + "/probe.jpg", 128, 72, 16)
+        ex := field(probe, ".exposure")
+        if len(ex) == 0 { cli_fail(105, "remote_failed", "the probe still gave no exposure: " + probe, "") }
+        poke_f32(p, 23 * 4, parse_float(ex))
+        k := 0 - 1
+        while (k + 1) < 3 {
+            k = k + 1
+            poke_f32(p, (45 + k) * 4, parse_float(field(probe, ".bounce[" + str(k) + "]")))
+        }
+        snap := f.tmp + "/scene.snap"
+        save_snap(snap, p, size)
+        path := f.tmp + "/fly.txt"
+        write_file(path, camera_path(sc))
+        if !far_put(f, snap, vdir + "/shaders/scene.snap") || !far_put(f, path, vdir + "/fly.txt") { cli_fail(92, "not_found", "cannot copy into " + vdir, "scene push") }
+        running := len(ask(f, vdir, "ping", 2)) > 0
+        if running {
+            said = ask(f, vdir, "reload", 30)
+            if len(said) == 0 { cli_fail(92, "not_found", "the window did not answer the reload", "scene view --stop") }
+        } else {
+            start_window(f, vdir)
+            said = "started"
+        }
+    }
+    shot := ""
+    if len(o.shot) > 0 {
+        r2 := ask(f, vdir, "shot shot", 30)
+        if index(r2, "\"ok\":true") < 0 { cli_fail(92, "not_found", "no picture from the window: " + r2, "scene view FILE") }
+        png := o.shot
+        jpg := has_suffix(o.shot, ".jpg")
+        if jpg { png = f.tmp + "/shot.png" }
+        if !far_get(f, vdir + "/draw/shot.png", png) { cli_fail(92, "not_found", "the picture could not be fetched", "") }
+        if jpg {
+            code, out, err := exec("ffmpeg -v error -y -i " + q(png) + " " + q(o.shot))
+            if code != 0 { cli_fail(90, "convert_failed", "ffmpeg: " + trim(err), "ask for --shot NAME.png instead") }
+        }
+        shot = ",\"shot\":" + json(o.shot)
+    }
+    println("{\"ok\":true,\"window\":" + json(said) + shot + ",\"ms\":" + str(now_ms() - t0) + "}")
+}
+
+func start_window(f, vdir) {
+    ready := f.tmp + "/view.ready"
+    if len(f.host) == 0 {
+        mkdir(vdir + "/draw")
+        remove(vdir + "/draw/ready")
+        if system("cd " + q(vdir) + " && { nohup ./sceneview . --window > draw/host.log 2>&1 & }") != 0 { cli_fail(90, "start_failed", "could not start the window", "") }
+    } else {
+        w := win(vdir)
+        bat := f.tmp + "/start.bat"
+        write_file(bat, "@echo off\r\ncd /d " + w + "\r\nsceneview.exe . --window > draw\\host.log 2>&1\r\n")
+        system("ssh " + f.opts + " " + q(f.host) + " " + q("(if not exist " + w + "\\draw mkdir " + w + "\\draw) & del /q " + w + "\\draw\\ready 2>nul") + " >/dev/null 2>&1")
+        if !far_put(f, bat, vdir + "/draw/start.bat") { cli_fail(92, "not_found", "cannot write into " + vdir, "scene push") }
+        // a scheduled task shows the window in the logged-in session, which plain ssh cannot; deleting it leaves the program running
+        task := "schtasks /create /tn scene-view /tr " + w + "\\draw\\start.bat /sc once /st 23:59 /it /f && schtasks /run /tn scene-view && schtasks /delete /tn scene-view /f"
+        code, out, err := exec("ssh " + f.opts + " " + q(f.host) + " " + q(task))
+        if code != 0 { cli_fail(90, "start_failed", "the scheduled task failed: " + trim(out + err), "is somebody logged in on the test PC?") }
+    }
+    until := now_ms() + 60000
+    while now_ms() < until {
+        remove(ready)
+        if far_get(f, vdir + "/draw/ready", ready) && len(read_file(ready)) > 0 { return }
+        sleep(200)
+    }
+    cli_fail(90, "start_failed", "the window was not ready after 60 s", "read " + vdir + "/draw/host.log")
+}
+
+// copies the built Windows program (build-scene.sh win) into SCENE_DIR: only after it changes, not per scene
+func push_cmd(a) {
+    o := parse_opts(a)
+    f := far_from_env(false)
+    if len(f.host) == 0 { cli_fail(82, "missing_env", "SCENE_SSH and SCENE_DIR say which test PC", "scene guide") }
+    from := home_dir() + "/scene.win"
+    if len(o.pos) == 1 { from = o.pos[0] }
+    if len(read_file_bytes(from + "/scene.exe")) == 0 { cli_fail(92, "not_found", "no " + from + "/scene.exe (give the folder: scene push scene.win)", "TARGET=windows ./build-scene.sh") }
+    w := win(f.dir)
+    system("ssh " + f.opts + " " + q(f.host) + " " + q("if not exist " + w + " mkdir " + w) + " >/dev/null 2>&1")
+    code, out, err := exec("scp -q -r " + f.opts + " " + q(from + "/scene.exe") + " " + q(from + "/scene.d") + " " + q(from + "/scene.view") + " " + q(f.host + ":" + f.dir + "/"))
+    if code != 0 { cli_fail(90, "push_failed", "scp: " + trim(err), "is the window still running? scene view --stop") }
+    // one tiny still now, so that the card's driver compiles the new shader here and not during the first real one
+    s2, err2 := parse_scene("room 3 3 2.5\ncamera eye 0 1.2 -1.3\n", "")
+    p2, n2 := pack_scene(s2)
+    t0 := now_ms()
+    reply := draw_snap(f, p2, n2, f.tmp + "/warm.jpg", 128, 72, 1)
+    println("{\"ok\":true,\"pushed\":" + json(from) + ",\"first_still_ms\":" + str(now_ms() - t0) + "}")
+}
+
+// ---------- what an agent reads ----------
+func help_json() (s) {
+    s = "{\"version\":\"" + VERSION() + "\",\"tool\":\"scene\",\"output\":\"json\",\"env\":{\"SCENE_SSH\":\"Windows test PC for render and view (unset: this machine)\",\"SCENE_DIR\":\"the program's folder there\",\"SCENE_SHADERS\":\"shader folder, default scene.d beside the program\"},\"commands\":{"
+    s = s + "\"render\":{\"args\":[\"FILE\"],\"flags\":[\"-o OUT.jpg\",\"--quality draft|good|best\",\"--size WxH\",\"--spp N\",\"--local\"],\"desc\":\"the scene as a lit JPEG\"},"
+    s = s + "\"view\":{\"args\":[\"FILE?\"],\"flags\":[\"--shot OUT.png|jpg\",\"--stop\",\"--local\"],\"desc\":\"the same scene as a window to fly through; again with a changed file: the open window takes it\"},"
+    s = s + "\"check\":{\"args\":[\"FILE\"],\"flags\":[],\"desc\":\"parse only, no card\"},"
+    s = s + "\"parts\":{\"args\":[],\"flags\":[],\"desc\":\"the ready-made parts, their sizes and colours\"},"
+    s = s + "\"compile\":{\"args\":[\"FILE\"],\"flags\":[\"-o SNAPSHOT\"],\"desc\":\"the snapshot the shaders read\"},"
+    s = s + "\"draw\":{\"args\":[\"SNAPSHOT\"],\"flags\":[\"-o OUT.jpg\",\"--quality\",\"--size WxH\",\"--spp N\"],\"desc\":\"a snapshot on this machine (what render runs on the test PC)\"},"
+    s = s + "\"push\":{\"args\":[\"DIR?\"],\"flags\":[],\"desc\":\"copy the built Windows program to the test PC, once per build\"},"
+    s = s + "\"guide\":{\"args\":[],\"flags\":[],\"desc\":\"the scene format\"},"
+    s = s + "\"help-json\":{\"args\":[],\"flags\":[],\"desc\":\"this catalog\"},"
+    s = s + "\"version\":{\"args\":[],\"flags\":[],\"desc\":\"tool version\"}},"
+    s = s + "\"exit_codes\":{\"0\":\"ok\",\"80\":\"bad arguments\",\"82\":\"missing argument or environment\",\"85\":\"bad value or scene line\",\"90\":\"a step failed\",\"92\":\"not found\",\"105\":\"Vulkan or the test PC failed\"}}"
+}
+
+func guide() {
+    g := []string{"One thing per line; '#' starts a comment. Metres, y up. x grows to the right (east), z away from a camera that looks north. A part's 'at' is the middle of its foot; turn 0 = its front faces south (a default camera); turn 90 = faces west.",
+        "room W D H (centred on 0 0, floor at y 0)",
+        "wall #rrggbb [plain|brick|wood|tiles] [north|south|east|west] ; floor COLOUR [planks|tiles|carpet|wood|plain] [gloss G] ; ceiling COLOUR",
+        "window north|south|east|west at A size W H sill S [light K] [frame off]  (A: x on north/south, z on east/west)",
+        "sun AZIMUTH ELEVATION STRENGTH [COLOUR] (enters through windows; azimuth = heading towards the sun) ; sky COLOUR [STRENGTH]",
+        "light area at X Y Z size W H [face down|up|north|south|east|west] [power P] [color C] ; light point at X Y Z [power P] [color C]",
+        "camera eye X Y Z look X Y Z [level] [lens MM] [exposure STOPS]  (or heading H pitch P; level keeps verticals upright)",
+        "PART at X Z | at X Y Z | ... on PART   [turn DEG] [size W H D] [color C] [color2 C] [style S] [seed N]",
+        "mesh FILE.obj at X Y Z [scale K] [turn DEG] [color C] [gloss G]",
+        "box/cylinder/sphere also take gloss G, emit E (it glows), round R and tilt DEG (box), top D (cylinder).",
+        "Work: write the file, 'scene check', 'scene render f.scene -o a.jpg --quality draft', look, edit, render again."}
+    parts := []string{}
+    for _, x := range g { parts = append(parts, json(x)) }
+    println("{\"ok\":true,\"version\":\"" + VERSION() + "\",\"tool\":\"scene\",\"guide\":[" + join(parts, ",") + "]}")
+}
+
+func parts_cmd() {
+    rows := []string{}
+    for _, k := range kinds() {
+        rows = append(rows, "{\"name\":\"" + k.name + "\",\"size\":[" + str(k.size[0]) + "," + str(k.size[1]) + "," + str(k.size[2]) + "],\"color\":\"" + k.color + "\",\"color2\":\"" + k.color2 + "\",\"desc\":" + json(k.desc) + "}")
+    }
+    names := split(colour_names(), " ")
+    cols := []string{}
+    i := 0 - 2
+    while (i + 2) + 1 < len(names) {
+        i = i + 2
+        cols = append(cols, json(names[i]))
+    }
+    println("{\"ok\":true,\"parts\":[" + join(rows, ",") + "],\"colors\":[" + join(cols, ",") + "]}")
+}
+
+func main() {
+    a := args()
+    if len(a) < 2 { cli_fail(82, "missing_argument", "no command", "scene guide") }
+    verb := a[1]
+    if verb == "help" || verb == "--help" || verb == "-h" || verb == "--help-json" { verb = "help-json" }
+    if verb == "render" { render(a) }
+    else if verb == "draw" { draw(a) }
+    else if verb == "compile" { compile(a) }
+    else if verb == "check" { check(a) }
+    else if verb == "view" { view(a) }
+    else if verb == "push" { push_cmd(a) }
+    else if verb == "parts" { parts_cmd() }
+    else if verb == "guide" { guide() }
+    else if verb == "help-json" { println(help_json()) }
+    else if verb == "version" { println("{\"ok\":true,\"version\":\"" + VERSION() + "\",\"tool\":\"scene\"}") }
+    else { cli_fail(80, "unknown_command", "unknown command: " + verb, "scene help-json") }
+}

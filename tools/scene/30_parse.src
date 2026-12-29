@@ -1,0 +1,544 @@
+// scene: the text of a scene file into the model (docs/SCENE.md). One thing per line; a wrong line is named.
+// parse_scene returns the scene and "" or what is wrong; nothing of a wrong file is used.
+
+var g_perr = ""
+var g_line = 0
+var g_pos = []string{}     // the words of the line before its first key
+var g_keys = []string{}
+var g_vals = []string{}    // one string per key, its words separated by spaces
+var g_used = []bool{}
+var g_tops = make(map[string]float)
+
+func bad(why) { if len(g_perr) == 0 { g_perr = "line " + str(g_line) + ": " + why } }
+
+func is_key(t) (ok) {
+    ok = false
+    for _, k := range split("at size turn color color2 heading pitch shift look eye lens exposure sill power face round style top light frame fill seed on scale level gloss emit tilt", " ") {
+        if k == t { ok = true }
+    }
+}
+
+func is_hex(t) (ok) {
+    ok = len(t) == 7 && t[0:1] == "#"
+    if !ok { return }
+    i := 0
+    while (i + 1) < 7 {
+        i = i + 1
+        if index("0123456789abcdefABCDEF", t[i:i + 1]) < 0 { ok = false }
+    }
+}
+
+func split_line(line) {
+    g_pos = []string{}
+    g_keys = []string{}
+    g_vals = []string{}
+    g_used = []bool{}
+    for _, t := range split(replace(replace(trim(line), "\t", " "), "\r", ""), " ") {
+        if len(t) == 0 { continue }
+        if t[0:1] == "#" && !is_hex(t) { break }
+        // the word after style, face, on and frame is its value even when a key has the same name (style round)
+        n := len(g_keys)
+        wants_word := n > 0 && len(g_vals[n - 1]) == 0 && (g_keys[n - 1] == "style" || g_keys[n - 1] == "face" || g_keys[n - 1] == "on" || g_keys[n - 1] == "frame")
+        if is_key(t) && !wants_word && (len(g_pos) > 0 || len(g_keys) > 0) {
+            for _, k := range g_keys { if k == t { bad("'" + t + "' twice") } }
+            g_keys = append(g_keys, t)
+            g_vals = append(g_vals, "")
+            g_used = append(g_used, false)
+        } else if len(g_keys) == 0 {
+            g_pos = append(g_pos, t)
+        } else {
+            last := len(g_vals) - 1
+            if len(g_vals[last]) == 0 { g_vals[last] = t } else { g_vals[last] = g_vals[last] + " " + t }
+        }
+    }
+}
+
+func given(key) (ok) {
+    ok = false
+    for _, k := range g_keys { if k == key { ok = true } }
+}
+
+// the words of a key ([] when not given), marked as used
+func words(key) (w) {
+    w = []string{}
+    i := 0
+    for _, k := range g_keys {
+        if k == key {
+            g_used[i] = true
+            if len(g_vals[i]) > 0 { w = split(g_vals[i], " ") }
+        }
+        i = i + 1
+    }
+}
+
+func number(t) (v) {
+    v = 0.0
+    if !dr_number(t) { bad("not a number: " + t) return }
+    v = parse_float(t)
+    if v > 100000.0 || v < 0.0 - 100000.0 { bad("out of range: " + t) v = 0.0 }
+}
+
+func numbers(w) (v) {
+    v = []float{}
+    for _, t := range w { v = append(v, number(t)) }
+}
+
+func one(key, d) (v) {
+    v = float(d)
+    if !given(key) { return }
+    w := words(key)
+    if len(w) != 1 { bad("'" + key + "' wants one number") return }
+    v = number(w[0])
+}
+
+func positive(key, d) (v) {
+    v = one(key, d)
+    if v <= 0.0 { bad("'" + key + "' wants a number above 0") v = float(d) }
+}
+
+func word(key, d) (v) {
+    v = d
+    if !given(key) { return }
+    w := words(key)
+    if len(w) != 1 { bad("'" + key + "' wants one word") return }
+    v = w[0]
+}
+
+func colour_names() (s) { s = "white #eeece6 black #17171a grey #8d8d8f charcoal #33353a silver #b9bcc2 linen #d8d0c0 cream #efe6d2 oak #b58a5a walnut #6b4630 pine #cfa670 red #a8322a rust #a4522f orange #cf7a2b mustard #c59a2e yellow #e3c448 green #4d7a3a sage #92a387 teal #2f6d72 blue #2f5fa0 navy #22324f bluegrey #5f7187 pink #d69a9a purple #6c4a7c brown #5a3d2b terracotta #b4623f warm #ffd3a0 daylight #f4f6ff screen #8fb4f0 art #c8a070 books #a06040" }
+
+func hexv(s) (v) { v = index("0123456789abcdef", to_lower(s)) }
+
+func colour(t) (c) {
+    h := t
+    if !is_hex(h) {
+        all := split(colour_names(), " ")
+        i := 0
+        while i + 1 < len(all) {
+            if all[i] == t { h = all[i + 1] }
+            i = i + 2
+        }
+    }
+    if !is_hex(h) {
+        bad("not a colour: " + t + " (#rrggbb, or a name from 'scene parts')")
+        c = []float{0.5, 0.5, 0.5}
+        return
+    }
+    c = []float{}
+    i := 0 - 1
+    while (i + 1) < 3 {
+        i = i + 1
+        c = append(c, float(hexv(h[1 + i * 2:2 + i * 2]) * 16 + hexv(h[2 + i * 2:3 + i * 2])) / 255.0)
+    }
+}
+
+func colour_key(key, d) (c) { c = colour(word(key, d)) }
+
+// at X Y Z, or at X Z with y = dy
+func at_key(dy) (p) {
+    w := words("at")
+    v := numbers(w)
+    p = []float{0.0, float(dy), 0.0}
+    if len(v) == 3 { p = v }
+    else if len(v) == 2 { p[0] = v[0] p[2] = v[1] }
+    else { bad("wants 'at X Z' or 'at X Y Z'") }
+}
+
+func unused_check(name) {
+    i := 0
+    for _, k := range g_keys {
+        if !g_used[i] { bad(name + " does not take '" + k + "'") }
+        i = i + 1
+    }
+}
+
+func positionals(name, lo, hi) {
+    if len(g_pos) < lo || len(g_pos) > hi { bad(name + " wants " + str(lo) + " to " + str(hi) + " words before its keys, got " + str(len(g_pos))) }
+}
+
+func wall_index(t) (i) {
+    i = 0 - 1
+    if t == "north" { i = 0 }
+    if t == "south" { i = 1 }
+    if t == "east" { i = 2 }
+    if t == "west" { i = 3 }
+}
+
+func pattern_index(t) (i) {
+    i = 0 - 1
+    if t == "plain" { i = 9 }
+    if t == "planks" { i = 1 }
+    if t == "tiles" { i = 2 }
+    if t == "carpet" { i = 3 }
+    if t == "brick" { i = 5 }
+    if t == "wood" { i = 6 }
+}
+
+func surface_line(sc, name) (out) {
+    out = sc
+    positionals(name, 1, 3)
+    if len(g_perr) > 0 { return }
+    col := colour(g_pos[0])
+    pat := 9
+    if name == "floor" { pat = 1 }
+    which := 0 - 1
+    i := 0
+    while (i + 1) < len(g_pos) {
+        i = i + 1
+        if pattern_index(g_pos[i]) >= 0 { pat = pattern_index(g_pos[i]) }
+        else if wall_index(g_pos[i]) >= 0 && name == "wall" { which = wall_index(g_pos[i]) }
+        else { bad("not a pattern (plain planks tiles carpet brick wood) or a wall: " + g_pos[i]) }
+    }
+    gloss := 0.0
+    if name == "floor" && (pat == 1 || pat == 2) { gloss = 0.45 }
+    gloss = one("gloss", gloss)
+    m := paint(col, gloss, pat)
+    if name == "floor" { out.floor_mat = m }
+    else if name == "ceiling" { out.ceil_mat = m }
+    else if which >= 0 { out.wall_mat[which] = m }
+    else { out.wall_mat = []int{m, m, m, m} }
+}
+
+func window_line(sc) (out) {
+    out = sc
+    positionals("window", 1, 1)
+    if len(g_perr) > 0 { return }
+    wall := wall_index(g_pos[0])
+    if wall < 0 { bad("window wants a wall: north, south, east or west") return }
+    if sc.room_w <= 0.0 { bad("window before 'room'") return }
+    at := one("at", 0.0)
+    size := []float{1.4, 1.2}
+    if given("size") { size = numbers(words("size")) }
+    if len(size) != 2 { bad("window size is W H") return }
+    sill := one("sill", 0.9)
+    w := size[0]
+    h := size[1]
+    span := sc.room_w
+    if wall >= 2 { span = sc.room_d }
+    if w <= 0.0 || h <= 0.0 || sill < 0.0 || sill + h > sc.room_h || at - w * 0.5 < 0.0 - span * 0.5 || at + w * 0.5 > span * 0.5 { bad("the window does not fit its wall (wall " + str(span) + " wide, " + str(sc.room_h) + " high)") return }
+    g_wins = append(g_wins, Window{wall, at, sill, w, h})
+    k := one("light", 1.0)
+    frame := word("frame", "on")
+    // the light it lets in: a panel in the hole, lit side into the room
+    nx := 0.0
+    nz := 0.0
+    cx := 0.0
+    cz := 0.0
+    turn := 0.0
+    if wall == 0 { nz = 0.0 - 1.0 cx = at cz = sc.room_d * 0.5 }
+    if wall == 1 { nz = 1.0 cx = at cz = 0.0 - sc.room_d * 0.5 turn = 180.0 }
+    if wall == 2 { nx = 0.0 - 1.0 cz = at cx = sc.room_w * 0.5 turn = 90.0 }
+    if wall == 3 { nx = 1.0 cz = at cx = 0.0 - sc.room_w * 0.5 turn = 270.0 }
+    ux := nz
+    uz := 0.0 - nx
+    g_lights = append(g_lights, Light{0, k, k, k, cx, sill + h * 0.5, cz, 0.0 - 1.0, ux * w * 0.5, 0.0, uz * w * 0.5, 0.0, h * 0.5, 0.0})
+    if frame != "off" {
+        place(cx, sill, cz, turn)
+        fm := paint(colour_key("color", "white"), 0.3, 0)
+        t := 0.05
+        pbox(0.0, 0.0 - t, 0.0 - 0.01, w + t * 2.0, t, 0.06, fm, 0.004)
+        pbox(0.0, h, 0.0 - 0.01, w + t * 2.0, t, 0.06, fm, 0.004)
+        pbox(0.0 - w * 0.5 - t * 0.5, 0.0, 0.0 - 0.01, t, h, 0.06, fm, 0.004)
+        pbox(w * 0.5 + t * 0.5, 0.0, 0.0 - 0.01, t, h, 0.06, fm, 0.004)
+        if w > 0.9 { pbox(0.0, 0.0, 0.0, 0.03, h, 0.025, fm, 0.003) }
+        if h > 0.9 { pbox(0.0, h * 0.68, 0.0, w, 0.025, 0.022, fm, 0.003) }
+        pbox(0.0, 0.0 - t - 0.035, 0.0 - 0.07, w + 0.18, 0.035, 0.17, fm, 0.006)
+    }
+}
+
+func light_line(sc) (out) {
+    out = sc
+    positionals("light", 1, 1)
+    if len(g_perr) > 0 { return }
+    p := at_key(sc.room_h - 0.02)
+    col := colour_key("color", "warm")
+    if g_pos[0] == "point" {
+        power := positive("power", 3.0)
+        r := positive("round", 0.06)
+        g_lights = append(g_lights, Light{1, lin(col[0]) * power, lin(col[1]) * power, lin(col[2]) * power, p[0], p[1], p[2], r, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0})
+        return
+    }
+    if g_pos[0] != "area" { bad("light is 'area' or 'point'") return }
+    power2 := positive("power", 4.0)
+    size := []float{1.0, 0.6}
+    if given("size") { size = numbers(words("size")) }
+    if len(size) != 2 { bad("an area light's size is W H") return }
+    face := word("face", "down")
+    n := []float{0.0, 0.0 - 1.0, 0.0}
+    v := []float{0.0, 0.0, 1.0}
+    if face == "up" { n = []float{0.0, 1.0, 0.0} }
+    else if wall_index(face) >= 0 {
+        v = []float{0.0, 1.0, 0.0}
+        if face == "north" { n = []float{0.0, 0.0, 1.0} }
+        if face == "south" { n = []float{0.0, 0.0, 0.0 - 1.0} }
+        if face == "east" { n = []float{1.0, 0.0, 0.0} }
+        if face == "west" { n = []float{0.0 - 1.0, 0.0, 0.0} }
+    } else if face != "down" { bad("face is down, up, north, south, east or west") return }
+    u := vw_cross(v, n)
+    a := size[0] * 0.5
+    b := size[1] * 0.5
+    cr := lin(col[0]) * power2
+    cg := lin(col[1]) * power2
+    cb := lin(col[2]) * power2
+    g_lights = append(g_lights, Light{0, cr, cg, cb, p[0], p[1], p[2], 0.0, u[0] * a, u[1] * a, u[2] * a, v[0] * b, v[1] * b, v[2] * b})
+    // the panel one sees
+    place(0.0, 0.0, 0.0, 0.0)
+    hx := absf(u[0]) * a + absf(v[0]) * b + absf(n[0]) * 0.004
+    hy := absf(u[1]) * a + absf(v[1]) * b + absf(n[1]) * 0.004
+    hz := absf(u[2]) * a + absf(v[2]) * b + absf(n[2]) * 0.004
+    m := mat_of(Mat{1.0, 1.0, 1.0, 0.0, cr, cg, cb, 0})
+    push_prim(Prim{0, 3, m, 0.0, 0.0, 0.0, p[0] - n[0] * 0.008, p[1] - n[1] * 0.008, p[2] - n[2] * 0.008, hx, hy, hz, 0.0, 0.0, 0.0})
+}
+
+func camera_line(sc) (out) {
+    out = sc
+    positionals("camera", 0, 0)
+    e := numbers(words("eye"))
+    if len(e) != 3 { bad("camera wants 'eye X Y Z'") return }
+    cam := Camera{e[0], e[1], e[2], 0.0, 0.0, 0.0, 28.0, 0.0}
+    cam.lens = positive("lens", 28.0)
+    cam.stops = one("exposure", 0.0)
+    level := given("level")
+    if level { words("level") }
+    if given("look") {
+        l := numbers(words("look"))
+        if len(l) != 3 { bad("'look' wants X Y Z") return }
+        dx := l[0] - cam.x
+        dy := l[1] - cam.y
+        dz := l[2] - cam.z
+        flat := sqrt(dx * dx + dz * dz)
+        if flat < 0.001 && absf(dy) < 0.001 { bad("'look' is the eye itself") return }
+        cam.heading = atan2(dx, dz) / 0.017453292519943295
+        if level {
+            // a level camera: the lens slides so that verticals stay upright (shift in half picture heights of 16:9)
+            cam.shift = dy / fmax(flat, 0.01) / (18.0 / cam.lens * 9.0 / 16.0)
+        } else {
+            cam.pitch = atan2(dy, flat) / 0.017453292519943295
+        }
+        if given("heading") || given("pitch") || given("shift") { bad("give 'look' or 'heading/pitch/shift', not both") }
+    } else {
+        cam.heading = one("heading", 0.0)
+        cam.pitch = one("pitch", 0.0)
+        cam.shift = one("shift", 0.0)
+    }
+    out.cam = cam
+    out.has_cam = true
+}
+
+// vertices and faces of a Wavefront OBJ, fanned into triangles, each placed by place()
+func mesh_line(scenedir) {
+    positionals("mesh", 1, 1)
+    if len(g_perr) > 0 { return }
+    path := g_pos[0]
+    if path[0:1] != "/" && len(scenedir) > 0 { path = scenedir + "/" + path }
+    text := read_file(path)
+    if len(text) == 0 { bad("cannot read " + g_pos[0]) return }
+    p := at_key(0.0)
+    k := positive("scale", 1.0)
+    place(p[0], p[1], p[2], one("turn", 0.0))
+    mat := paint(colour_key("color", "grey"), one("gloss", 0.2), 9)
+    lines := split(text, "\n")
+    nv := 0
+    nf := 0
+    for _, l := range lines {
+        if len(l) > 2 && l[0:2] == "v " { nv = nv + 1 }
+        if len(l) > 2 && l[0:2] == "f " { nf = nf + 1 }
+    }
+    if nv > 200000 || nf > 200000 { bad("the mesh is too large (at most 200000 vertices and faces)") return }
+    xs := make([]float, 0, nv + 1)
+    ys := make([]float, 0, nv + 1)
+    zs := make([]float, 0, nv + 1)
+    for _, l := range lines {
+        if len(l) < 3 { continue }
+        head := l[0:2]
+        if head != "v " && head != "f " { continue }
+        w := []string{}
+        for _, t := range split(trim(l), " ") { if len(t) > 0 { w = append(w, t) } }
+        if head == "v " {
+            if len(w) < 4 { bad("a vertex of " + g_pos[0] + " has fewer than 3 numbers") return }
+            // obj's front is +z; a part's front is -z
+            x := 0.0 - parse_float(w[1]) * k
+            z := 0.0 - parse_float(w[3]) * k
+            xs = append(xs, wx(x, z))
+            ys = append(ys, g_oy + parse_float(w[2]) * k)
+            zs = append(zs, wz(x, z))
+        } else {
+            ids := []int{}
+            i := 0
+            while (i + 1) < len(w) {
+                i = i + 1
+                f := split(w[i], "/")
+                v := parse_int(f[0])
+                if v < 0 { v = len(xs) + v + 1 }
+                if v < 1 || v > len(xs) { bad("a face of " + g_pos[0] + " names a vertex that is not there") return }
+                ids = append(ids, v - 1)
+            }
+            j := 1
+            while (j + 1) < len(ids) {
+                j = j + 1
+                a := ids[0]
+                b := ids[j - 1]
+                c := ids[j]
+                push_prim(Prim{3, 0, mat, 0.0, 0.0, 0.0, xs[a], ys[a], zs[a], xs[b] - xs[a], ys[b] - ys[a], zs[b] - zs[a], xs[c] - xs[a], ys[c] - ys[a], zs[c] - zs[a]})
+            }
+        }
+    }
+}
+
+func part_line(sc, k) {
+    positionals(k.name, 0, 0)
+    style := word("style", "")
+    if style != "" {
+        ok := (k.name == "desk" && style == "drawers") || (k.name == "table" && style == "round") || (k.name == "chair" && (style == "wood" || style == "office")) || (k.name == "monitor" && (style == "off" || style == "on")) || (k.name == "lamp" && (style == "floor" || style == "desk" || style == "ceiling" || style == "pendant"))
+        if !ok { bad(k.name + " has no style '" + style + "' (see 'scene parts')") }
+    }
+    s := []float{k.size[0], k.size[1], k.size[2]}
+    if k.name == "lamp" && style == "desk" { s = []float{0.3, 0.45, 0.3} }
+    if k.name == "lamp" && style == "ceiling" { s = []float{0.45, 0.06, 0.45} }
+    if k.name == "lamp" && style == "pendant" { s = []float{0.34, 0.6, 0.34} }
+    if given("size") {
+        v := numbers(words("size"))
+        if len(v) == 0 || len(v) > 3 { bad("size wants 1 to 3 numbers: W H D") return }
+        if len(v) == 3 { s = v }
+        else if len(v) == 2 { s[0] = v[0] s[1] = v[1] }
+        else { f := v[0] / s[0] s = []float{v[0], s[1] * f, s[2] * f} }
+        if s[0] <= 0.0 || s[1] <= 0.0 || s[2] <= 0.0 { bad("size wants numbers above 0") return }
+    }
+    dy := 0.0
+    if k.name == "lamp" && (style == "ceiling" || style == "pendant") { dy = sc.room_h }
+    if given("on") {
+        o := word("on", "")
+        if !has(g_tops, o) { bad("'on " + o + "': no " + o + " above this line") return }
+        dy = g_tops[o]
+    }
+    p := at_key(dy)
+    def := k.color
+    if k.name == "lamp" { def = "warm" }
+    c := colour_key("color", def)
+    c2 := colour_key("color2", k.color2)
+    if k.name == "chair" && style == "wood" && !given("color") { c = colour("oak") }
+    seed := int(one("seed", float(g_line)))
+    power := 3.0
+    if k.name == "lamp" { power = positive("power", 3.0) }
+    fill := 0.9
+    if k.name == "shelf" || k.name == "plank" { fill = one("fill", 0.9) }
+    turn := one("turn", 0.0)
+    if len(g_perr) > 0 { return }
+    place(p[0], p[1], p[2], turn)
+    if k.name == "box" || k.name == "cylinder" || k.name == "sphere" {
+        gloss := one("gloss", 0.2)
+        m := paint(c, gloss, 9)
+        e := one("emit", 0.0)
+        flags := 0
+        if e > 0.0 { m = glow(c, e, 0) flags = 1 }
+        if k.name == "box" {
+            tilt := one("tilt", 0.0)
+            r := one("round", 0.008)
+            pslab(0.0, s[1] * 0.5, 0.0, s[0], s[1], s[2], m, r, 0.0, tilt, flags)
+        } else if k.name == "cylinder" {
+            pcyl(0.0, 0.0, 0.0, s[0], s[1], one("top", s[0]), m, flags)
+        } else {
+            pell(0.0, s[1] * 0.5, 0.0, s[0] * 0.5, s[1] * 0.5, s[2] * 0.5, m, 0.0, 0.0, flags)
+        }
+    } else {
+        build_part(k.name, s, c, c2, style, seed, power, fill)
+    }
+    g_tops[k.name] = p[1] + s[1]
+}
+
+func parse_scene(text, scenedir) (sc, err) {
+    model_reset()
+    g_perr = ""
+    g_line = 0
+    g_tops = make(map[string]float)
+    g_tops["floor"] = 0.0
+    wall := paint([]float{0.89, 0.87, 0.83}, 0.0, 9)
+    sc = Scene{0.0, 0.0, 0.0, []int{wall, wall, wall, wall}, paint([]float{0.6, 0.45, 0.3}, 0.45, 1), paint([]float{0.95, 0.94, 0.93}, 0.0, 9), Camera{0.0, 1.5, 0.0 - 2.0, 0.0, 0.0, 0.0, 28.0, 0.0}, false, false, []float{0.0, 1.0, 0.0}, []float{0.0, 0.0, 0.0}, []float{2.2, 3.0, 4.6}, []float{4.6, 4.7, 4.9}, []float{0.9, 0.85, 0.72}}
+    ks := kinds()
+    for _, line := range split(text, "\n") {
+        g_line = g_line + 1
+        split_line(line)
+        if len(g_perr) > 0 { break }
+        if len(g_pos) == 0 && len(g_keys) == 0 { continue }
+        if len(g_pos) == 0 { bad("a line starts with what it is") break }
+        name := g_pos[0]
+        rest := []string{}
+        i := 0
+        while (i + 1) < len(g_pos) {
+            i = i + 1
+            rest = append(rest, g_pos[i])
+        }
+        g_pos = rest
+        if name == "room" {
+            positionals("room", 3, 3)
+            if len(g_perr) == 0 {
+                sc.room_w = number(g_pos[0])
+                sc.room_d = number(g_pos[1])
+                sc.room_h = number(g_pos[2])
+                if sc.room_w < 0.5 || sc.room_d < 0.5 || sc.room_h < 0.5 { bad("room wants width depth height of at least 0.5") }
+                if len(g_wins) > 0 { bad("'room' goes before its windows") }
+            }
+        } else if name == "wall" || name == "floor" || name == "ceiling" {
+            sc = surface_line(sc, name)
+        } else if name == "window" {
+            sc = window_line(sc)
+        } else if name == "light" {
+            sc = light_line(sc)
+        } else if name == "sun" {
+            positionals("sun", 3, 4)
+            if len(g_perr) == 0 {
+                az := number(g_pos[0])
+                el := number(g_pos[1])
+                k := number(g_pos[2])
+                col := []float{1.0, 0.9, 0.76}
+                if len(g_pos) > 3 { col = colour(g_pos[3]) }
+                if el <= 0.0 || el > 90.0 { bad("sun elevation is above 0, up to 90") }
+                // azimuth is the heading towards the sun
+                sc.sun_dir = []float{sin(rad(az)) * cos(rad(el)), sin(rad(el)), cos(rad(az)) * cos(rad(el))}
+                sc.sun_col = []float{lin(col[0]) * k, lin(col[1]) * k, lin(col[2]) * k}
+                sc.sun_on = true
+            }
+        } else if name == "sky" {
+            positionals("sky", 1, 2)
+            if len(g_perr) == 0 {
+                col2 := colour(g_pos[0])
+                k2 := 4.0
+                if len(g_pos) > 1 { k2 = number(g_pos[1]) }
+                sc.sky = []float{lin(col2[0]) * k2, lin(col2[1]) * k2, lin(col2[2]) * k2}
+                sc.hor = []float{(lin(col2[0]) + 1.0) * 0.5 * k2, (lin(col2[1]) + 1.0) * 0.5 * k2, (lin(col2[2]) + 1.0) * 0.5 * k2}
+            }
+        } else if name == "camera" {
+            sc = camera_line(sc)
+        } else if name == "mesh" {
+            mesh_line(scenedir)
+        } else {
+            found := false
+            for _, k3 := range ks {
+                if k3.name == name {
+                    part_line(sc, k3)
+                    found = true
+                }
+            }
+            if !found { bad("unknown thing: " + name + " (see 'scene parts')") }
+        }
+        unused_check(name)
+        if len(g_perr) > 0 { break }
+        if g_nprims > 300000 { bad("too many things") break }
+    }
+    if len(g_perr) == 0 && !sc.has_cam {
+        z := 0.0 - 2.0
+        if sc.room_d > 0.0 { z = 0.15 - sc.room_d * 0.5 }
+        sc.cam.z = z
+    }
+    // window panels shine with the sky; a scene with no light at all gets one above
+    if len(g_perr) == 0 {
+        i := 0
+        for _, l := range g_lights {
+            if l.kind == 0 && l.rad < 0.0 {
+                g_lights[i] = Light{0, l.r * (sc.sky[0] + sc.hor[0]) * 0.5, l.g * (sc.sky[1] + sc.hor[1]) * 0.5, l.b * (sc.sky[2] + sc.hor[2]) * 0.5, l.x, l.y, l.z, 0.0, l.ux, l.uy, l.uz, l.vx, l.vy, l.vz}
+            }
+            i = i + 1
+        }
+        if len(g_lights) == 0 && sc.room_w > 0.0 { g_lights = append(g_lights, Light{0, 3.0, 2.85, 2.6, 0.0, sc.room_h - 0.02, 0.0, 0.0, 0.5, 0.0, 0.0, 0.0, 0.0, 0.5}) }
+    }
+    err = g_perr
+}

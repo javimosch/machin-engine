@@ -1,0 +1,457 @@
+// scene: the ready-made parts. Each is built from boxes, cylinders and ellipsoids at the place set by place().
+// s = size (width, height, depth), c and c2 = colours, style and seed as the scene file gave them.
+
+// name, default size, default colour, second colour, what it is
+type Kind struct {
+    name string
+    size []float
+    color string
+    color2 string
+    desc string
+}
+
+func kinds() (k) {
+    k = []Kind{}
+    k = append(k, Kind{"desk", []float{1.4, 0.75, 0.7}, "oak", "black", "top on two side frames; color2 frames; style drawers"})
+    k = append(k, Kind{"table", []float{1.2, 0.74, 0.8}, "walnut", "walnut", "four legs; style round"})
+    k = append(k, Kind{"chair", []float{0.55, 0.95, 0.55}, "charcoal", "black", "office chair on a star base; style wood (color2 = wood or metal)"})
+    k = append(k, Kind{"monitor", []float{0.62, 0.36, 0.2}, "black", "screen", "on a stand, lit screen; style off"})
+    k = append(k, Kind{"laptop", []float{0.34, 0.23, 0.24}, "silver", "screen", "open, lit screen"})
+    k = append(k, Kind{"keyboard", []float{0.42, 0.025, 0.14}, "charcoal", "black", "with keys"})
+    k = append(k, Kind{"shelf", []float{0.9, 1.8, 0.3}, "white", "books", "bookcase with books; fill 0..1 how full"})
+    k = append(k, Kind{"plank", []float{0.9, 0.03, 0.22}, "oak", "books", "wall shelf (give at X Y Z) with a few books"})
+    k = append(k, Kind{"lamp", []float{0.4, 1.6, 0.4}, "warm", "black", "gives light; style floor | desk | ceiling | pendant; power P"})
+    k = append(k, Kind{"plant", []float{0.45, 0.8, 0.45}, "green", "terracotta", "pot and leaves; seed N"})
+    k = append(k, Kind{"sofa", []float{2.0, 0.82, 0.9}, "bluegrey", "walnut", "cushions and arms"})
+    k = append(k, Kind{"armchair", []float{0.85, 0.85, 0.85}, "mustard", "walnut", "one seat"})
+    k = append(k, Kind{"bed", []float{1.6, 0.55, 2.05}, "linen", "walnut", "head at the back"})
+    k = append(k, Kind{"cabinet", []float{0.8, 0.9, 0.45}, "white", "black", "drawers and knobs"})
+    k = append(k, Kind{"rug", []float{2.0, 0.012, 1.4}, "rust", "linen", "flat, with a border"})
+    k = append(k, Kind{"picture", []float{0.7, 0.5, 0.03}, "black", "art", "framed, at = its foot on the wall; seed N"})
+    k = append(k, Kind{"door", []float{0.9, 2.05, 0.05}, "white", "silver", "frame, panel, handle"})
+    k = append(k, Kind{"curtain", []float{0.45, 2.3, 0.1}, "linen", "black", "folds of cloth with a rail"})
+    k = append(k, Kind{"mug", []float{0.085, 0.1, 0.085}, "white", "white", "cup with a handle"})
+    k = append(k, Kind{"books", []float{0.24, 0.16, 0.18}, "books", "books", "a stack; seed N"})
+    k = append(k, Kind{"box", []float{0.5, 0.5, 0.5}, "grey", "grey", "a box; round R"})
+    k = append(k, Kind{"cylinder", []float{0.3, 0.5, 0.3}, "grey", "grey", "a cylinder; top D for a cone"})
+    k = append(k, Kind{"sphere", []float{0.3, 0.3, 0.3}, "grey", "grey", "an ellipsoid of size W H D"})
+}
+
+func book_colour(a, b) (c) {
+    pal := []float{0.55, 0.16, 0.13, 0.13, 0.27, 0.44, 0.83, 0.74, 0.55, 0.16, 0.38, 0.28, 0.82, 0.48, 0.18, 0.2, 0.2, 0.22, 0.9, 0.88, 0.83, 0.42, 0.24, 0.42}
+    i := hh(a, b) % 8
+    c = []float{pal[i * 3], pal[i * 3 + 1], pal[i * 3 + 2]}
+}
+
+// books standing side by side from x0 to x1, their feet at y
+func book_row(x0, x1, y, z, hmax, depth, seed, fill) {
+    x := float(x0)
+    i := 0
+    while x < x1 - 0.02 {
+        t := 0.022 + rnd01(seed, i) * 0.032
+        h := hmax * (0.62 + rnd01(seed + 7, i) * 0.36)
+        if rnd01(seed + 13, i) > fill {
+            x = x + t * 2.5
+        } else {
+            pbox(x + t * 0.5, y, z, t * 0.92, h, depth * (0.7 + rnd01(seed + 3, i) * 0.25), paint(book_colour(seed, i), 0.2, 10), 0.003)
+            x = x + t
+        }
+        i = i + 1
+    }
+}
+
+func part_desk(s, c, c2, style) {
+    w := s[0]
+    h := s[1]
+    d := s[2]
+    top := paint(c, 0.35, 6)
+    leg := paint(c2, 0.4, 0)
+    pbox(0.0, h - 0.035, 0.0, w, 0.035, d, top, 0.006)
+    for _, sx := range []float{0.0 - 1.0, 1.0} {
+        x := sx * (w * 0.5 - 0.08)
+        pbox(x, 0.0, 0.0 - d * 0.5 + 0.08, 0.045, h - 0.035, 0.045, leg, 0.008)
+        pbox(x, 0.0, d * 0.5 - 0.08, 0.045, h - 0.035, 0.045, leg, 0.008)
+        pbox(x, h - 0.09, 0.0, 0.045, 0.055, d - 0.16, leg, 0.004)
+    }
+    pbox(0.0, h - 0.09, d * 0.5 - 0.08, w - 0.2, 0.055, 0.025, leg, 0.004)
+    if style == "drawers" {
+        pbox(w * 0.5 - 0.3, 0.12, 0.02, 0.4, h - 0.16, d - 0.1, paint(c, 0.3, 6), 0.008)
+        i := 0 - 1
+        while (i + 1) < 3 {
+            i = i + 1
+            pbox(w * 0.5 - 0.3, 0.16 + float(i) * 0.175, 0.0 - d * 0.5 + 0.06, 0.37, 0.16, 0.02, paint(shade(c, 0.93), 0.35, 6), 0.004)
+            pbox(w * 0.5 - 0.3, 0.27 + float(i) * 0.175, 0.0 - d * 0.5 + 0.04, 0.12, 0.014, 0.014, leg, 0.005)
+        }
+    }
+}
+
+func part_table(s, c, style) {
+    w := s[0]
+    h := s[1]
+    d := s[2]
+    wood := paint(c, 0.4, 6)
+    if style == "round" {
+        pcyl(0.0, h - 0.035, 0.0, w, 0.035, w, wood, 0)
+        pcyl(0.0, 0.0, 0.0, 0.09, h - 0.035, 0.07, wood, 0)
+        pcyl(0.0, 0.0, 0.0, w * 0.5, 0.03, w * 0.45, wood, 0)
+        return
+    }
+    pbox(0.0, h - 0.04, 0.0, w, 0.04, d, wood, 0.008)
+    pbox(0.0, h - 0.1, 0.0, w - 0.16, 0.06, d - 0.16, wood, 0.004)
+    for _, sx := range []float{0.0 - 1.0, 1.0} {
+        for _, sz := range []float{0.0 - 1.0, 1.0} {
+            pbox(sx * (w * 0.5 - 0.07), 0.0, sz * (d * 0.5 - 0.07), 0.055, h - 0.04, 0.055, wood, 0.012)
+        }
+    }
+}
+
+func part_chair(s, c, c2, style) {
+    w := s[0]
+    h := s[1]
+    d := s[2]
+    seat := h * 0.49
+    if style == "wood" {
+        wood := paint(c, 0.35, 6)
+        pbox(0.0, seat - 0.04, 0.0, w * 0.9, 0.04, d * 0.9, wood, 0.012)
+        for _, sx := range []float{0.0 - 1.0, 1.0} {
+            pbox(sx * w * 0.39, 0.0, 0.0 - d * 0.39, 0.04, seat - 0.04, 0.04, wood, 0.01)
+            pbox(sx * w * 0.39, 0.0, d * 0.39, 0.04, h - 0.02, 0.04, wood, 0.01)
+        }
+        pbox(0.0, h - 0.13, d * 0.39, w * 0.82, 0.11, 0.025, wood, 0.01)
+        pbox(0.0, seat + 0.16, d * 0.39, w * 0.76, 0.05, 0.02, wood, 0.008)
+        return
+    }
+    cloth := paint(c, 0.0, 10)
+    metal := paint(c2, 0.5, 0)
+    pslab(0.0, seat, 0.0, w * 0.92, 0.085, d * 0.9, cloth, 0.04, 0.0, 0.0, 0)
+    back := h - seat - 0.09
+    pslab(0.0, seat + 0.09 + back * 0.5, d * 0.45, w * 0.82, back, 0.065, cloth, 0.03, 0.0, 7.0, 0)
+    pslab(0.0, seat + 0.09, d * 0.43, 0.07, 0.24, 0.022, metal, 0.008, 0.0, 0.0, 0)
+    pcyl(0.0, 0.08, 0.0, 0.05, seat - 0.12, 0.05, metal, 0)
+    pcyl(0.0, seat - 0.075, 0.0, 0.16, 0.035, 0.16, metal, 0)
+    i := 0 - 1
+    while (i + 1) < 5 {
+        i = i + 1
+        a := float(i) * 72.0 + 20.0
+        lx := sin(rad(a)) * w * 0.28
+        lz := cos(rad(a)) * w * 0.28
+        pslab(lx * 0.55, 0.075, lz * 0.55, 0.035, 0.03, w * 0.34, metal, 0.01, a, 0.0, 0)
+        pell(lx, 0.03, lz, 0.028, 0.03, 0.028, metal, 0.0, 0.0, 0)
+    }
+    for _, sx := range []float{0.0 - 1.0, 1.0} {
+        pbox(sx * w * 0.5, seat, 0.04, 0.03, 0.2, 0.04, metal, 0.008)
+        pbox(sx * w * 0.5, seat + 0.2, 0.0, 0.055, 0.03, d * 0.55, metal, 0.012)
+    }
+}
+
+func part_monitor(s, c, c2, style) {
+    w := s[0]
+    h := s[1]
+    body := paint(c, 0.45, 0)
+    foot := 0.11
+    pbox(0.0, 0.0, 0.03, w * 0.36, 0.012, 0.18, body, 0.005)
+    pbox(0.0, 0.012, 0.075, 0.05, foot + h * 0.35, 0.022, body, 0.006)
+    pbox(0.0, foot, 0.035, w, h, 0.03, body, 0.006)
+    face := glow(c2, 1.0, 4)
+    if style == "off" { face = paint([]float{0.05, 0.055, 0.065}, 1.0, 0) }
+    pbox(0.0, foot + 0.012, 0.019, w - 0.022, h - 0.026, 0.004, face, 0.0)
+}
+
+func part_laptop(s, c, c2) {
+    w := s[0]
+    h := s[1]
+    d := s[2]
+    body := paint(c, 0.6, 0)
+    pbox(0.0, 0.0, 0.0, w, 0.016, d, body, 0.006)
+    pbox(0.0, 0.016, 0.02, w * 0.86, 0.002, d * 0.5, paint(shade(c, 0.35), 0.3, 11), 0.0)
+    a := 14.0
+    cy := 0.016 + h * 0.5 * cos(rad(a))
+    cz := d * 0.5 + h * 0.5 * sin(rad(a))
+    pslab(0.0, cy, cz, w, h, 0.009, body, 0.003, 0.0, a, 0)
+    pslab(0.0, cy, cz - 0.006, w - 0.02, h - 0.022, 0.004, glow(c2, 0.9, 4), 0.0, 0.0, a, 0)
+}
+
+func part_keyboard(s, c, c2) {
+    w := s[0]
+    h := s[1]
+    d := s[2]
+    pbox(0.0, 0.0, 0.0, w, h * 0.7, d, paint(c, 0.3, 0), 0.006)
+    key := paint(c2, 0.35, 0)
+    r := 0 - 1
+    while (r + 1) < 4 {
+        r = r + 1
+        i := 0 - 1
+        while (i + 1) < 13 {
+            i = i + 1
+            x := 0.0 - w * 0.5 + w * (float(i) + 0.5) / 13.0
+            if r == 0 { if i > 2 && i < 10 { if i != 6 { continue } } }
+            kw := w / 13.0 * 0.84
+            if r == 0 && i == 6 { kw = w * 0.5 }
+            pbox(x, h * 0.6, 0.0 - d * 0.5 + d * (float(r) + 0.5) / 4.0, kw, h * 0.45, d / 4.0 * 0.82, key, 0.003)
+        }
+    }
+}
+
+func part_shelf(s, c, fill, seed) {
+    w := s[0]
+    h := s[1]
+    d := s[2]
+    wood := paint(c, 0.25, 6)
+    t := 0.025
+    pbox(0.0 - w * 0.5 + t * 0.5, 0.0, 0.0, t, h, d, wood, 0.003)
+    pbox(w * 0.5 - t * 0.5, 0.0, 0.0, t, h, d, wood, 0.003)
+    pbox(0.0, 0.0, d * 0.5 - 0.006, w, h, 0.012, wood, 0.0)
+    n := int(h / 0.36 + 0.5)
+    if n < 1 { n = 1 }
+    step := (h - t) / float(n)
+    i := 0 - 1
+    while (i + 1) <= n {
+        i = i + 1
+        pbox(0.0, float(i) * step, 0.0, w - t, t, d, wood, 0.003)
+        if i < n {
+            a := 0.0 - w * 0.5 + t + 0.01
+            b := w * 0.5 - t - 0.01
+            if rnd01(seed + i, 3) > 0.6 {
+                // a box file or a vase beside the books
+                b = b - 0.22
+                if rnd01(seed + i, 4) > 0.5 { pbox(b + 0.11, float(i) * step + t, 0.0, 0.18, step * 0.5, d * 0.7, paint(book_colour(seed + i, 9), 0.1, 10), 0.015) }
+                else { pell(b + 0.11, float(i) * step + t + step * 0.24, 0.0, 0.07, step * 0.24, 0.07, paint(book_colour(seed + i, 11), 0.7, 0), 0.0, 0.0, 0) }
+            }
+            book_row(a, b, float(i) * step + t, 0.01, step - t - 0.02, d * 0.82, seed * 31 + i, fill)
+        }
+    }
+}
+
+func part_plank(s, c, fill, seed) {
+    w := s[0]
+    h := s[1]
+    d := s[2]
+    pbox(0.0, 0.0, 0.0 - d * 0.5, w, h, d, paint(c, 0.3, 6), 0.004)
+    book_row(0.0 - w * 0.45, w * 0.05, h, 0.0 - d * 0.5, 0.25, d * 0.8, seed, fill)
+    pell(w * 0.3, h + 0.07, 0.0 - d * 0.5, 0.055, 0.07, 0.055, paint(book_colour(seed, 41), 0.7, 0), 0.0, 0.0, 0)
+}
+
+func part_lamp(s, c, c2, style, power) {
+    w := s[0]
+    h := s[1]
+    metal := paint(c2, 0.5, 0)
+    shadem := mat_of(Mat{lin(c[0]), lin(c[1]), lin(c[2]), 0.0, lin(c[0]) * power * 0.55, lin(c[1]) * power * 0.55, lin(c[2]) * power * 0.55, 12})
+    if style == "ceiling" {
+        // at = the ceiling point: a flat round fitting
+        pcyl(0.0, 0.0 - 0.06, 0.0, w, 0.055, w, mat_of(Mat{lin(c[0]), lin(c[1]), lin(c[2]), 0.0, lin(c[0]) * power * 2.0, lin(c[1]) * power * 2.0, lin(c[2]) * power * 2.0, 0}), 3)
+        plamp(0.0, 0.0 - 0.12, 0.0, c, power, w * 0.3)
+        return
+    }
+    if style == "pendant" {
+        // at = the ceiling point, h = how far it hangs
+        pcyl(0.0, 0.0 - h, 0.0, 0.008, h, 0.008, metal, 1)
+        pcyl(0.0, 0.0 - h - 0.02, 0.0, w, w * 0.55, w * 0.25, shadem, 3)
+        plamp(0.0, 0.0 - h - 0.02, 0.0, c, power, w * 0.16)
+        return
+    }
+    if style == "desk" {
+        // h = total height
+        pcyl(0.0, 0.0, 0.0, 0.16, 0.022, 0.15, metal, 0)
+        pslab(0.0, h * 0.42, 0.03, 0.018, h * 0.8, 0.018, metal, 0.006, 0.0, 10.0, 0)
+        pslab(0.0, h * 0.86, 0.0 - 0.04, 0.016, 0.016, 0.24, metal, 0.004, 0.0, 14.0, 0)
+        pcyl(0.0, h * 0.74, 0.0 - 0.14, 0.15, 0.11, 0.06, paint(c2, 0.5, 0), 0)
+        pcyl(0.0, h * 0.73, 0.0 - 0.14, 0.11, 0.012, 0.11, mat_of(Mat{lin(c[0]), lin(c[1]), lin(c[2]), 0.0, lin(c[0]) * power * 4.0, lin(c[1]) * power * 4.0, lin(c[2]) * power * 4.0, 0}), 3)
+        plamp(0.0, h * 0.71, 0.0 - 0.14, c, power * 0.3, 0.035)
+        return
+    }
+    pcyl(0.0, 0.0, 0.0, w * 0.75, 0.025, w * 0.7, metal, 0)
+    pcyl(0.0, 0.025, 0.0, 0.024, h - w * 0.55, 0.024, metal, 0)
+    pcyl(0.0, h - w * 0.65, 0.0, w, w * 0.65, w * 0.72, shadem, 3)
+    plamp(0.0, h - w * 0.36, 0.0, c, power, w * 0.18)
+}
+
+func part_plant(s, c, c2, seed) {
+    w := s[0]
+    h := s[1]
+    pot := paint(c2, 0.25, 0)
+    ph := h * 0.3
+    pw := w * 0.55
+    pcyl(0.0, 0.0, 0.0, pw * 0.72, ph, pw, pot, 0)
+    pcyl(0.0, ph - 0.01, 0.0, pw * 1.06, 0.025, pw * 1.06, pot, 0)
+    pcyl(0.0, ph + 0.016, 0.0, pw * 0.92, 0.004, pw * 0.92, paint([]float{0.2, 0.14, 0.09}, 0.0, 10), 0)
+    stem := paint(shade(c, 0.6), 0.2, 0)
+    pcyl(0.0, ph, 0.0, 0.018, (h - ph) * 0.6, 0.008, stem, 0)
+    leaf := w * 0.16
+    n := 90
+    i := 0 - 1
+    while (i + 1) < n {
+        i = i + 1
+        u := rnd01(seed, i)
+        y := ph + (h - ph) * (0.12 + 0.86 * u)
+        reach := w * 0.5 * sin(3.14159 * (0.12 + 0.8 * u)) * (0.35 + 0.65 * rnd01(seed + 1, i))
+        a := rnd01(seed + 2, i) * 360.0
+        lx := sin(rad(a)) * reach
+        lz := cos(rad(a)) * reach
+        g := shade(c, 0.72 + rnd01(seed + 3, i) * 0.55)
+        pell(lx, y, lz, leaf * 0.38, leaf * 0.1, leaf * 0.72, paint(g, 0.35, 0), a, 0.0 - 30.0 + rnd01(seed + 4, i) * 60.0, 0)
+    }
+}
+
+func part_sofa(s, c, c2, seats) {
+    w := s[0]
+    h := s[1]
+    d := s[2]
+    cloth := paint(c, 0.0, 10)
+    cush := paint(shade(c, 1.08), 0.0, 10)
+    wood := paint(c2, 0.35, 6)
+    arm := 0.17
+    for _, sx := range []float{0.0 - 1.0, 1.0} {
+        for _, sz := range []float{0.0 - 1.0, 1.0} {
+            pcyl(sx * (w * 0.5 - 0.07), 0.0, sz * (d * 0.5 - 0.07), 0.035, 0.1, 0.055, wood, 0)
+        }
+        pbox(sx * (w * 0.5 - arm * 0.5), 0.1, 0.0, arm, h * 0.62, d, cloth, 0.065)
+    }
+    inner := w - arm * 2.0
+    pbox(0.0, 0.1, 0.0, inner + 0.02, h * 0.28, d * 0.96, cloth, 0.03)
+    pbox(0.0, 0.1, d * 0.5 - 0.11, inner + 0.02, h - 0.14, 0.2, cloth, 0.07)
+    cw := inner / float(seats)
+    i := 0 - 1
+    while (i + 1) < seats {
+        i = i + 1
+        x := 0.0 - inner * 0.5 + cw * (float(i) + 0.5)
+        pbox(x, 0.1 + h * 0.27, 0.0 - 0.09, cw - 0.012, h * 0.2, d * 0.76, cush, 0.065)
+        pslab(x, 0.1 + h * 0.63, d * 0.5 - 0.25, cw - 0.02, h * 0.38, 0.17, cush, 0.08, 0.0, 12.0, 0)
+    }
+}
+
+func part_bed(s, c, c2) {
+    w := s[0]
+    h := s[1]
+    d := s[2]
+    wood := paint(c2, 0.3, 6)
+    pbox(0.0, 0.08, 0.0, w, h * 0.45, d, wood, 0.02)
+    for _, sx := range []float{0.0 - 1.0, 1.0} {
+        for _, sz := range []float{0.0 - 1.0, 1.0} { pbox(sx * (w * 0.5 - 0.06), 0.0, sz * (d * 0.5 - 0.06), 0.07, 0.09, 0.07, wood, 0.008) }
+    }
+    pbox(0.0, 0.0, d * 0.5 + 0.03, w + 0.06, h * 1.9, 0.07, wood, 0.02)
+    pbox(0.0, h * 0.5, 0.0, w - 0.04, h * 0.5, d - 0.05, paint([]float{0.93, 0.92, 0.9}, 0.0, 10), 0.08)
+    pbox(0.0, h * 0.62, 0.0 - d * 0.14, w + 0.02, h * 0.42, d * 0.72, paint(c, 0.0, 10), 0.09)
+    for _, sx := range []float{0.0 - 1.0, 1.0} {
+        pell(sx * w * 0.24, h + 0.07, d * 0.5 - 0.27, w * 0.2, 0.085, 0.19, paint([]float{0.95, 0.94, 0.92}, 0.0, 10), 0.0, 0.0, 0)
+    }
+}
+
+func part_cabinet(s, c, c2) {
+    w := s[0]
+    h := s[1]
+    d := s[2]
+    wood := paint(c, 0.3, 6)
+    front := paint(shade(c, 0.95), 0.35, 6)
+    knob := paint(c2, 0.6, 0)
+    pbox(0.0, 0.06, 0.0, w, h - 0.06, d, wood, 0.008)
+    pbox(0.0, 0.0, 0.02, w - 0.06, 0.06, d - 0.08, knob, 0.0)
+    n := int(h / 0.27)
+    if n < 1 { n = 1 }
+    step := (h - 0.1) / float(n)
+    i := 0 - 1
+    while (i + 1) < n {
+        i = i + 1
+        pbox(0.0, 0.08 + float(i) * step, 0.0 - d * 0.5 - 0.006, w - 0.035, step - 0.015, 0.016, front, 0.004)
+        pbox(0.0, 0.08 + float(i) * step + step * 0.62, 0.0 - d * 0.5 - 0.022, w * 0.2, 0.016, 0.016, knob, 0.006)
+    }
+}
+
+func part_picture(s, c, c2, seed) {
+    w := s[0]
+    h := s[1]
+    frame := paint(c, 0.4, 0)
+    pbox(0.0, 0.0, 0.0 - 0.012, w, h, 0.022, frame, 0.003)
+    pbox(0.0, 0.035, 0.0 - 0.025, w - 0.07, h - 0.07, 0.006, paint([]float{0.93, 0.91, 0.87}, 0.0, 0), 0.0)
+    art := paint(book_colour(seed, 5), 0.0, 7)
+    pbox(0.0, 0.09, 0.0 - 0.029, w - 0.18, h - 0.18, 0.004, art, 0.0)
+}
+
+func part_door(s, c, c2) {
+    w := s[0]
+    h := s[1]
+    wood := paint(c, 0.35, 0)
+    frame := paint(shade(c, 0.92), 0.35, 0)
+    pbox(0.0 - w * 0.5 - 0.035, 0.0, 0.0, 0.07, h + 0.07, 0.05, frame, 0.006)
+    pbox(w * 0.5 + 0.035, 0.0, 0.0, 0.07, h + 0.07, 0.05, frame, 0.006)
+    pbox(0.0, h, 0.0, w, 0.07, 0.05, frame, 0.006)
+    pbox(0.0, 0.0, 0.0, w, h, 0.02, wood, 0.002)
+    pbox(0.0, h * 0.54, 0.0 - 0.012, w * 0.68, h * 0.38, 0.012, wood, 0.005)
+    pbox(0.0, h * 0.09, 0.0 - 0.012, w * 0.68, h * 0.38, 0.012, wood, 0.005)
+    metal := paint(c2, 0.8, 0)
+    pell(w * 0.38, h * 0.49, 0.0 - 0.05, 0.028, 0.028, 0.028, metal, 0.0, 0.0, 0)
+    pbox(w * 0.38 - 0.05, h * 0.485, 0.0 - 0.055, 0.11, 0.018, 0.018, metal, 0.008)
+}
+
+func part_curtain(s, c, c2) {
+    w := s[0]
+    h := s[1]
+    cloth := paint(c, 0.0, 10)
+    n := int(w / 0.085) + 1
+    i := 0 - 1
+    while (i + 1) < n {
+        i = i + 1
+        x := 0.0 - w * 0.5 + w * (float(i) + 0.5) / float(n)
+        pell(x, h * 0.5, sin(float(i) * 2.1) * 0.02, w / float(n) * 0.72, h * 0.52, 0.045, cloth, 0.0, 0.0, 0)
+    }
+    pslab(0.0, h + 0.02, 0.0, w + 0.14, 0.025, 0.025, paint(c2, 0.6, 0), 0.01, 0.0, 0.0, 0)
+}
+
+func part_mug(s, c) {
+    w := s[0]
+    h := s[1]
+    m := paint(c, 0.8, 0)
+    pcyl(0.0, 0.0, 0.0, w * 0.94, h, w, m, 0)
+    pcyl(0.0, h - 0.002, 0.0, w * 0.82, 0.004, w * 0.82, paint([]float{0.22, 0.12, 0.06}, 0.9, 0), 0)
+    pbox(w * 0.62, h * 0.22, 0.0, w * 0.14, h * 0.55, w * 0.14, m, w * 0.06)
+    pbox(w * 0.52, h * 0.7, 0.0, w * 0.25, h * 0.11, w * 0.14, m, 0.004)
+    pbox(w * 0.52, h * 0.22, 0.0, w * 0.25, h * 0.11, w * 0.14, m, 0.004)
+}
+
+func part_books(s, seed) {
+    w := s[0]
+    h := s[1]
+    d := s[2]
+    y := 0.0
+    i := 0
+    while y < h - 0.015 {
+        t := 0.022 + rnd01(seed, i) * 0.026
+        pslab((rnd01(seed + 1, i) - 0.5) * 0.03, y + t * 0.5, 0.0, w * (0.82 + rnd01(seed + 2, i) * 0.18), t * 0.94, d, paint(book_colour(seed, i), 0.2, 10), 0.004, (rnd01(seed + 3, i) - 0.5) * 18.0, 0.0, 0)
+        y = y + t
+        i = i + 1
+    }
+}
+
+func part_rug(s, c, c2) {
+    w := s[0]
+    d := s[2]
+    pbox(0.0, 0.0, 0.0, w, s[1], d, paint(c2, 0.0, 3), 0.005)
+    pbox(0.0, s[1] * 0.5, 0.0, w - 0.16, s[1] * 0.8, d - 0.16, paint(c, 0.0, 3), 0.004)
+    pbox(0.0, s[1] * 0.75, 0.0, w - 0.36, s[1] * 0.72, d - 0.36, paint(shade(c, 1.2), 0.0, 3), 0.004)
+}
+
+func build_part(name, s, c, c2, style, seed, power, fill) {
+    if name == "desk" { part_desk(s, c, c2, style) }
+    else if name == "table" { part_table(s, c, style) }
+    else if name == "chair" { part_chair(s, c, c2, style) }
+    else if name == "monitor" { part_monitor(s, c, c2, style) }
+    else if name == "laptop" { part_laptop(s, c, c2) }
+    else if name == "keyboard" { part_keyboard(s, c, c2) }
+    else if name == "shelf" { part_shelf(s, c, fill, seed) }
+    else if name == "plank" { part_plank(s, c, fill, seed) }
+    else if name == "lamp" { part_lamp(s, c, c2, style, power) }
+    else if name == "plant" { part_plant(s, c, c2, seed) }
+    else if name == "sofa" {
+        seats := int(s[0] / 0.68)
+        if seats < 1 { seats = 1 }
+        part_sofa(s, c, c2, seats)
+    }
+    else if name == "armchair" { part_sofa(s, c, c2, 1) }
+    else if name == "bed" { part_bed(s, c, c2) }
+    else if name == "cabinet" { part_cabinet(s, c, c2) }
+    else if name == "rug" { part_rug(s, c, c2) }
+    else if name == "picture" { part_picture(s, c, c2, seed) }
+    else if name == "door" { part_door(s, c, c2) }
+    else if name == "curtain" { part_curtain(s, c, c2) }
+    else if name == "mug" { part_mug(s, c) }
+    else if name == "books" { part_books(s, seed) }
+}

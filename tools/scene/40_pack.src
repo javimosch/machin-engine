@@ -1,0 +1,295 @@
+// scene: the model as one snapshot the shaders read: a header, a tree of boxes over the primitives, the primitives,
+// materials, lights and windows. 32-bit words, offsets in words (trace.glsl reads the same layout).
+
+var g_lo = []float{}      // 3 per primitive
+var g_hi = []float{}
+var g_order = []int{}
+var g_node = 0        // raw memory: 8 words a node
+var g_nnodes = 0
+var g_depth = 0
+
+// the reach of a primitive along x, y and z
+func prim_bounds(p) (lo, hi) {
+    if p.kind == 3 {
+        lo = []float{p.ax + fmin(0.0, fmin(p.bx, p.cx)), p.ay + fmin(0.0, fmin(p.by, p.cy)), p.az + fmin(0.0, fmin(p.bz, p.cz))}
+        hi = []float{p.ax + fmax(0.0, fmax(p.bx, p.cx)), p.ay + fmax(0.0, fmax(p.by, p.cy)), p.az + fmax(0.0, fmax(p.bz, p.cz))}
+        return
+    }
+    hx := p.bx
+    hy := p.by
+    hz := p.bz
+    if p.kind == 1 {
+        hx = fmax(p.bx, p.bz)
+        hz = hx
+    }
+    cy := cos(p.yaw)
+    sy := sin(p.yaw)
+    ct := cos(p.tilt)
+    st := sin(p.tilt)
+    ex := absf(cy) * hx + absf(st * sy) * hy + absf(ct * sy) * hz
+    ey := absf(ct) * hy + absf(st) * hz
+    ez := absf(sy) * hx + absf(st * cy) * hy + absf(ct * cy) * hz
+    lo = []float{p.ax - ex, p.ay - ey, p.az - ez}
+    hi = []float{p.ax + ex, p.ay + ey, p.az + ez}
+}
+
+func area_of(lo, hi) (a) {
+    dx := hi[0] - lo[0]
+    dy := hi[1] - lo[1]
+    dz := hi[2] - lo[2]
+    a = dx * dy + dy * dz + dz * dx
+}
+
+func grow(lo, hi, i) {
+    k := 0 - 1
+    while (k + 1) < 3 {
+        k = k + 1
+        if g_lo[i * 3 + k] < lo[k] { lo[k] = g_lo[i * 3 + k] }
+        if g_hi[i * 3 + k] > hi[k] { hi[k] = g_hi[i * 3 + k] }
+    }
+}
+
+func empty_box() (lo, hi) {
+    lo = []float{1000000000.0, 1000000000.0, 1000000000.0}
+    hi = []float{0.0 - 1000000000.0, 0.0 - 1000000000.0, 0.0 - 1000000000.0}
+}
+
+func centre(i, axis) (c) { c = (g_lo[i * 3 + axis] + g_hi[i * 3 + axis]) * 0.5 }
+
+// split the primitives g_order[from .. from+n) under node: by the cheapest of 12 planes on the widest spread
+func build_node(node, from, n, depth) {
+    lo, hi := empty_box()
+    cl, ch := empty_box()
+    i := from - 1
+    while (i + 1) < from + n {
+        i = i + 1
+        p := g_order[i]
+        grow(lo, hi, p)
+        k := 0 - 1
+        while (k + 1) < 3 {
+            k = k + 1
+            c := centre(p, k)
+            if c < cl[k] { cl[k] = c }
+            if c > ch[k] { ch[k] = c }
+        }
+    }
+    at := g_node + node * 32
+    k := 0 - 1
+    while (k + 1) < 3 {
+        k = k + 1
+        poke_f32(at, k * 4, lo[k] - 0.0001)
+        poke_f32(at, 16 + k * 4, hi[k] + 0.0001)
+    }
+    if depth > g_depth { g_depth = depth }
+    axis := 0
+    if ch[1] - cl[1] > ch[axis] - cl[axis] { axis = 1 }
+    if ch[2] - cl[2] > ch[axis] - cl[axis] { axis = 2 }
+    span := ch[axis] - cl[axis]
+    if n <= 2 || depth >= 28 {
+        poke_u32(at, 12, from)
+        poke_u32(at, 28, n)
+        return
+    }
+    mid := from + n / 2
+    if span > 0.000001 {
+        bins := 12
+        count := make([]int, bins)
+        blo := make([]float, bins * 3)
+        bhi := make([]float, bins * 3)
+        b := 0 - 1
+        while (b + 1) < bins * 3 {
+            b = b + 1
+            blo[b] = 1000000000.0
+            bhi[b] = 0.0 - 1000000000.0
+        }
+        i := from - 1
+        while (i + 1) < from + n {
+            i = i + 1
+            p := g_order[i]
+            b := int((centre(p, axis) - cl[axis]) / span * 11.999)
+            count[b] = count[b] + 1
+            k := 0 - 1
+            while (k + 1) < 3 {
+                k = k + 1
+                if g_lo[p * 3 + k] < blo[b * 3 + k] { blo[b * 3 + k] = g_lo[p * 3 + k] }
+                if g_hi[p * 3 + k] > bhi[b * 3 + k] { bhi[b * 3 + k] = g_hi[p * 3 + k] }
+            }
+        }
+        best := 0 - 1
+        cost := 1000000000000.0
+        cut := 0
+        while (cut + 1) < bins {
+            cut = cut + 1
+            al, ah := empty_box()
+            zl, zh := empty_box()
+            na := 0
+            nz := 0
+            b := 0 - 1
+            while (b + 1) < bins {
+                b = b + 1
+                if count[b] == 0 { continue }
+                k := 0 - 1
+                while (k + 1) < 3 {
+                    k = k + 1
+                    if b < cut {
+                        if blo[b * 3 + k] < al[k] { al[k] = blo[b * 3 + k] }
+                        if bhi[b * 3 + k] > ah[k] { ah[k] = bhi[b * 3 + k] }
+                    } else {
+                        if blo[b * 3 + k] < zl[k] { zl[k] = blo[b * 3 + k] }
+                        if bhi[b * 3 + k] > zh[k] { zh[k] = bhi[b * 3 + k] }
+                    }
+                }
+                if b < cut { na = na + count[b] } else { nz = nz + count[b] }
+            }
+            if na == 0 || nz == 0 { continue }
+            c := area_of(al, ah) * float(na) + area_of(zl, zh) * float(nz)
+            if c < cost {
+                cost = c
+                best = cut
+            }
+        }
+        if best > 0 {
+            i := from
+            j := from + n - 1
+            while i <= j {
+                if int((centre(g_order[i], axis) - cl[axis]) / span * 11.999) < best { i = i + 1 }
+                else {
+                    t := g_order[i]
+                    g_order[i] = g_order[j]
+                    g_order[j] = t
+                    j = j - 1
+                }
+            }
+            mid = i
+        }
+    }
+    left := g_nnodes
+    g_nnodes = g_nnodes + 2
+    poke_u32(at, 12, left)
+    poke_u32(at, 28, 0)
+    build_node(left, from, mid - from, depth + 1)
+    build_node(left + 1, mid, from + n - mid, depth + 1)
+}
+
+func build_tree() {
+    n := g_nprims
+    g_lo = make([]float, n * 3 + 3)
+    g_hi = make([]float, n * 3 + 3)
+    g_order = make([]int, n + 1)
+    i := 0 - 1
+    while (i + 1) < n {
+        i = i + 1
+        lo, hi := prim_bounds(g_prims[i])
+        k := 0 - 1
+        while (k + 1) < 3 {
+            k = k + 1
+            g_lo[i * 3 + k] = lo[k]
+            g_hi[i * 3 + k] = hi[k]
+        }
+        g_order[i] = i
+    }
+    g_node = alloc((n * 2 + 2) * 32)
+    g_nnodes = 1
+    g_depth = 0
+    if n > 0 { build_node(0, 0, n, 0) }
+}
+
+func put3(p, word, a, b, c) {
+    poke_f32(p, word * 4, a)
+    poke_f32(p, word * 4 + 4, b)
+    poke_f32(p, word * 4 + 8, c)
+}
+
+func put_word(p, word, v) { poke_u32(p, word * 4, v) }
+
+// the snapshot of the scene just parsed: (memory, bytes)
+func pack_scene(sc) (p, size) {
+    build_tree()
+    n := g_nprims
+    nm := len(g_mats)
+    nl := len(g_lights)
+    nw := len(g_wins)
+    on := 64
+    op := on + g_nnodes * 8
+    om := op + n * 16
+    ol := om + nm * 8
+    ow := ol + nl * 16
+    words := ow + nw * 8 + 8
+    size = words * 4
+    p = alloc(size + 16)
+    put_word(p, 0, 827212627)
+    put_word(p, 1, n)
+    put_word(p, 2, g_nnodes)
+    put_word(p, 3, nl)
+    put_word(p, 4, nw)
+    put_word(p, 5, on)
+    put_word(p, 6, op)
+    put_word(p, 7, om)
+    put_word(p, 8, ol)
+    put_word(p, 9, ow)
+    flags := 0
+    if sc.room_w > 0.0 { flags = 1 }
+    if sc.sun_on { flags = flags + 2 }
+    put_word(p, 10, flags)
+    put_word(p, 11, words)
+    put3(p, 12, sc.room_w, sc.room_d, sc.room_h)
+    poke_f32(p, 60, pow(2.0, sc.cam.stops))
+    put3(p, 16, sc.cam.x, sc.cam.y, sc.cam.z)
+    poke_f32(p, 76, 18.0 / sc.cam.lens)
+    put3(p, 20, rad(sc.cam.heading), rad(sc.cam.pitch), sc.cam.shift)
+    put3(p, 24, sc.sun_dir[0], sc.sun_dir[1], sc.sun_dir[2])
+    put_word(p, 27, sc.floor_mat)
+    put3(p, 28, sc.sun_col[0], sc.sun_col[1], sc.sun_col[2])
+    put_word(p, 31, sc.ceil_mat)
+    put3(p, 32, sc.sky[0], sc.sky[1], sc.sky[2])
+    put_word(p, 35, sc.wall_mat[0])
+    put3(p, 36, sc.hor[0], sc.hor[1], sc.hor[2])
+    put_word(p, 39, sc.wall_mat[1])
+    put3(p, 40, sc.gnd[0], sc.gnd[1], sc.gnd[2])
+    put_word(p, 43, sc.wall_mat[2])
+    put_word(p, 44, sc.wall_mat[3])
+    i := 0
+    while i < g_nnodes * 8 {
+        put_word(p, on + i, peek_u32(g_node, i * 4))
+        i = i + 1
+    }
+    k := 0 - 1
+    while (k + 1) < n {
+        k = k + 1
+        q := g_prims[g_order[k]]
+        at := op + k * 16
+        put_word(p, at, q.kind + q.flags * 256 + q.mat * 65536)
+        poke_f32(p, (at + 1) * 4, q.rnd)
+        put3(p, at + 2, cos(q.yaw), sin(q.yaw), q.ax)
+        put3(p, at + 5, q.ay, q.az, cos(q.tilt))
+        put3(p, at + 8, q.bx, q.by, q.bz)
+        poke_f32(p, (at + 11) * 4, sin(q.tilt))
+        put3(p, at + 12, q.cx, q.cy, q.cz)
+    }
+    j := om
+    for _, m := range g_mats {
+        put3(p, j, m.r, m.g, m.b)
+        poke_f32(p, (j + 3) * 4, m.gloss)
+        put3(p, j + 4, m.er, m.eg, m.eb)
+        put_word(p, j + 7, m.pat)
+        j = j + 8
+    }
+    j = ol
+    for _, l := range g_lights {
+        put_word(p, j, l.kind)
+        put3(p, j + 1, l.r, l.g, l.b)
+        put3(p, j + 4, l.x, l.y, l.z)
+        poke_f32(p, (j + 7) * 4, l.rad)
+        put3(p, j + 8, l.ux, l.uy, l.uz)
+        put3(p, j + 12, l.vx, l.vy, l.vz)
+        j = j + 16
+    }
+    j = ow
+    for _, w := range g_wins {
+        put_word(p, j, w.wall)
+        put3(p, j + 1, w.at, w.sill, w.w)
+        poke_f32(p, (j + 4) * 4, w.h)
+        j = j + 8
+    }
+    free(g_node)
+}

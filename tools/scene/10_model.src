@@ -1,0 +1,189 @@
+// scene: the model a scene file compiles into, and the primitives everything is made of (docs/SCENE.md).
+// Pure: no window, no graphics. Lengths are metres, y up, heading 0 looks along +z and grows to the right.
+
+// kind: 0 box (rounded by rnd), 1 capped cone or cylinder (b = bottom radius, half height, top radius),
+// 2 ellipsoid (b = radii), 3 triangle (a = corner, b and c = edges)
+type Prim struct {
+    kind int
+    flags int         // 1 casts no shadow, 2 its glow is already in the light list, 4 metal
+    mat int
+    rnd float
+    yaw float
+    tilt float
+    ax float
+    ay float
+    az float
+    bx float
+    by float
+    bz float
+    cx float
+    cy float
+    cz float
+}
+
+type Mat struct {
+    r float
+    g float
+    b float
+    gloss float
+    er float
+    eg float
+    eb float
+    pat int
+}
+
+// kind 0: a rectangle (centre, two half edges, lit side along u x v), kind 1: a ball of radius rad
+type Light struct {
+    kind int
+    r float
+    g float
+    b float
+    x float
+    y float
+    z float
+    rad float
+    ux float
+    uy float
+    uz float
+    vx float
+    vy float
+    vz float
+}
+
+// wall 0 north (+z), 1 south (-z), 2 east (+x), 3 west (-x); at = x on north and south, z on east and west
+type Window struct {
+    wall int
+    at float
+    sill float
+    w float
+    h float
+}
+
+type Camera struct {
+    x float
+    y float
+    z float
+    heading float
+    pitch float
+    shift float
+    lens float        // millimetres on a 36 mm wide frame
+    stops float       // exposure, on top of the automatic one
+}
+
+type Scene struct {
+    room_w float
+    room_d float
+    room_h float
+    wall_mat []int    // north south east west
+    floor_mat int
+    ceil_mat int
+    cam Camera
+    has_cam bool
+    sun_on bool
+    sun_dir []float
+    sun_col []float
+    sky []float       // radiance of the sky overhead
+    hor []float       // and at the horizon
+    gnd []float       // the ground seen outside
+}
+
+var g_prims = []Prim{}
+var g_nprims = 0
+var g_cap = 0
+var g_mats = []Mat{}
+var g_lights = []Light{}
+var g_wins = []Window{}
+// the part being built: where it stands and how it is turned
+var g_ox = 0.0
+var g_oy = 0.0
+var g_oz = 0.0
+var g_turn = 0.0
+
+func model_reset() {
+    g_cap = 1024
+    g_prims = make([]Prim, 0, g_cap)
+    g_nprims = 0
+    g_mats = []Mat{}
+    g_lights = []Light{}
+    g_wins = []Window{}
+    place(0.0, 0.0, 0.0, 0.0)
+}
+
+func push_prim(p) {
+    if g_nprims == g_cap {
+        g_cap = g_cap * 2
+        more := make([]Prim, 0, g_cap)
+        for _, q := range g_prims { more = append(more, q) }
+        g_prims = more
+    }
+    g_prims = append(g_prims, p)
+    g_nprims = g_nprims + 1
+}
+
+func rad(d) (r) { r = d * 0.017453292519943295 }
+
+func fmin(a, b) (r) { r = float(a)
+    if b < r { r = b } }
+
+func fmax(a, b) (r) { r = float(a)
+    if b > r { r = b } }
+
+// a material by value: the same one is kept once
+func mat_of(m) (id) {
+    id = 0
+    for _, q := range g_mats {
+        if q.r == m.r && q.g == m.g && q.b == m.b && q.gloss == m.gloss && q.er == m.er && q.eg == m.eg && q.eb == m.eb && q.pat == m.pat { return }
+        id = id + 1
+    }
+    g_mats = append(g_mats, m)
+}
+
+// colours are written as on a screen and lit as light adds up
+func lin(c) (r) { r = pow(c, 2.2) }
+
+func paint(col, gloss, pat) (id) { id = mat_of(Mat{lin(col[0]), lin(col[1]), lin(col[2]), gloss, 0.0, 0.0, 0.0, pat}) }
+
+func glow(col, power, pat) (id) { id = mat_of(Mat{lin(col[0]), lin(col[1]), lin(col[2]), 0.0, lin(col[0]) * power, lin(col[1]) * power, lin(col[2]) * power, pat}) }
+
+func shade(col, k) (c) { c = []float{fmin(col[0] * k, 1.0), fmin(col[1] * k, 1.0), fmin(col[2] * k, 1.0)} }
+
+// ---------- placing: coordinates below are the part's own (x right, z back, y from its foot; its front faces -z) ----------
+func place(x, y, z, turn) {
+    g_ox = float(x)
+    g_oy = float(y)
+    g_oz = float(z)
+    g_turn = float(turn)
+}
+
+func wx(x, z) (r) { r = g_ox + x * cos(rad(g_turn)) + z * sin(rad(g_turn)) }
+func wz(x, z) (r) { r = g_oz - x * sin(rad(g_turn)) + z * cos(rad(g_turn)) }
+
+// a box of size w h d whose foot centre is at x y z
+func pbox(x, y, z, w, h, d, mat, rnd) {
+    r := fmin(rnd, 0.49 * fmin(w, fmin(h, d)))
+    push_prim(Prim{0, 0, mat, r, rad(g_turn), 0.0, wx(x, z), g_oy + y + h * 0.5, wz(x, z), w * 0.5, h * 0.5, d * 0.5, 0.0, 0.0, 0.0})
+}
+
+// a box given by its centre, leaned back (tilt) and turned on its own (spin), both in degrees
+func pslab(x, y, z, w, h, d, mat, rnd, spin, tilt, flags) {
+    r := fmin(rnd, 0.49 * fmin(w, fmin(h, d)))
+    push_prim(Prim{0, flags, mat, r, rad(g_turn + spin), rad(tilt), wx(x, z), g_oy + y, wz(x, z), w * 0.5, h * 0.5, d * 0.5, 0.0, 0.0, 0.0})
+}
+
+// a cylinder, or a cone with another diameter on top; foot centre at x y z
+func pcyl(x, y, z, dia, h, top, mat, flags) {
+    push_prim(Prim{1, flags, mat, 0.0, rad(g_turn), 0.0, wx(x, z), g_oy + y + h * 0.5, wz(x, z), dia * 0.5, h * 0.5, top * 0.5, 0.0, 0.0, 0.0})
+}
+
+// an ellipsoid by its centre and radii
+func pell(x, y, z, rx, ry, rz, mat, spin, tilt, flags) {
+    push_prim(Prim{2, flags, mat, 0.0, rad(g_turn + spin), rad(tilt), wx(x, z), g_oy + y, wz(x, z), rx, ry, rz, 0.0, 0.0, 0.0})
+}
+
+// a ball that gives light, at x y z of the part
+func plamp(x, y, z, col, power, r) {
+    g_lights = append(g_lights, Light{1, lin(col[0]) * power, lin(col[1]) * power, lin(col[2]) * power, wx(x, z), g_oy + y, wz(x, z), r, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0})
+}
+
+// the same numbers on every machine and every run
+func rnd01(a, b) (r) { r = float(hh(a, b) % 100000) / 100000.0 }

@@ -67,6 +67,8 @@ var g_fz0 = 0.0
 var g_fcell = 12.0
 var g_hmax = 0.0
 var g_built = false
+var g_turf = 0        // the material of the grass + 1, and of the rock + 1; 0 = none
+var g_stone = 0
 
 func land_reset() {
     if g_built {
@@ -74,6 +76,8 @@ func land_reset() {
         free(g_far)
     }
     g_built = false
+    g_turf = 0
+    g_stone = 0
     g_hmax = 0.0
     g_ridges = []Ridge{}
     g_mounts = []Mount{}

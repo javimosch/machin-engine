@@ -9,12 +9,12 @@
 #include <time.h>
 #endif
 
-#define SC_FNS(X) X(vkCreatePipelineCache) X(vkGetPipelineCacheData) X(vkCmdFillBuffer)
+#define SC_FNS(X) X(vkCreatePipelineCache) X(vkGetPipelineCacheData) X(vkCmdCopyBuffer)
 #define SC_DECL(f) static PFN_##f st_##f;
 SC_FNS(SC_DECL)
 
 typedef struct { int w, h, tx, ty, base, spp, pass, step; float exposure; int src; } sc_push;
-static struct { double stat[8]; VkBuffer work; VkDeviceMemory mem; } sc;
+static struct { double stat[8]; VkBuffer work; VkDeviceMemory mem; VkBuffer tex; VkDeviceMemory texm; } sc;
 
 static double sc_now(void) {
 #ifdef _WIN32
@@ -60,13 +60,79 @@ static int sc_every(sc_push *p) {
   return 0;
 }
 
-static int sc_pipeline(const char *spv) {
+/* The textures a snapshot names (word 59: how many, word 60: where their 32-letter names are), read from dir and laid
+ * one after another behind a table: 4 words of header, then 8 a texture (where its points start, size, levels, flags,
+ * tile, mean colour: a .tex file's header with the start in place of its magic), then the points. NULL: one is missing */
+static uint32_t *sc_textures(const unsigned char *snap, long sz, const char *dir, long *words) {
+  uint32_t n, at; memcpy(&n, snap + 59 * 4, 4); memcpy(&at, snap + 60 * 4, 4);
+  if (n > 16 || (n && (long)(at + n * 8) * 4 > sz)) return NULL;
+  unsigned char *file[16]; long len[16]; long total = 4 + (long)n * 8; int ok = 1;
+  for (uint32_t i = 0; i < n; i++) {
+    char name[33], path[900]; memcpy(name, snap + (at + i * 8) * 4, 32); name[32] = 0;
+    if (strspn(name, "0123456789abcdef") != 32) { n = i; ok = 0; break; }
+    snprintf(path, sizeof path, "%s/%s.tex", dir, name);
+    file[i] = sc_slurp(path, &len[i]);
+    if (!file[i] || len[i] < 48 || memcmp(file[i], "TEX1", 4)) { fprintf(stderr, "scene: no texture %s\n", path); free(file[i]); n = i; ok = 0; break; }
+    total += (len[i] - 32) / 4;
+  }
+  uint32_t *out = ok ? (uint32_t *)calloc((size_t)total, 4) : NULL;
+  if (out) {
+    out[0] = n; long used = 4 + (long)n * 8;
+    for (uint32_t i = 0; i < n; i++) {
+      memcpy(out + 4 + i * 8, file[i], 32); out[4 + i * 8] = (uint32_t)used;
+      memcpy(out + used, file[i] + 32, (size_t)(len[i] - 32)); used += (len[i] - 32) / 4;
+    }
+    *words = total;
+  }
+  for (uint32_t i = 0; i < n; i++) free(file[i]);
+  return out;
+}
+
+/* 0 done, 4 cannot write, 6 a texture is missing */
+static int64_t sc_texpack(const char *snap, const char *dir, const char *out) {
+  long sz = 0, words = 0; unsigned char *bytes = sc_slurp(snap, &sz); if (!bytes || sz < 256) return 4;
+  uint32_t *t = sc_textures(bytes, sz, dir, &words); free(bytes); if (!t) return 6;
+  FILE *f = fopen(out, "wb"); if (!f) { free(t); return 4; }
+  int bad = fwrite(t, 4, (size_t)words, f) != (size_t)words; free(t); if (fclose(f)) bad = 1;
+  return bad ? 4 : 0;
+}
+
+/* a card-only buffer holding data, by way of a mapped one */
+static int sc_upload(const void *data, VkDeviceSize n) {
+  VkBuffer b[2]; VkDeviceMemory m[2];
+  for (int i = 0; i < 2; i++) {
+    VkBufferCreateInfo bci = { VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO }; bci.size = n;
+    bci.usage = i ? VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT : VK_BUFFER_USAGE_TRANSFER_SRC_BIT;
+    ST_CK(st_vkCreateBuffer(st.dev, &bci, NULL, &b[i]));
+    VkMemoryRequirements mr; st_vkGetBufferMemoryRequirements(st.dev, b[i], &mr);
+    int mt = st_memtype(mr.memoryTypeBits, i ? VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT : VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
+    if (mt < 0) return -1;
+    VkMemoryAllocateInfo mai = { VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO }; mai.allocationSize = mr.size; mai.memoryTypeIndex = (uint32_t)mt;
+    ST_CK(st_vkAllocateMemory(st.dev, &mai, NULL, &m[i]));
+    ST_CK(st_vkBindBufferMemory(st.dev, b[i], m[i], 0));
+  }
+  void *map; ST_CK(st_vkMapMemory(st.dev, m[0], 0, VK_WHOLE_SIZE, 0, &map)); memcpy(map, data, (size_t)n);
+  VkCommandBufferBeginInfo cbi = { VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO };
+  ST_CK(st_vkBeginCommandBuffer(st.cb, &cbi));
+  VkBufferCopy r = { 0, 0, n }; st_vkCmdCopyBuffer(st.cb, b[0], b[1], 1, &r);
+  VkMemoryBarrier mb = { VK_STRUCTURE_TYPE_MEMORY_BARRIER }; mb.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT; mb.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
+  st_vkCmdPipelineBarrier(st.cb, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 1, &mb, 0, NULL, 0, NULL);
+  ST_CK(st_vkEndCommandBuffer(st.cb));
+  VkSubmitInfo si = { VK_STRUCTURE_TYPE_SUBMIT_INFO }; si.commandBufferCount = 1; si.pCommandBuffers = &st.cb;
+  ST_CK(st_vkQueueSubmit(st.q, 1, &si, VK_NULL_HANDLE));
+  ST_CK(st_vkQueueWaitIdle(st.q));
+  sc.tex = b[1]; sc.texm = m[1];
+  return 0;
+}
+
+/* binds: 3, or 4 with the textures */
+static int sc_pipeline(const char *spv, int binds) {
   long cs; unsigned char *code = sc_slurp(spv, &cs); if (!code) { fprintf(stderr, "scene: cannot read %s\n", spv); return -1; }
   VkShaderModuleCreateInfo smi = { VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO }; smi.codeSize = (size_t)cs; smi.pCode = (uint32_t *)code;
   VkShaderModule sm; ST_CK(st_vkCreateShaderModule(st.dev, &smi, NULL, &sm)); free(code);
-  VkDescriptorSetLayoutBinding b[3]; memset(b, 0, sizeof b);
-  for (int i = 0; i < 3; i++) { b[i].binding = (uint32_t)i; b[i].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER; b[i].descriptorCount = 1; b[i].stageFlags = VK_SHADER_STAGE_COMPUTE_BIT; }
-  VkDescriptorSetLayoutCreateInfo dli = { VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO }; dli.bindingCount = 3; dli.pBindings = b;
+  VkDescriptorSetLayoutBinding b[4]; memset(b, 0, sizeof b);
+  for (int i = 0; i < binds; i++) { b[i].binding = (uint32_t)i; b[i].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER; b[i].descriptorCount = 1; b[i].stageFlags = VK_SHADER_STAGE_COMPUTE_BIT; }
+  VkDescriptorSetLayoutCreateInfo dli = { VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO }; dli.bindingCount = (uint32_t)binds; dli.pBindings = b;
   ST_CK(st_vkCreateDescriptorSetLayout(st.dev, &dli, NULL, &st.dsl));
   VkPushConstantRange pr = { VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(sc_push) };
   VkPipelineLayoutCreateInfo pli = { VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO }; pli.setLayoutCount = 1; pli.pSetLayouts = &st.dsl; pli.pushConstantRangeCount = 1; pli.pPushConstantRanges = &pr;
@@ -163,8 +229,9 @@ static int sc_jpeg(const char *path, int wd, int ht, const unsigned char *rgba, 
 
 static int sc_cmp(const void *a, const void *b) { float x = *(const float *)a, y = *(const float *)b; return x < y ? -1 : x > y; }
 
-/* snap -> out (.jpg). 0 done, 1 no Vulkan, 2 setup, 3 a pass failed, 4 cannot write. stats: sc_stat() */
-static int64_t sc_draw(const char *snap, const char *spv, const char *out, int64_t w, int64_t h, int64_t spp, int64_t quality) {
+/* snap -> out (.jpg). 0 done, 1 no Vulkan, 2 setup, 3 a pass failed, 4 cannot write, 6 a texture is missing.
+ * texdir holds the .tex files of a snapshot that names textures; spv is then the textured shader. stats: sc_stat() */
+static int64_t sc_draw(const char *snap, const char *spv, const char *out, int64_t w, int64_t h, int64_t spp, int64_t quality, const char *texdir) {
   double t0 = sc_now();
   if (st_init()) return 1;
 #define SC_LOAD(f) st_##f = (PFN_##f)st_gipa(st_inst, #f); if (!st_##f) return 1;
@@ -175,7 +242,15 @@ static int64_t sc_draw(const char *snap, const char *spv, const char *out, int64
   if (st_alloc(1, sz, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT)) return 2;
   memcpy(st.map[1], bytes, (size_t)sz);
   float stops; memcpy(&stops, bytes + 60, 4);
-  int outdoor = (bytes[40] & 4) != 0; free(bytes);
+  int outdoor = (bytes[40] & 4) != 0;
+  uint32_t ntex; memcpy(&ntex, bytes + 59 * 4, 4);
+  if (ntex) {
+    long words = 0; uint32_t *t = sc_textures(bytes, sz, texdir, &words); if (!t) return 6;
+    if ((VkDeviceSize)words * 4 > st.props.limits.maxStorageBufferRange || sc_upload(t, (VkDeviceSize)words * 4)) return 2;
+    free(t);
+  }
+  free(bytes);
+  int binds = ntex ? 4 : 3;
   /* the sums live on the card only: 8 planes of 16 bytes a point */
   VkBufferCreateInfo bci = { VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO }; bci.size = (VkDeviceSize)(n * 128); bci.usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
   if (st_vkCreateBuffer(st.dev, &bci, NULL, &sc.work)) return 2;
@@ -183,17 +258,17 @@ static int64_t sc_draw(const char *snap, const char *spv, const char *out, int64
   int mt = st_memtype(mr.memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT); if (mt < 0) mt = st_memtype(mr.memoryTypeBits, 0);
   VkMemoryAllocateInfo mai = { VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO }; mai.allocationSize = mr.size; mai.memoryTypeIndex = (uint32_t)mt;
   if (st_vkAllocateMemory(st.dev, &mai, NULL, &sc.mem) || st_vkBindBufferMemory(st.dev, sc.work, sc.mem, 0)) return 2;
-  if (sc_pipeline(spv)) return 2;
+  if (sc_pipeline(spv, binds)) return 2;
   double t2 = sc_now();
-  VkDescriptorPoolSize ps = { VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 3 };
+  VkDescriptorPoolSize ps = { VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, (uint32_t)binds };
   VkDescriptorPoolCreateInfo dpi = { VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO }; dpi.maxSets = 1; dpi.poolSizeCount = 1; dpi.pPoolSizes = &ps;
   VkDescriptorPool dp; if (st_vkCreateDescriptorPool(st.dev, &dpi, NULL, &dp)) return 2;
   VkDescriptorSetAllocateInfo dai = { VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO }; dai.descriptorPool = dp; dai.descriptorSetCount = 1; dai.pSetLayouts = &st.dsl;
   if (st_vkAllocateDescriptorSets(st.dev, &dai, &st.ds)) return 2;
-  VkBuffer bufs[3] = { st.buf[0], st.buf[1], sc.work }; VkDescriptorBufferInfo bi[3]; VkWriteDescriptorSet wr[3]; memset(wr, 0, sizeof wr);
-  for (int i = 0; i < 3; i++) { bi[i].buffer = bufs[i]; bi[i].offset = 0; bi[i].range = VK_WHOLE_SIZE;
+  VkBuffer bufs[4] = { st.buf[0], st.buf[1], sc.work, sc.tex }; VkDescriptorBufferInfo bi[4]; VkWriteDescriptorSet wr[4]; memset(wr, 0, sizeof wr);
+  for (int i = 0; i < binds; i++) { bi[i].buffer = bufs[i]; bi[i].offset = 0; bi[i].range = VK_WHOLE_SIZE;
     wr[i].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET; wr[i].dstSet = st.ds; wr[i].dstBinding = (uint32_t)i; wr[i].descriptorCount = 1; wr[i].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER; wr[i].pBufferInfo = &bi[i]; }
-  st_vkUpdateDescriptorSets(st.dev, 3, wr, 0, NULL);
+  st_vkUpdateDescriptorSets(st.dev, (uint32_t)binds, wr, 0, NULL);
 
   sc_push p; memset(&p, 0, sizeof p); p.w = (int)w; p.h = (int)h;
   /* trace, tile by tile; as many samples a submit as fit in about 60 ms, so the system's watchdog never fires */

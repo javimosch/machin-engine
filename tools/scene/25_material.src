@@ -1,0 +1,306 @@
+// scene: materials (docs/SCENE.md). A 'material' line names a texgen program (https://github.com/javimosch/machin-texgen);
+// it is rendered here once for each file, seed, parameters and size, packed with its smaller levels into one .tex file
+// and kept in the cache under a hash of all that went into it. A snapshot names the textures by that hash, so a test
+// PC is sent each one once.
+
+type Material struct {
+    name string
+    key string        // 32 hex digits: the texture's file name
+    tile float        // metres one repeat covers
+    flags int         // 1 wood: the grain runs along the longer side of a board
+}
+
+var g_materials = []Material{}
+var g_texgen = ""          // 'texgen version', asked once
+
+func materials_reset() { g_materials = []Material{} }
+
+func material_index(name) (i) {
+    i = 0 - 1
+    k := 0
+    for _, m := range g_materials {
+        if m.name == name { i = k }
+        k = k + 1
+    }
+}
+
+func tex_dir() (d) {
+    d = env("SCENE_TEX")
+    if len(d) > 0 {
+        mkdir(d)
+        return
+    }
+    home := env("HOME")
+    if len(home) == 0 { home = "." }
+    mkdir(home + "/.cache")
+    mkdir(home + "/.cache/scene")
+    d = home + "/.cache/scene/tex"
+    mkdir(d)
+}
+
+func texgen_bin() (b) {
+    b = env("SCENE_TEXGEN")
+    if len(b) == 0 { b = "texgen" }
+}
+
+// a 128-bit name for some bytes: four FNV-1a sums from different starts. It names cache files, it guards nothing
+func name_hash(b) (hex) {
+    n := len(b)
+    p := alloc(n + 16)
+    poke_bytes(p, 0, b)
+    h := []int{2166136261, 3735928559, 1540483477, 2654435761}
+    i := 0 - 1
+    while (i + 1) < n {
+        i = i + 1
+        c := peek_u8(p, i)
+        k := 0 - 1
+        while (k + 1) < 4 {
+            k = k + 1
+            h[k] = ((h[k] ^ (c + k)) * 16777619) & 4294967295
+        }
+    }
+    free(p)
+    hex = hex8(h[0]) + hex8(h[1]) + hex8(h[2]) + hex8(h[3])
+}
+
+// the file, and every file it reads: included materials and pictures, as hashes. "" or what is missing
+func mat_hashes(path, depth) (sum, err) {
+    sum = ""
+    err = ""
+    text := read_file(path)
+    if len(text) == 0 { err = "cannot read " + path return }
+    sum = name_hash(bytes(text))
+    dir := dir_of(path)
+    if len(dir) == 0 { dir = "." }
+    for _, line := range split(text, "\n") {
+        t := trim(replace(replace(line, "\t", " "), "\r", ""))
+        if len(t) == 0 || t[0:1] == "#" { continue }
+        for _, w := range split(t, " ") {
+            low := to_lower(w)
+            dep := w
+            if len(dep) > 0 && dep[0:1] != "/" { dep = dir + "/" + w }
+            if has_suffix(low, ".mat") && depth < 4 {
+                s2, e2 := mat_hashes(dep, depth + 1)
+                if len(e2) > 0 { err = e2 return }
+                sum = sum + s2
+            } else if has_suffix(low, ".png") || has_suffix(low, ".jpg") || has_suffix(low, ".jpeg") {
+                pic := read_file_bytes(dep)
+                if len(pic) == 0 { err = "cannot read " + dep return }
+                sum = sum + name_hash(pic)
+            }
+        }
+    }
+}
+
+func mat_has_param(text, name) (ok) {
+    ok = false
+    for _, line := range split(text, "\n") {
+        w := []string{}
+        for _, t := range split(replace(replace(trim(line), "\t", " "), "\r", ""), " ") { if len(t) > 0 { w = append(w, t) } }
+        if len(w) >= 2 && w[0] == "param" && w[1] == name { ok = true }
+    }
+}
+
+// one map texgen wrote, as packed pixels
+func map_png(path, size) (px, ok) {
+    im := png_decode(read_file_bytes(path))
+    px = im.px
+    ok = im.w == size && im.h == size
+}
+
+func byte_of(v) (b) {
+    b = int(v * 255.0 + 0.5)
+    if b < 0 { b = 0 }
+    if b > 255 { b = 255 }
+}
+
+// the maps in dir as one file: 8 header words (magic, size, levels, flags, tile, mean colour), then every level from
+// size down to 1, two words a point: the square root of the linear colour and roughness, then normal x y, occlusion
+// and height. Smaller levels are means of the level before (colour as light adds up)
+func pack_texture(dir, size, tile, flags, path) (err) {
+    err = ""
+    alb, ok1 := map_png(dir + "/albedo.png", size)
+    nor, ok2 := map_png(dir + "/normal.png", size)
+    rou, ok3 := map_png(dir + "/roughness.png", size)
+    occ, ok4 := map_png(dir + "/ao.png", size)
+    hei, ok5 := map_png(dir + "/height.png", size)
+    if !ok1 || !ok2 || !ok3 || !ok4 || !ok5 { err = "texgen did not write the five maps at the size asked for" return }
+    levels := 1
+    points := size * size
+    s := size
+    while s > 1 {
+        s = s / 2
+        points = points + s * s
+        levels = levels + 1
+    }
+    words := 8 + points * 2
+    p := alloc(words * 4 + 16)
+    tab := make([]float, 256)
+    i := 0 - 1
+    while (i + 1) < 256 {
+        i = i + 1
+        tab[i] = pow(float(i) / 255.0, 2.2)
+    }
+    // 8 numbers a point of the level in hand
+    cur := alloc(size * size * 32)
+    i = 0 - 1
+    while (i + 1) < size * size {
+        i = i + 1
+        o := i * 32
+        a := alb[i]
+        poke_f32(cur, o, tab[(a / 65536) % 256])
+        poke_f32(cur, o + 4, tab[(a / 256) % 256])
+        poke_f32(cur, o + 8, tab[a % 256])
+        poke_f32(cur, o + 12, float(rou[i] % 256) / 255.0)
+        n := nor[i]
+        poke_f32(cur, o + 16, float((n / 65536) % 256) / 127.5 - 1.0)
+        poke_f32(cur, o + 20, float((n / 256) % 256) / 127.5 - 1.0)
+        poke_f32(cur, o + 24, float(occ[i] % 256) / 255.0)
+        poke_f32(cur, o + 28, float(hei[i] % 256) / 255.0)
+    }
+    at := 32
+    s = size
+    l := 0 - 1
+    while (l + 1) < levels {
+        l = l + 1
+        i = 0 - 1
+        while (i + 1) < s * s {
+            i = i + 1
+            o := i * 32
+            poke_u32(p, at, byte_of(sqrt(peek_f32(cur, o))) + byte_of(sqrt(peek_f32(cur, o + 4))) * 256 + byte_of(sqrt(peek_f32(cur, o + 8))) * 65536 + byte_of(peek_f32(cur, o + 12)) * 16777216)
+            poke_u32(p, at + 4, byte_of(peek_f32(cur, o + 16) * 0.5 + 0.5) + byte_of(peek_f32(cur, o + 20) * 0.5 + 0.5) * 256 + byte_of(peek_f32(cur, o + 24)) * 65536 + byte_of(peek_f32(cur, o + 28)) * 16777216)
+            at = at + 8
+        }
+        if s == 1 {
+            poke_f32(p, 20, peek_f32(cur, 0))
+            poke_f32(p, 24, peek_f32(cur, 4))
+            poke_f32(p, 28, peek_f32(cur, 8))
+        } else {
+            h := s / 2
+            y := 0 - 1
+            while (y + 1) < h {
+                y = y + 1
+                x := 0 - 1
+                while (x + 1) < h {
+                    x = x + 1
+                    a := (2 * y * s + 2 * x) * 32
+                    k := 0 - 4
+                    while (k + 4) < 32 {
+                        k = k + 4
+                        poke_f32(cur, (y * h + x) * 32 + k, (peek_f32(cur, a + k) + peek_f32(cur, a + 32 + k) + peek_f32(cur, a + s * 32 + k) + peek_f32(cur, a + s * 32 + 32 + k)) * 0.25)
+                    }
+                }
+            }
+            s = h
+        }
+    }
+    free(cur)
+    poke_u32(p, 0, 827868500)
+    poke_u32(p, 4, size)
+    poke_u32(p, 8, levels)
+    poke_u32(p, 12, flags)
+    poke_f32(p, 16, tile)
+    part := path + ".part" + str(now_ms())
+    if write_file_raw(part, p, words * 4) < 0 || rename(part, path) != 0 { err = "cannot write " + path }
+    free(p)
+}
+
+// renders a .mat (when the cache has it not) and gives its key, tile and flags, or what is wrong
+func make_texture(path, seed, size, sets) (key, tile, flags, err) {
+    key = ""
+    tile = 0.0
+    flags = 0
+    err = ""
+    bin := texgen_bin()
+    if len(g_texgen) == 0 {
+        c, o, e := exec(q(bin) + " version")
+        if c != 0 { err = "cannot run '" + bin + "' (install machin-texgen, or set SCENE_TEXGEN)" return }
+        g_texgen = trim(o)
+    }
+    sum, miss := mat_hashes(path, 0)
+    if len(miss) > 0 { err = miss return }
+    text := read_file(path)
+    args := " --seed " + str(seed) + " --size " + str(size)
+    for _, kv := range sets {
+        pair := split(kv, "=")
+        if len(pair) != 2 || !sc_plain(pair[0], "") || len(pair[1]) == 0 { err = "'set' wants name=value, got: " + kv return }
+        if !mat_has_param(text, pair[0]) { err = "the material has no 'param " + pair[0] + "'" return }
+        args = args + " --set " + q(kv)
+    }
+    key = name_hash(bytes("scene tex 1|" + g_texgen + "|" + sum + "|" + args))
+    out := tex_dir() + "/" + key + ".tex"
+    kind, have, when := stat(out)
+    if kind != 1 {
+        tmp := tex_dir() + "/" + key + ".maps" + str(now_ms())
+        dir := dir_of(path)
+        if len(dir) == 0 { dir = "." }
+        base := split(path, "/")
+        // texgen reads a material's pictures from where it runs, so it runs beside the file
+        c, o, e := exec("mkdir -p " + q(tmp) + " && T=$(cd " + q(tmp) + " && pwd) && cd " + q(dir) + " && " + q(bin) + " render " + q(base[len(base) - 1]) + " --out \"$T\"" + args)
+        if c != 0 {
+            why, je := json_get(o, ".error.message")
+            if len(je) > 0 || len(why) == 0 { why = trim(o + " " + e) }
+            err = "texgen: " + replace(why, "\"", "")
+        } else {
+            rel := read_file(tmp + "/relief.json")
+            t, te := json_get(rel, ".tile_m")
+            m := 0.0
+            if len(te) == 0 && len(t) > 0 { m = parse_float(t) }
+            if m <= 0.0 { m = 1.0 }
+            f := 0
+            if trim(read_file(tmp + "/material")) == "wood" { f = 1 }
+            err = pack_texture(tmp, size, m, f, out)
+        }
+        rc, ro, re := exec("rm -rf " + q(tmp))
+        if len(err) > 0 { return }
+    }
+    p, n := mmap_file(out)
+    if n < 48 || peek_u32(p, 0) != 827868500 { err = "the cached texture " + out + " is damaged: delete it" return }
+    flags = peek_u32(p, 12)
+    tile = peek_f32(p, 16)
+}
+
+func material_name_ok(t) (ok) {
+    ok = sc_plain(t, "") && !is_key(t) && pattern_index(t) < 0 && wall_index(t) < 0 && index(t, ".") < 0
+}
+
+// material NAME FILE.mat [seed N] [tile M] [size N] [set k=v ...]
+func material_line(scenedir) {
+    positionals("material", 2, 2)
+    if len(g_perr) > 0 { return }
+    name := g_pos[0]
+    if !material_name_ok(name) { bad("'" + name + "' cannot name a material (letters, digits, _ -; not a key, pattern or wall word)") return }
+    if material_index(name) >= 0 { bad("material '" + name + "' twice") return }
+    if len(g_materials) >= 16 { bad("at most 16 materials a scene") return }
+    file := g_pos[1]
+    path := file
+    if path[0:1] != "/" && len(scenedir) > 0 { path = scenedir + "/" + path }
+    // ME's own materials lie beside the program
+    if len(read_file(path)) == 0 && index(file, "/") < 0 { path = home_dir() + "/scene.d/materials/" + file }
+    if len(read_file(path)) == 0 { bad("cannot read " + file) return }
+    seed := int(one("seed", 1.0))
+    size := int(one("size", 1024.0))
+    if size != 64 && size != 128 && size != 256 && size != 512 && size != 1024 && size != 2048 { bad("material size is 64, 128, 256, 512, 1024 or 2048") return }
+    tile := 0.0
+    if given("tile") { tile = positive("tile", 1.0) }
+    sets := words("set")
+    unused_check("material")
+    if len(g_perr) > 0 { return }
+    key, own_tile, flags, err := make_texture(path, seed, size, sets)
+    if len(err) > 0 { bad("material " + name + ": " + err) return }
+    if tile <= 0.0 { tile = own_tile }
+    g_materials = append(g_materials, Material{name, key, tile, flags})
+}
+
+// a colour as a line gives it: a material's name, or a colour. A material is [1 1 1 index]; shade() keeps the fourth
+func finish(t) (c) {
+    i := material_index(t)
+    if i >= 0 { c = []float{1.0, 1.0, 1.0, float(i)} }
+    else { c = colour(t) }
+}
+
+// the key's colour or material; d, the part's own colour, is never a material
+func finish_key(key, d) (c) {
+    if given(key) { c = finish(word(key, d)) }
+    else { c = colour(d) }
+}

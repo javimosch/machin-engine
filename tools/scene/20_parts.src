@@ -10,10 +10,17 @@ type Kind struct {
     desc string
 }
 
+var g_top = []float{}      // the colour or material of a desk's or table's top, when the line gives 'top'
+
+func top_of(c) (t) {
+    t = c
+    if len(g_top) > 0 { t = g_top }
+}
+
 func kinds() (k) {
     k = []Kind{}
-    k = append(k, Kind{"desk", []float{1.4, 0.75, 0.7}, "oak", "black", "top on two side frames; color2 frames; style drawers"})
-    k = append(k, Kind{"table", []float{1.2, 0.74, 0.8}, "walnut", "walnut", "four legs; style round"})
+    k = append(k, Kind{"desk", []float{1.4, 0.75, 0.7}, "oak", "black", "top on two side frames; color2 frames; style drawers; top C|MATERIAL"})
+    k = append(k, Kind{"table", []float{1.2, 0.74, 0.8}, "walnut", "walnut", "four legs; style round; top C|MATERIAL"})
     k = append(k, Kind{"chair", []float{0.55, 0.95, 0.55}, "charcoal", "black", "office chair on a star base; style wood (color2 = wood or metal)"})
     k = append(k, Kind{"monitor", []float{0.62, 0.36, 0.2}, "black", "screen", "on a stand, lit screen; style off"})
     k = append(k, Kind{"laptop", []float{0.34, 0.23, 0.24}, "silver", "screen", "open, lit screen"})
@@ -64,7 +71,7 @@ func part_desk(s, c, c2, style) {
     w := s[0]
     h := s[1]
     d := s[2]
-    top := paint(c, 0.35, 6)
+    top := paint(top_of(c), 0.35, 6)
     leg := paint(c2, 0.4, 0)
     pbox(0.0, h - 0.035, 0.0, w, 0.035, d, top, 0.006)
     for _, sx := range []float{0.0 - 1.0, 1.0} {
@@ -90,13 +97,14 @@ func part_table(s, c, style) {
     h := s[1]
     d := s[2]
     wood := paint(c, 0.4, 6)
+    top := paint(top_of(c), 0.4, 6)
     if style == "round" {
-        pcyl(0.0, h - 0.035, 0.0, w, 0.035, w, wood, 0)
+        pcyl(0.0, h - 0.035, 0.0, w, 0.035, w, top, 0)
         pcyl(0.0, 0.0, 0.0, 0.09, h - 0.035, 0.07, wood, 0)
         pcyl(0.0, 0.0, 0.0, w * 0.5, 0.03, w * 0.45, wood, 0)
         return
     }
-    pbox(0.0, h - 0.04, 0.0, w, 0.04, d, wood, 0.008)
+    pbox(0.0, h - 0.04, 0.0, w, 0.04, d, top, 0.008)
     pbox(0.0, h - 0.1, 0.0, w - 0.16, 0.06, d - 0.16, wood, 0.004)
     for _, sx := range []float{0.0 - 1.0, 1.0} {
         for _, sz := range []float{0.0 - 1.0, 1.0} {

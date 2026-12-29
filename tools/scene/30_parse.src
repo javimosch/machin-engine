@@ -13,7 +13,7 @@ func bad(why) { if len(g_perr) == 0 { g_perr = "line " + str(g_line) + ": " + wh
 
 func is_key(t) (ok) {
     ok = false
-    for _, k := range split("at size turn color color2 heading pitch shift look eye lens exposure sill power face round style top light frame fill seed on scale level gloss emit tilt width side rise fall mouth bend rough rock height from to cliffs cover near patch", " ") {
+    for _, k := range split("at size tile set turn color color2 heading pitch shift look eye lens exposure sill power face round style top light frame fill seed on scale level gloss emit tilt width side rise fall mouth bend rough rock height from to cliffs cover near patch", " ") {
         if k == t { ok = true }
     }
 }
@@ -39,7 +39,9 @@ func split_line(line) {
         // the word after style, face, on and frame is its value even when a key has the same name (style round)
         n := len(g_keys)
         wants_word := n > 0 && len(g_vals[n - 1]) == 0 && (g_keys[n - 1] == "style" || g_keys[n - 1] == "face" || g_keys[n - 1] == "on" || g_keys[n - 1] == "frame")
-        if is_key(t) && !wants_word && (len(g_pos) > 0 || len(g_keys) > 0) {
+        // the word after 'material' is the name it gives, so that a key there is named as a wrong name
+        names := n == 0 && len(g_pos) == 1 && g_pos[0] == "material"
+        if is_key(t) && !wants_word && !names && (len(g_pos) > 0 || len(g_keys) > 0) {
             for _, k := range g_keys { if k == t { bad("'" + t + "' twice") } }
             g_keys = append(g_keys, t)
             g_vals = append(g_vals, "")
@@ -177,21 +179,27 @@ func surface_line(sc, name) (out) {
     out = sc
     positionals(name, 1, 3)
     if len(g_perr) > 0 { return }
-    col := colour(g_pos[0])
+    col := finish(g_pos[0])
     pat := 9
     if name == "floor" { pat = 1 }
     which := 0 - 1
     i := 0
     while (i + 1) < len(g_pos) {
         i = i + 1
-        if pattern_index(g_pos[i]) >= 0 { pat = pattern_index(g_pos[i]) }
+        if pattern_index(g_pos[i]) >= 0 {
+            pat = pattern_index(g_pos[i])
+            if len(col) > 3 { bad("a material has its own pattern: leave '" + g_pos[i] + "' out") }
+        }
         else if wall_index(g_pos[i]) >= 0 && name == "wall" { which = wall_index(g_pos[i]) }
         else { bad("not a pattern (plain planks tiles carpet brick wood) or a wall: " + g_pos[i]) }
     }
     gloss := 0.0
     if name == "floor" && (pat == 1 || pat == 2) { gloss = 0.45 }
+    if len(col) > 3 { gloss = 0.0 - 1.0 }
     gloss = one("gloss", gloss)
-    m := paint(col, gloss, pat)
+    m := 0
+    if len(col) > 3 { m = textured(col, gloss) }
+    else { m = paint(col, gloss, pat) }
     if name == "floor" { out.floor_mat = m }
     else if name == "ceiling" { out.ceil_mat = m }
     else if which >= 0 { out.wall_mat[which] = m }
@@ -233,7 +241,7 @@ func window_line(sc) (out) {
     g_lights = append(g_lights, Light{0, k, k, k, cx, sill + h * 0.5, cz, 0.0 - 1.0, ux * w * 0.5, 0.0, uz * w * 0.5, 0.0, h * 0.5, 0.0})
     if frame != "off" {
         place(cx, sill, cz, turn)
-        fm := paint(colour_key("color", "white"), 0.3, 0)
+        fm := paint(finish_key("color", "white"), 0.3, 0)
         t := 0.05
         pbox(0.0, 0.0 - t, 0.0 - 0.01, w + t * 2.0, t, 0.06, fm, 0.004)
         pbox(0.0, h, 0.0 - 0.01, w + t * 2.0, t, 0.06, fm, 0.004)
@@ -349,13 +357,13 @@ func mesh_line(scenedir) {
         flags := 0
         if own { flags = 8 }
         col := []float{1.0, 1.0, 1.0}
-        if !own { col = colour_key("color", "grey") }
+        if !own { col = finish_key("color", "grey") }
         put_mesh(m, p[0], p[1], p[2], k, 0.0 - cos(rad(g_turn)), 0.0, sin(rad(g_turn)), 0.0, 1.0, 0.0, 0.0 - sin(rad(g_turn)), 0.0, 0.0 - cos(rad(g_turn)), paint(col, one("gloss", 0.2), 9), flags, []float{})
         return
     }
     text := read_file(path)
     if len(text) == 0 { bad("cannot read " + g_pos[0]) return }
-    mat := paint(colour_key("color", "grey"), one("gloss", 0.2), 9)
+    mat := paint(finish_key("color", "grey"), one("gloss", 0.2), 9)
     lines := split(text, "\n")
     nv := 0
     nf := 0
@@ -436,8 +444,12 @@ func part_line(sc, k) {
     if grounded { p[1] = p[1] + ground_h(p[0], p[2]) }
     def := k.color
     if k.name == "lamp" { def = "warm" }
-    c := colour_key("color", def)
-    c2 := colour_key("color2", k.color2)
+    c := []float{}
+    if k.name == "lamp" { c = colour_key("color", def) }     // a lamp's colour is its light
+    else { c = finish_key("color", def) }
+    c2 := finish_key("color2", k.color2)
+    g_top = []float{}
+    if (k.name == "desk" || k.name == "table") && given("top") { g_top = finish_key("top", k.color) }
     if k.name == "chair" && style == "wood" && !given("color") { c = colour("oak") }
     seed := int(one("seed", float(g_line)))
     power := 3.0
@@ -452,7 +464,11 @@ func part_line(sc, k) {
         m := paint(c, gloss, 9)
         e := one("emit", 0.0)
         flags := 0
-        if e > 0.0 { m = glow(c, e, 0) flags = 1 }
+        if e > 0.0 {
+            if len(c) > 3 { bad("a material cannot glow: give a colour with 'emit'") return }
+            m = glow(c, e, 0)
+            flags = 1
+        }
         if k.name == "box" {
             tilt := one("tilt", 0.0)
             r := one("round", 0.008)
@@ -484,7 +500,7 @@ func line_name(line) (name) {
     g_pos = rest
 }
 
-func is_land_line(name) (ok) { ok = name == "land" || name == "ridge" || name == "mountain" || name == "water" || name == "grass" || name == "clouds" || name == "haze" }
+func is_land_line(name) (ok) { ok = name == "land" || name == "ridge" || name == "mountain" || name == "water" || name == "grass" || name == "rock" || name == "clouds" || name == "haze" }
 
 // the ground, or the water where it lies higher
 func surface_h(x, z) (y) {
@@ -522,6 +538,7 @@ func land_pass(sc, lines) (out) {
         else if name == "mountain" { mount_line() }
         else if name == "water" { water_line() }
         else if name == "grass" { grass_line() }
+        else if name == "rock" { rock_line() }
         else if name == "clouds" { clouds_line() }
         else { haze_line() }
         unused_check(name)
@@ -566,7 +583,15 @@ func parse_scene(text, scenedir) (sc, err) {
     sc = Scene{0.0, 0.0, 0.0, []int{wall, wall, wall, wall}, paint([]float{0.6, 0.45, 0.3}, 0.45, 1), paint([]float{0.95, 0.94, 0.93}, 0.0, 9), Camera{0.0, 1.5, 0.0 - 2.0, 0.0, 0.0, 0.0, 28.0, 0.0}, false, false, []float{0.0, 1.0, 0.0}, []float{0.0, 0.0, 0.0}, []float{2.2, 3.0, 4.6}, []float{4.6, 4.7, 4.9}, []float{0.9, 0.85, 0.72}}
     ks := kinds()
     lines := split(text, "\n")
-    sc = land_pass(sc, lines)
+    // materials first: every other line may name one
+    materials_reset()
+    g_line = 0
+    for _, line := range lines {
+        g_line = g_line + 1
+        if len(g_perr) > 0 { break }
+        if line_name(line) == "material" { material_line(scenedir) }
+    }
+    if len(g_perr) == 0 { sc = land_pass(sc, lines) }
     sky_given := false
     sun_given := false
     g_line = 0
@@ -575,7 +600,7 @@ func parse_scene(text, scenedir) (sc, err) {
         g_line = g_line + 1
         name := line_name(line)
         if len(g_perr) > 0 { break }
-        if name == "" || is_land_line(name) || (name == "camera" && g_outdoor) { continue }
+        if name == "" || name == "material" || is_land_line(name) || (name == "camera" && g_outdoor) { continue }
         if g_outdoor && (name == "room" || name == "wall" || name == "floor" || name == "ceiling" || name == "window" || name == "light") { bad("'" + name + "' is for a room or an indoor scene, not one with 'land'") break }
         if name == "scatter" {
             if !g_outdoor { bad("'scatter' needs a 'land' line") break }

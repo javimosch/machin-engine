@@ -1,0 +1,35 @@
+# rough grass seen from above: tufts of curved blades over dark soil and dead stalks. Made for ME by hand
+material fabric
+tile 1.8
+depth 0.05
+param dead 0.15
+d = noise 30 4 0.65
+soil = ramp d #1d180e #2f2715 #3f3319
+o = blades 26 9 1.1 0.07 0.95 3
+oc = ramp o.id #5c5328 #776a35 #4a4a1e #8a7a44
+ov = vary oc o.u 0.7 1.15
+col0 = over soil ov o.mask
+m = blades 22 11 1.0 0.065 0.9 11
+mc = ramp m.id #33481a #47591f #566a26 #3c5220 #647231
+mv = vary mc m.u 0.62 1.28
+col1 = over col0 mv m.mask
+t = blades 15 10 1.15 0.06 0.75 23
+tc = ramp t.id #5a7027 #71832f #83903a #4e6625 #9a9448
+tv = vary tc t.u 0.6 1.35
+col2 = over col1 tv t.mask
+y = blades 12 5 1.25 0.04 0.55 41
+yc = ramp y.id #a39052 #bda866 #8c7a44
+yv = vary yc y.u 0.75 1.2
+dm = mul y.mask dead
+col3 = over col2 yv dm
+albedo col3
+h0 = mul d 0.1
+h1 = mul o 0.4
+h2 = mul m 0.65
+h3 = mul t 0.9
+h4 = max h0 h1
+h5 = max h4 h2
+h = max h5 h3
+height h
+r = mix 0.95 0.88 t.mask
+rough r

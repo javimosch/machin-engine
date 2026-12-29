@@ -153,11 +153,25 @@ func mat_of(m) (id) {
 // colours are written as on a screen and lit as light adds up
 func lin(c) (r) { r = pow(c, 2.2) }
 
-func paint(col, gloss, pat) (id) { id = mat_of(Mat{lin(col[0]), lin(col[1]), lin(col[2]), gloss, 0.0, 0.0, 0.0, pat}) }
+func paint(col, gloss, pat) (id) {
+    if len(col) > 3 { id = textured(col, 0.0 - 1.0) }
+    else { id = mat_of(Mat{lin(col[0]), lin(col[1]), lin(col[2]), gloss, 0.0, 0.0, 0.0, pat}) }
+}
+
+// a material (25_material.src): pattern 64; the light it gives holds its texture, tile and flags; gloss below 0 is
+// taken from the texture's roughness
+func textured(col, gloss) (id) {
+    k := int(col[3])
+    m := g_materials[k]
+    id = mat_of(Mat{lin(col[0]), lin(col[1]), lin(col[2]), gloss, float(k), m.tile, float(m.flags), 64})
+}
 
 func glow(col, power, pat) (id) { id = mat_of(Mat{lin(col[0]), lin(col[1]), lin(col[2]), 0.0, lin(col[0]) * power, lin(col[1]) * power, lin(col[2]) * power, pat}) }
 
-func shade(col, k) (c) { c = []float{fmin(col[0] * k, 1.0), fmin(col[1] * k, 1.0), fmin(col[2] * k, 1.0)} }
+func shade(col, k) (c) {
+    c = []float{fmin(col[0] * k, 1.0), fmin(col[1] * k, 1.0), fmin(col[2] * k, 1.0)}
+    if len(col) > 3 { c = append(c, col[3]) }
+}
 
 // ---------- placing: coordinates below are the part's own (x right, z back, y from its foot; its front faces -z) ----------
 func place(x, y, z, turn) {

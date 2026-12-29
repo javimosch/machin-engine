@@ -1,0 +1,33 @@
+# a wall of fired brick in running bond, 6 across and 20 courses. Made for ME by hand: no reference picture
+material stone
+tile 1.4
+depth 0.012
+param soot 0.35
+b0 = bricks 6 20 0.17 0.12
+b = chips b0 0.18 40
+tone = ramp b.id #6e3327 #8c4431 #9c5238 #7b3a2c #a8623f #87402f #5f2f28
+fine = noise 120 4 0.65
+mid = noise 24 4 0.6
+c0 = vary tone fine 0.74 1.24
+c1 = vary c0 mid 0.82 1.18
+pit = dots 170 0.45 0.28 4
+c2 = vary c1 pit 1.0 0.6
+sm = noise 4 5 0.62
+s0 = step sm 0.5 0.75
+s1 = mul s0 soot
+c3 = vary c2 s1 1.0 0.45
+mn = noise 180 3 0.65
+mortar = ramp mn #77716a #9a948a #b3ada2
+col = over mortar c3 b.mask
+albedo col
+mg = mul mn 0.18
+bh0 = mul fine 0.14
+bh1 = mul mid 0.16
+bh2 = add bh0 bh1
+bh3 = add 0.56 bh2
+bh4 = mul pit 0.2
+bh = sub bh3 bh4
+h = mix mg bh b.mask
+height h
+r = mix 0.96 0.82 b.mask
+rough r

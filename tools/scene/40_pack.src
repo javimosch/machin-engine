@@ -218,6 +218,10 @@ func pack_scene(sc) (p, size) {
     // outdoors: the two height grids and the sky's and the ground's settings
     og := words
     if g_outdoor { words = og + g_gn * g_gn * 2 + 32 }
+    // the textures the materials name, by the hash that is their file name: 8 words of text each
+    ot := words
+    ntex := len(g_materials)
+    words = words + ntex * 8
     size = words * 4
     p = alloc(size + 16)
     put_word(p, 0, 827212627)
@@ -304,6 +308,17 @@ func pack_scene(sc) (p, size) {
     }
     free(g_node)
     if g_outdoor { pack_land(p, og) }
+    if ntex > 0 {
+        put_word(p, 59, ntex)
+        put_word(p, 60, ot)
+        put_word(p, 61, g_turf)
+        put_word(p, 62, g_stone)
+        i = 0
+        for _, m2 := range g_materials {
+            poke_bytes(p, (ot + i * 8) * 4, bytes(m2.key))
+            i = i + 1
+        }
+    }
 }
 
 func pack_land(p, og) {

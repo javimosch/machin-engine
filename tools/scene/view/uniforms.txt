@@ -5,3 +5,4 @@ cr 32 vec3 0
 cu 48 vec3 0
 fov 64 vec3 0
 data shaders/scene.snap
+more shaders/tex.bin

@@ -6,6 +6,7 @@ layout(location = 0) in vec2 q;
 layout(location = 0) out vec4 colour;
 layout(std140, set = 0, binding = 0) uniform U { vec3 eye, cf, cr, cu, fov; } u;     // fov: tx, ty, shift
 #define SNAP 8
+#define TEXB 9
 #include "trace.glsl"
 
 vec2 noise;
@@ -49,23 +50,32 @@ void main() {
     if (!trace(ro, rd, h)) c = sky(rd);
     else {
         vec3 p = ro + rd * h.t;
+#ifdef TEXTURED
+        float pix = fwidth(q.x) * u.fov.x;          // what a pixel spans at a metre
+#endif
+        FOOT(h.t * pix, rd, h.n)
         Surface sf = surface(h, p);
+        KEEP_N
         p += h.n * 0.0007;
         float fr = sf.gloss > 0.0 ? (sf.metal ? 1.0 : fresnel(sf.gloss, clamp(-dot(rd, h.n), 0.0, 1.0))) : 0.0;
         c = sf.emit;
         if (!sf.metal) {
             vec3 amb = V(45u) * (0.35 + 0.85 * open_(p, h.n));
-            c += sf.albedo * (1.0 - fr) * (direct(p, h.n, 9) + amb);
+            c += sf.albedo * (1.0 - fr) * (direct(p, SN, 9) + amb);
         }
         if (fr > 0.02) {
-            vec3 d = reflect(rd, h.n);
+            vec3 d = reflect(rd, SN);
+#ifdef TEXTURED
+            d += h.n * max(0.02 - dot(d, h.n), 0.0);
+#endif
             Hit g;
             vec3 m;
             if (!trace(p, d, g)) m = sky(d);
             else {
                 vec3 pp = p + d * g.t;
+                FOOT((h.t + g.t) * pix * 3.0, d, g.n)
                 Surface o = surface(g, pp);
-                m = o.emit + o.albedo * (direct(pp + g.n * 0.0007, g.n, 1) + V(45u));
+                m = o.emit + o.albedo * (direct(pp + g.n * 0.0007, SHN(g), 1) + V(45u));
             }
             c += min(m, vec3(6.0)) * (sf.metal ? sf.albedo : vec3(fr));
         }

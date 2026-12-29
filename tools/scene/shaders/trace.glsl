@@ -14,6 +14,9 @@ struct Hit {
     vec3 local;      // where on the primitive, in its own axes (room surfaces: world)
     vec3 half_;      // its half sizes
     uint rgb;        // a mesh triangle's own colour (flags 8): the square root of each, a byte each
+#ifdef TEXTURED
+    uint prim;       // where the primitive is in s[]; 0 = a room's surface
+#endif
 };
 
 struct Surface {
@@ -23,6 +26,21 @@ struct Surface {
     bool listed;     // its light is sampled as a light
     bool metal;
 };
+
+#ifdef TEXTURED
+#include "textures.glsl"
+// SHN: the normal to light with; FOOT: what a pixel covers there, before surface(); KEEP_N and SN: the shading normal
+// held while another surface is looked up
+#define SHN(h) g_sn
+#define SN sn
+#define KEEP_N vec3 sn = g_sn;
+#define FOOT(w, rd, n) g_foot = (w) / sqrt(max(abs(dot(rd, n)), 0.08));
+#else
+#define SHN(h) h.n
+#define SN h.n
+#define KEEP_N
+#define FOOT(w, rd, n)
+#endif
 
 // ---------- random numbers ----------
 uint rng;
@@ -143,6 +161,9 @@ bool prim(uint p, vec3 ro, vec3 rd, float tmin, inout Hit h) {
         n = normalize(cross(e1, e2));
         if (dot(n, rd) > 0.0) n = -n;
         h.t = t; h.n = n; h.mat = int(w >> 16); h.flags = int((w >> 8) & 255u); h.local = ro + rd * t; h.half_ = vec3(1.0); h.rgb = s[p + 1u];
+#ifdef TEXTURED
+        h.prim = 0u;
+#endif
         return true;
     }
     float cy = F(p + 2u), sy = F(p + 3u), ct = F(p + 7u), st = F(p + 11u);
@@ -169,6 +190,9 @@ bool prim(uint p, vec3 ro, vec3 rd, float tmin, inout Hit h) {
     h.n = vec3(n.x * cy + n.z * sy, n.y, -n.x * sy + n.z * cy);
     h.mat = int(w >> 16);
     h.flags = int((w >> 8) & 255u);
+#ifdef TEXTURED
+    h.prim = p;
+#endif
     return true;
 }
 
@@ -232,7 +256,11 @@ bool room(vec3 ro, vec3 rd, float tmin, inout Hit h) {
         // no room: a floor without end
         if (rd.y < 0.0) {
             float t = -ro.y / rd.y;
-            if (t > tmin && t < h.t) { h.t = t; h.n = vec3(0.0, 1.0, 0.0); h.mat = int(s[27]); h.flags = 0; h.local = ro + rd * t; h.half_ = vec3(1.0); return true; }
+            if (t > tmin && t < h.t) { h.t = t; h.n = vec3(0.0, 1.0, 0.0); h.mat = int(s[27]); h.flags = 0; h.local = ro + rd * t; h.half_ = vec3(1.0);
+#ifdef TEXTURED
+                h.prim = 0u;
+#endif
+                return true; }
         }
         return false;
     }
@@ -255,6 +283,9 @@ bool room(vec3 ro, vec3 rd, float tmin, inout Hit h) {
             mat = int(s[wall == 0u ? 35 : wall == 1u ? 39 : wall == 2u ? 43 : 44]);
         }
         h.t = t; h.mat = mat; h.flags = 0; h.local = p; h.half_ = vec3(1.0);
+#ifdef TEXTURED
+        h.prim = 0u;
+#endif
         h.n = vec3(0.0); h.n[a] = up ? -1.0 : 1.0;
         found = true;
     }
@@ -311,6 +342,42 @@ Surface surface(Hit h, vec3 p) {
     uint pat = s[m + 7u];
     o.listed = (h.flags & 2) != 0 || pat == 12u;
     o.metal = (h.flags & 4) != 0;
+#ifdef TEXTURED
+    g_sn = h.n;
+    if (pat == 64u) {                                         // a material: emit holds the texture, tile and flags
+        uint tex = uint(o.emit.x + 0.5);
+        float tile = o.emit.y;
+        bool wood = (uint(o.emit.z + 0.5) & 1u) != 0u;
+        o.emit = vec3(0.0);
+        // by world metres; but a board's grain, and a turned or leaned part's courses, follow the part
+        vec3 at_ = p, n = h.n, half_ = vec3(1.0);
+        float cy = 1.0, sy = 0.0, ct = 1.0, st = 0.0;
+        if (h.prim != 0u) {
+            cy = F(h.prim + 2u); sy = F(h.prim + 3u); ct = F(h.prim + 7u); st = F(h.prim + 11u);
+            if (wood || cy < 0.9999 || ct < 0.9999) {
+                at_ = h.local;
+                half_ = h.half_;
+                n = vec3(n.x * cy - n.z * sy, n.y, n.x * sy + n.z * cy);
+                n = vec3(n.x, n.y * ct + n.z * st, -n.y * st + n.z * ct);
+                // two boards of one size are not cut from one place
+                if (wood) at_ += vec3(F(h.prim + 4u), F(h.prim + 5u), F(h.prim + 6u)) * vec3(3.7, 5.3, 2.9);
+            } else { cy = 1.0; sy = 0.0; ct = 1.0; st = 0.0; }
+        }
+        Mapped mp = tx_project(tex, tile, at_, n, g_foot, wood, half_);
+        // the floor without end: a second, much larger laying of the same picture breaks the repeats
+        if (h.prim == 0u && (s[10] & 5u) == 0u) {                      // (not the meshes of an outdoor scene)
+            vec3 big = tx_sample(tex, mat2(0.8, 0.6, -0.6, 0.8) * p.xz / (tile * 6.3), g_foot, tile * 6.3).a.rgb;
+            mp.albedo *= mix(1.0, dot(big, vec3(0.3, 0.6, 0.1)) / max(dot(tx_mean(tex), vec3(0.3, 0.6, 0.1)), 1e-3), 0.6);
+        }
+        if ((h.flags & 8) != 0) o.albedo /= 0.16;             // a mesh's own colours shade the stone laid on it
+        o.albedo *= mp.albedo * mix(1.0, mp.ao, 0.5);
+        if (o.gloss < 0.0) o.gloss = clamp((0.8 - mp.rough) * 1.6, 0.0, 0.8);
+        vec3 m2 = vec3(mp.n.x, mp.n.y * ct - mp.n.z * st, mp.n.y * st + mp.n.z * ct);
+        g_sn = vec3(m2.x * cy + m2.z * sy, m2.y, -m2.x * sy + m2.z * cy);
+        o.listed = (h.flags & 2) != 0;
+        return o;
+    }
+#endif
     // the two world axes that lie along the surface
     vec3 an = abs(h.n);
     vec2 q = an.y > an.x && an.y > an.z ? p.xz : an.x > an.z ? p.zy : p.xy;

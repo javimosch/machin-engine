@@ -26,7 +26,7 @@ sed "s|@VKINC@|$VKINC|;s|@STB@||;s|@FSR@|$ROOT/engine/vk/fsr.h|;s|^//@LETTERS@\$
 sed "s|@GPH@|$T/gp.h|" engine/vk/view.src.in > "$T/view.src"
 sed "s|@GPH@|$T/gp.h|" tools/scene/view/50_view.src > "$T/sceneview.src"
 
-spv() { "$G" -V --target-env vulkan1.0 -I"$ROOT/tools/scene/shaders" "$1" -o "$2" > "$T/glsl.log" || { cat "$T/glsl.log" >&2; exit 1; }; }
+spv() { "$G" -V --target-env vulkan1.0 -I"$ROOT/tools/scene/shaders" $3 "$1" -o "$2" > "$T/glsl.log" || { cat "$T/glsl.log" >&2; exit 1; }; }
 
 if [ "$TARGET" = windows ]; then
   DIR=${1:-scene.win}; mkdir -p "$DIR"; EXE=.exe; MAIN=$DIR/scene.exe
@@ -38,17 +38,25 @@ fi
 mkdir -p "$DIR/scene.d" "$DIR/scene.view/shaders"
 
 machin encode engine/05_cli.src engine/06_util.src engine/08_draw.src engine/09_view.src \
-  tools/scene/10_model.src tools/scene/20_parts.src tools/scene/30_parse.src tools/scene/32_land.src tools/scene/35_outdoor.src tools/scene/40_pack.src "$T/main.src" > "$T/scene.mfl"
+  engine/10_png.src tools/scene/10_model.src tools/scene/20_parts.src tools/scene/25_material.src tools/scene/30_parse.src tools/scene/32_land.src tools/scene/35_outdoor.src tools/scene/40_pack.src "$T/main.src" > "$T/scene.mfl"
 build "$T/scene.mfl" "$MAIN" ""
 spv tools/scene/shaders/still.comp "$DIR/scene.d/still.spv"
 spv tools/scene/shaders/outdoor.comp "$DIR/scene.d/outdoor.spv"
-rm -f "$DIR/scene.d/still.spv.cache" "$DIR/scene.d/outdoor.spv.cache"
+# the same two with materials: scenes without any keep the plain ones
+spv tools/scene/shaders/still.comp "$DIR/scene.d/still_tex.spv" -DTEXTURED
+spv tools/scene/shaders/outdoor.comp "$DIR/scene.d/outdoor_tex.spv" -DTEXTURED
+rm -f "$DIR/scene.d/"*.spv.cache
+# ME's own materials
+mkdir -p "$DIR/scene.d/materials" && cp tools/scene/materials/*.mat "$DIR/scene.d/materials/"
 # the rocks that 'scatter' lays down
 mkdir -p "$DIR/scene.d/rocks" && cp tools/scene/rocks/*.glb "$DIR/scene.d/rocks/"
 
 machin encode engine/05_cli.src engine/08_draw.src engine/09_view.src "$T/view.src" "$T/sceneview.src" > "$T/sceneview.mfl"
 build "$T/sceneview.mfl" "$DIR/scene.view/sceneview$EXE" "-lgdi32"
 spv tools/scene/shaders/view.vert "$DIR/scene.view/shaders/trace.vert.spv"
-spv tools/scene/shaders/view.frag "$DIR/scene.view/shaders/trace.frag.spv"
+spv tools/scene/shaders/view.frag "$DIR/scene.view/shaders/plain.frag.spv"
+spv tools/scene/shaders/view.frag "$DIR/scene.view/shaders/tex.frag.spv" -DTEXTURED
+cp "$DIR/scene.view/shaders/plain.frag.spv" "$DIR/scene.view/shaders/trace.frag.spv"      # 'scene view' puts in the one the scene wants
 cp tools/scene/view/uniforms.txt "$DIR/scene.view/shaders/uniforms.txt"
+head -c 16 /dev/zero > "$DIR/scene.view/shaders/tex.bin"      # no textures: 'scene view' writes the scene's own
 echo "built $MAIN, $DIR/scene.d, $DIR/scene.view"

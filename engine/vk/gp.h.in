@@ -70,7 +70,8 @@ static struct {
   int smooth, can, nofsr, test, rw, rh, jump; float jx, jy, lens[5]; double last; PFN_vkGetInstanceProcAddr gipa; PFN_vkCmdPushConstants push; VkRenderPass rpm1, rpt; VkFramebuffer fbt; gp_img mot;       /* the smooth way: 0 off, 1 drawn at full size, 2 at two thirds */
   struct { int p, mesh, k, at; } seen[2][GP_SEEN]; unsigned char *had[2]; int sn[2], su[2], sf, hint, hit;        /* what every thing's numbers were one picture ago */
   gp_img font; VkBuffer tv[2]; float *tmap[2], tq[GP_ROWS * 16]; int tn, ngl; struct { int cp; float u0, v0, u1, v1, x, y, w, h, adv; } gl[160]; float asc; int npr; gp_mesh_t me[96]; int nme; VkBuffer gv, gi; int gni; char dir[512];
-  char fontfile[96], surffile[96]; int layers, gx, gy;
+  char fontfile[96], surffile[96], datafile[96]; int layers, gx, gy;
+  VkBuffer data; VkDeviceMemory datam; int64_t datan;
   unsigned char key[512]; int mx, my, quit, grab, wheel, btn; double t0;
 #ifdef _WIN32
   HWND win; int cap;
@@ -180,7 +181,7 @@ static int gp_fits(int at, const char *t, int count, int size) {
   static const char *const types[] = { "float", "vec2", "vec3", "vec4", "mat3", "mat4" }; static const int one[] = { 4, 8, 12, 16, 48, 64 };
   for (int i = 0; i < 6; i++) if (!strcmp(t, types[i])) { if (at < 0 || count < 0 || count > GP_BLOCK) return 0; int64_t n = count > 1 ? (int64_t)count * (one[i] > 16 ? one[i] : 16) : one[i]; return at + n <= size; }
   return 0; }
-/* shaders/uniforms.txt: programs and their numbers, and these single lines: font FILE, surfaces FILE LAYERS, grid X Y */
+/* shaders/uniforms.txt: programs and their numbers, and these single lines: font FILE, surfaces FILE LAYERS, grid X Y, data FILE */
 static int gp_table_read(void) {
   long n; char *b = (char *)gp_read("shaders/uniforms.txt", &n); if (!b) return -1; gp_prog *g = NULL; int bad = 0; gp.layers = 1; gp.gx = 150; gp.gy = 190;
   for (char *l = b, *next; l && *l && !bad; l = next) { next = strchr(l, '\n'); if (next) *next++ = 0; char a[96], t[16]; int x, y, mo = 0, used = 0;
@@ -190,11 +191,21 @@ static int gp_table_read(void) {
     else if (sscanf(l, "program %15s %d %d %d%n", a, &x, &y, &mo, &used) >= 3) { if (gp.npr == 32 || x <= 0 || x > GP_BLOCK) bad = 1; else { g = &gp.pr[gp.npr++]; strcpy(g->n, a); g->mo = mo; g->size = x; g->weight = 1; if (used) for (char *w = strtok(l + used, " \r"); w; w = strtok(NULL, " \r")) if (gp_word(g, w)) bad = 1; } }
     else if (sscanf(l, "font %95s", a) == 1) strcpy(gp.fontfile, a);
     else if (sscanf(l, "surfaces %95s %d", a, &x) == 2 && x > 0 && x <= 16) { strcpy(gp.surffile, a); gp.layers = x; }
+    else if (sscanf(l, "data %95s", a) == 1) strcpy(gp.datafile, a);
     else if (sscanf(l, "grid %d %d", &x, &y) == 2 && x > 0 && y > 0 && (x + 1) * (y + 1) <= 65536) { gp.gx = x; gp.gy = y; }
     else if (g && sscanf(l, "%15s %d %15s %d", a, &x, t, &y) == 4) { if (g->nu == 32 || !gp_fits(x, t, y, g->size)) bad = 1; else { gp_uni *u = &g->u[g->nu++]; strcpy(u->n, a); u->at = x; u->cnt = y ? y : 1; u->type = !strcmp(t, "mat4") ? 16 : !strcmp(t, "mat3") ? 9 : t[0] == 'v' ? t[3] - '0' : 1; } }
     else { fprintf(stderr, "gp: shaders/uniforms.txt: not understood: %.60s\n", l); bad = 1; } }
   for (int i = 0, n_text = 0; i < gp.npr; i++) if (gp.pr[i].kind == GP_TEXT && ++n_text == 2) { fprintf(stderr, "gp: shaders/uniforms.txt: one program of the kind text, not two\n"); bad = 1; }
   free(b); if (bad) fprintf(stderr, "gp: shaders/uniforms.txt: more than the layer holds, or a word it does not know\n"); return bad ? -1 : 0; }
+/* the "data" line: one file of 32-bit words, read by fragment shaders as the storage buffer at binding 8. Read again by gp_reload */
+static int gp_data(void) {
+  if (!gp.datafile[0]) return 0; long n = 0; unsigned char *b = gp_read(gp.datafile, &n); if (!b || n < 4 || n % 4) { free(b); fprintf(stderr, "gp: %s: no data, or not whole words\n", gp.datafile); return -1; }
+  VkBuffer sb; VkDeviceMemory sm; void *sp; if (gp_buf(&sb, &sm, n, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, &sp)) { free(b); return -1; } memcpy(sp, b, (size_t)n); free(b);
+  if (gp.data) { p_vkDeviceWaitIdle(gp.dev); p_vkDestroyBuffer(gp.dev, gp.data, NULL); p_vkFreeMemory(gp.dev, gp.datam, NULL); gp.data = VK_NULL_HANDLE; gp.vram -= gp.datan; }
+  if (gp_buf(&gp.data, &gp.datam, n, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, NULL)) return -1;
+  VkCommandBuffer c = gp_once(); VkBufferCopy r = { 0, 0, (VkDeviceSize)n }; p_vkCmdCopyBuffer(c, sb, gp.data, 1, &r); if (gp_flush()) return -1; p_vkDestroyBuffer(gp.dev, sb, NULL); p_vkFreeMemory(gp.dev, sm, NULL); gp.vram -= n; gp.datan = n;
+  VkDescriptorBufferInfo bi = { gp.data, 0, VK_WHOLE_SIZE }; for (int i = 0; i < 2; i++) { VkWriteDescriptorSet w = { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET }; w.dstSet = gp.ds[i]; w.dstBinding = 8; w.descriptorCount = 1; w.descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER; w.pBufferInfo = &bi; p_vkUpdateDescriptorSets(gp.dev, 1, &w, 0, NULL); }
+  return 0; }
 static int gp_of_kind(int k) { for (int i = 0; i < gp.npr; i++) if (gp.pr[i].kind == k) return i; return -1; }
 static int gp_letters_pipe(void) { int i = gp_of_kind(GP_TEXT); return i < 0 ? 0 : gp_pipe(&gp.pr[i], 0); }      /* the letters first, so that the rest can be waited for on a drawn screen: gp_build */
 /* ---------- the driver turns shaders into the card's own code, seconds for the large ones the first time: every core takes one, the slowest first ---------- */
@@ -367,11 +378,12 @@ static int64_t gp_open(int64_t w, int64_t h, const char *title, const char *dir,
   if (gp_table_read()) return -8;
   if (gp_font()) { fprintf(stderr, "gp: no font\n"); return -13; }
   if (gp_surf()) return -14;
-  VkDescriptorSetLayoutBinding lb[8]; memset(lb, 0, sizeof lb); for (int i = 0; i < 8; i++) { lb[i].binding = (uint32_t)i; lb[i].descriptorType = i ? VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER : VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC; lb[i].descriptorCount = 1; lb[i].stageFlags = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT; }
-  VkDescriptorSetLayoutCreateInfo dl = { VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO, NULL, 0, 8, lb }; GP_CK(p_vkCreateDescriptorSetLayout(gp.dev, &dl, NULL, &gp.dsl)); VkPipelineLayoutCreateInfo pi = { VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO }; pi.setLayoutCount = 1; pi.pSetLayouts = &gp.dsl; VkPushConstantRange pcr = { VK_SHADER_STAGE_VERTEX_BIT, 0, 8 }; pi.pushConstantRangeCount = 1; pi.pPushConstantRanges = &pcr; gp.push = (PFN_vkCmdPushConstants)gipa(gp.inst, "vkCmdPushConstants"); if (!gp.push) return -3; GP_CK(p_vkCreatePipelineLayout(gp.dev, &pi, NULL, &gp.pl));
-  VkDescriptorPoolSize ps[2] = { { VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC, 2 }, { VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 14 } }; VkDescriptorPoolCreateInfo dp = { VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO, NULL, 0, 2, 2, ps }; VkDescriptorPool po; GP_CK(p_vkCreateDescriptorPool(gp.dev, &dp, NULL, &po)); VkDescriptorSetLayout two[2] = { gp.dsl, gp.dsl }; VkDescriptorSetAllocateInfo da = { VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO, NULL, po, 2, two }; GP_CK(p_vkAllocateDescriptorSets(gp.dev, &da, gp.ds));
+  VkDescriptorSetLayoutBinding lb[9]; memset(lb, 0, sizeof lb); for (int i = 0; i < 9; i++) { lb[i].binding = (uint32_t)i; lb[i].descriptorType = i == 8 ? VK_DESCRIPTOR_TYPE_STORAGE_BUFFER : i ? VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER : VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC; lb[i].descriptorCount = 1; lb[i].stageFlags = i == 8 ? VK_SHADER_STAGE_FRAGMENT_BIT : VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT; }
+  VkDescriptorSetLayoutCreateInfo dl = { VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO, NULL, 0, 9, lb }; GP_CK(p_vkCreateDescriptorSetLayout(gp.dev, &dl, NULL, &gp.dsl)); VkPipelineLayoutCreateInfo pi = { VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO }; pi.setLayoutCount = 1; pi.pSetLayouts = &gp.dsl; VkPushConstantRange pcr = { VK_SHADER_STAGE_VERTEX_BIT, 0, 8 }; pi.pushConstantRangeCount = 1; pi.pPushConstantRanges = &pcr; gp.push = (PFN_vkCmdPushConstants)gipa(gp.inst, "vkCmdPushConstants"); if (!gp.push) return -3; GP_CK(p_vkCreatePipelineLayout(gp.dev, &pi, NULL, &gp.pl));
+  VkDescriptorPoolSize ps[3] = { { VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC, 2 }, { VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 14 }, { VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 2 } }; VkDescriptorPoolCreateInfo dp = { VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO, NULL, 0, 2, 3, ps }; VkDescriptorPool po; GP_CK(p_vkCreateDescriptorPool(gp.dev, &dp, NULL, &po)); VkDescriptorSetLayout two[2] = { gp.dsl, gp.dsl }; VkDescriptorSetAllocateInfo da = { VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO, NULL, po, 2, two }; GP_CK(p_vkAllocateDescriptorSets(gp.dev, &da, gp.ds));
   VkMemoryPropertyFlags hv = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT; VkDeviceMemory m; for (int i = 0; i < 2; i++) { if (gp_buf(&gp.ring[i], &m, GP_RING, VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT, hv, (void **)&gp.rmap[i]) || gp_buf(&gp.inst_[i], &m, GP_PUFFS * 32 * 4, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, hv, (void **)&gp.imap[i]) || gp_buf(&gp.tv[i], &m, GP_ROWS * 64, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, hv, (void **)&gp.tmap[i])) return -7;
     VkDescriptorBufferInfo bi = { gp.ring[i], 0, 2 * GP_BLOCK }; VkDescriptorImageInfo im[7] = { { gp.lin, gp.sky.v, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL }, { gp.cmp, gp.move.v, VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL }, { gp.cmp, gp.still.v, VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL }, { gp.lin, gp.sky.v, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL }, { gp.cmp, gp.move.v, VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL }, { gp.lin, gp.font.v, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL }, { gp_rep, gp_sf.v, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL } }; VkWriteDescriptorSet w4[8]; memset(w4, 0, sizeof w4); for (int k = 0; k < 8; k++) { w4[k].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET; w4[k].dstSet = gp.ds[i]; w4[k].dstBinding = (uint32_t)k; w4[k].descriptorCount = 1; w4[k].descriptorType = lb[k].descriptorType; if (k) w4[k].pImageInfo = &im[k - 1]; else w4[k].pBufferInfo = &bi; } p_vkUpdateDescriptorSets(gp.dev, 8, w4, 0, NULL); }
+  if (gp_data()) return -15;
   if (gp_letters_pipe()) return -8; if (gp.windowed && gp_swap() < 0) return -9; if (gp_targets((int)w, (int)h)) return -10; snprintf(gp_name, sizeof gp_name, "%s", title); if (gp_build(0)) return -8; p_vkDeviceWaitIdle(gp.dev);
   int X = gp.gx, Y = gp.gy; float *gv = (float *)malloc((X + 1) * (Y + 1) * 8); uint16_t *gi = (uint16_t *)malloc(X * Y * 12); int k = 0; for (int y = 0; y <= Y; y++) for (int x = 0; x <= X; x++) { gv[k++] = (float)x / X * 2 - 1; gv[k++] = (float)y / Y; } k = 0; for (int y = 0; y < Y; y++) for (int x = 0; x < X; x++) { int i = y * (X + 1) + x, q[6] = { i, i + 1, i + X + 1, i + 1, i + X + 2, i + X + 1 }; for (int j = 0; j < 6; j++) gi[k++] = (uint16_t)q[j]; } gp.gni = k; if (gp_upload(&gp.gv, gv, (X + 1) * (Y + 1) * 8, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT) || gp_upload(&gp.gi, gi, k * 2, VK_BUFFER_USAGE_INDEX_BUFFER_BIT)) return -11; free(gv); free(gi);
   VkCommandBuffer c = gp_once(); uint32_t z = 0; int sb = -1; for (int i = 0; i < gp.npr; i++) if (gp.pr[i].flags & GP_F_ATOPEN) sb = i; memset(gp.rmap[0], 0, 256); gp_enter(c, gp.rpsky, gp.fbsky, sw, 1024, -1); if (sb >= 0) { p_vkCmdBindPipeline(c, VK_PIPELINE_BIND_POINT_GRAPHICS, gp.pr[sb].pipe); p_vkCmdBindDescriptorSets(c, VK_PIPELINE_BIND_POINT_GRAPHICS, gp.pl, 0, 1, &gp.ds[0], 1, &z); p_vkCmdDraw(c, 3, 1, 0, 0); } p_vkCmdEndRenderPass(c); gp_enter(c, gp.rps, gp.fbstill, GP_BIG, GP_BIG, 0); p_vkCmdEndRenderPass(c); gp_enter(c, gp.rps, gp.fbmove, GP_SMALL, GP_SMALL, 0); p_vkCmdEndRenderPass(c); if (gp_flush()) return -12; return 0;
@@ -418,6 +430,7 @@ static int64_t gp_reload(void) {
   for (int p = 0; p < nold; p++) for (int i = 0; i < gp.pr[p].nu; i++) for (int k = 0; k < old[p].nu; k++) { const gp_uni *u = &gp.pr[p].u[i], *w = &old[p].u[k]; if (strcmp(u->n, w->n) || u->type != w->type || u->cnt != w->cnt) continue;
       int one = u->type == 9 ? 48 : u->type == 16 ? 64 : u->type * 4; memcpy(gp.pr[p].cpu + u->at, old[p].cpu + w->at, (size_t)(u->cnt > 1 ? u->cnt * (one > 16 ? one : 16) : one)); }
   memcpy(fresh, gp.pr, sizeof fresh); gp_unbuild(old, nold); memcpy(gp.pr, fresh, sizeof gp.pr); gp.sn[0] = gp.sn[1] = 0; gp.su[0] = gp.su[1] = 0;
+  if (gp_data()) return -2;
   return gp_rebake() ? -2 : 0; }
 
 /* a shape baked for the page: head (magic, vertices, indices, scale), 24 bytes a vertex, 16 or 32 bit indices */

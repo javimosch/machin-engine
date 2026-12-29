@@ -69,6 +69,19 @@ o=$("$S" check $O) || fail "outdoor check: $o"
 echo "$o" | grep -q '"outdoor":true' || fail "outdoor check: $o"
 "$S" compile $O -o "$T/o1.snap" >/dev/null && "$S" compile $O -o "$T/o2.snap" >/dev/null && cmp -s "$T/o1.snap" "$T/o2.snap" || fail "the same outdoor scene twice differs"
 oline(){ printf 'land flat\n%s\n' "$1" > "$T/bad.scene"; o=$("$S" check "$T/bad.scene"); [ $? -eq 85 ] && echo "$o" | grep -q "line 2: $2" || fail "line: $1 -> $o"; }
+# a ready tree has its three levels of detail as three shapes, and the snapshot holds the land's numbers for the window
+printf 'land hills\nridge from -50 200 to 50 200 height 20 width 30\nscatter pines 40 near 0 60 40\ncamera eye 0 2 0 on ground\n' > "$T/lv.scene"
+o=$("$S" compile "$T/lv.scene" -o "$T/lv.snap") || fail "a wood: $o"
+python3 -I - "$T/lv.snap" <<'PY' || fail "the land's numbers in the snapshot"
+import struct, sys
+b = open(sys.argv[1], 'rb').read()
+u = lambda w: struct.unpack_from('<I', b, w * 4)[0]
+at = u(58) + 32
+assert u(at) >= 1 and u(at + 1) == 0 and u(at + 2) == 1      # ridges, mountains, hills
+prims, n = u(6), u(1)
+three = sum(1 for p in range(prims, prims + n * 16, 16) if u(p) & 255 == 4 and len({u(p + 1) & 65535, u(p + 1) >> 16, u(p + 2)}) == 3 and u(p + 3) != 0)
+assert three == 40, three
+PY
 oline 'room 4 4 3' "'room' is for"
 oline 'light point at 0 1 0' "'light' is for"
 oline 'mountain size 10 10' 'mountain wants'

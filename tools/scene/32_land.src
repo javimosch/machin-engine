@@ -92,6 +92,100 @@ func land_reset() {
     g_land = Land{"", 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 1, false, 0.0, []float{0.02, 0.045, 0.065}, []float{0.058, 0.064, 0.023}, []float{0.175, 0.14, 0.06}, []float{0.092, 0.050, 0.027}, 0.5, 0.45, 900.0, 600.0, 1, 11000.0, []float{0.27, 0.39, 0.62}, 0.65, 0.65, 0.85, 0.0, 1.0, 0.5, 45.0, 1}
 }
 
+// ---------- the settings as words, in the snapshot: the window builds the near grid again around the eye ----------
+// 14 words of the land, then 8 a ridge and 8 a mountain; seeds, counts and flags as whole numbers
+func land_words() (n) { n = 14 + (len(g_ridges) + len(g_mounts)) * 8 }
+
+func put_f(p, w, v) { poke_f32(p, w * 4, v) }
+func get_f(p, w) (v) { v = peek_f32(p, w * 4) }
+func get_i(p, w) (v) {
+    v = peek_u32(p, w * 4)
+    if v > 2147483647 { v = v - 4294967296 }
+}
+
+func land_save(p, at) {
+    l := g_land
+    kind := 0
+    if l.kind == "hills" { kind = 1 }
+    if l.kind == "flat" { kind = 2 }
+    poke_u32(p, at * 4, len(g_ridges))
+    poke_u32(p, (at + 1) * 4, len(g_mounts))
+    poke_u32(p, (at + 2) * 4, kind)
+    put_f(p, at + 3, l.width)
+    put_f(p, at + 4, l.side)
+    put_f(p, at + 5, l.rise)
+    put_f(p, at + 6, l.fall)
+    put_f(p, at + 7, l.mouth)
+    put_f(p, at + 8, l.bend)
+    put_f(p, at + 9, l.rough)
+    put_f(p, at + 10, l.rock)
+    poke_u32(p, (at + 11) * 4, l.seed & 4294967295)
+    poke_u32(p, (at + 12) * 4, bool_word(l.water))
+    put_f(p, at + 13, l.level)
+    w := at + 14
+    for _, r := range g_ridges {
+        put_f(p, w, r.ax)
+        put_f(p, w + 1, r.az)
+        put_f(p, w + 2, r.bx)
+        put_f(p, w + 3, r.bz)
+        put_f(p, w + 4, r.height)
+        put_f(p, w + 5, r.width)
+        put_f(p, w + 6, r.rock)
+        poke_u32(p, (w + 7) * 4, r.seed & 4294967295)
+        w = w + 8
+    }
+    for _, m := range g_mounts {
+        put_f(p, w, m.x)
+        put_f(p, w + 1, m.z)
+        put_f(p, w + 2, m.long)
+        put_f(p, w + 3, m.deep)
+        put_f(p, w + 4, m.height)
+        put_f(p, w + 5, m.turn)
+        put_f(p, w + 6, m.cliffs)
+        poke_u32(p, (w + 7) * 4, m.seed & 4294967295)
+        w = w + 8
+    }
+}
+
+func bool_word(b) (v) {
+    v = 0
+    if b { v = 1 }
+}
+
+func land_load(p) {
+    land_reset()
+    nr := peek_u32(p, 0)
+    nm := peek_u32(p, 4)
+    kind := peek_u32(p, 8)
+    g_land.kind = "valley"
+    if kind == 1 { g_land.kind = "hills" }
+    if kind == 2 { g_land.kind = "flat" }
+    g_land.width = get_f(p, 3)
+    g_land.side = get_f(p, 4)
+    g_land.rise = get_f(p, 5)
+    g_land.fall = get_f(p, 6)
+    g_land.mouth = get_f(p, 7)
+    g_land.bend = get_f(p, 8)
+    g_land.rough = get_f(p, 9)
+    g_land.rock = get_f(p, 10)
+    g_land.seed = get_i(p, 11)
+    g_land.water = peek_u32(p, 48) != 0
+    g_land.level = get_f(p, 13)
+    w := 14
+    i := 0
+    while i < nr {
+        g_ridges = append(g_ridges, Ridge{get_f(p, w), get_f(p, w + 1), get_f(p, w + 2), get_f(p, w + 3), get_f(p, w + 4), get_f(p, w + 5), get_f(p, w + 6), get_i(p, w + 7)})
+        w = w + 8
+        i = i + 1
+    }
+    i = 0
+    while i < nm {
+        g_mounts = append(g_mounts, Mount{get_f(p, w), get_f(p, w + 1), get_f(p, w + 2), get_f(p, w + 3), get_f(p, w + 4), get_f(p, w + 5), get_f(p, w + 6), get_i(p, w + 7)})
+        w = w + 8
+        i = i + 1
+    }
+}
+
 // ---------- noise: the same numbers on every machine ----------
 func nhash(ix, iy, seed) (v) {
     h := ((ix * 374761393) + (iy * 668265263) + (seed * 1442695041)) & 4294967295
@@ -246,7 +340,9 @@ func land_at(x, z, cell) (h, rock) {
 }
 
 // ---------- the grids ----------
-// every eighth row from j0, so that the rows are shared out evenly; the highest point met goes back on done
+var g_fill_ways = 8     // goroutines that fill a grid; the window takes fewer, to leave cores for the pictures
+
+// every g_fill_ways-th row from j0, so that the rows are shared out evenly; the highest point met goes back on done
 func fill_rows(p, x0, z0, cell, j0, done) {
     n := g_gn
     top := 0.0 - 2000.0
@@ -261,7 +357,7 @@ func fill_rows(p, x0, z0, cell, j0, done) {
             poke_u32(p, (j * n + i) * 4, hi * 4096 + int(fmin(fmax(rock, 0.0), 1.0) * 4095.0))
             i = i + 1
         }
-        j = j + 8
+        j = j + g_fill_ways
     }
     done <- top
 }
@@ -270,12 +366,12 @@ func fill_rows(p, x0, z0, cell, j0, done) {
 func fill_grid(p, x0, z0, cell) {
     done := make(chan float)
     k := 0
-    while k < 8 {
+    while k < g_fill_ways {
         go fill_rows(p, x0, z0, cell, k, done)
         k = k + 1
     }
     k = 0
-    while k < 8 {
+    while k < g_fill_ways {
         top := <-done
         if top > g_hmax { g_hmax = top }
         k = k + 1

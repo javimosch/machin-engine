@@ -186,7 +186,11 @@ func build_tree() {
     for _, q := range g_prims { g_all = append(g_all, q) }
     from := []int{}
     count := []int{}
-    for _, c := range g_inst { g_root[c.shape] = 1 }
+    for _, c := range g_inst {
+        g_root[c.shape] = 1
+        g_root[c.mid] = 1
+        g_root[c.near] = 1
+    }
     used := 0
     i := 0
     while i < len(g_shapes) {
@@ -239,6 +243,9 @@ func build_tree() {
     }
 }
 
+// a distance in quarter metres, in 16 bits
+func quarters(d) (v) { v = int(fmin(d * 4.0, 65535.0)) }
+
 func put3(p, word, a, b, c) {
     poke_f32(p, word * 4, a)
     poke_f32(p, word * 4 + 4, b)
@@ -262,7 +269,7 @@ func pack_scene(sc) (p, size) {
     words := ow + nw * 8 + 8
     // outdoors: the two height grids and the sky's and the ground's settings
     og := words
-    if g_outdoor { words = og + g_gn * g_gn * 2 + 32 }
+    if g_outdoor { words = og + g_gn * g_gn * 2 + 32 + land_words() }
     // the textures the materials name, by the hash that is their file name: 8 words of text each
     ot := words
     ntex := len(g_materials)
@@ -324,7 +331,9 @@ func pack_scene(sc) (p, size) {
         if q.kind == 4 {
             c := g_inst[q.mat]
             put_word(p, at, 4)
-            put_word(p, at + 1, g_root[c.shape])
+            put_word(p, at + 1, g_root[c.shape] + g_root[c.mid] * 65536)
+            put_word(p, at + 2, g_root[c.near])
+            put_word(p, at + 3, quarters(c.d1) + quarters(c.d2) * 65536)
             w12 := 0
             while w12 < 12 {
                 poke_f32(p, (at + 4 + w12) * 4, c.inv[w12])
@@ -396,6 +405,7 @@ func pack_land(p, og) {
     }
     at := og + n * 2
     put_word(p, 48, og)
+    land_save(p, at + 32)
     put_word(p, 49, g_gn)
     put3(p, 50, g_nx0, g_nz0, g_ncell)
     put_word(p, 53, og + n)

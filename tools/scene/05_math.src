@@ -1,0 +1,9 @@
+// scene: the small sums the model and the land share (the window program builds the land too)
+
+func rad(d) (r) { r = d * 0.017453292519943295 }
+
+func fmin(a, b) (r) { r = float(a)
+    if b < r { r = b } }
+
+func fmax(a, b) (r) { r = float(a)
+    if b > r { r = b } }

@@ -212,14 +212,40 @@ static int gp_table_read(void) {
   free(b); if (bad) fprintf(stderr, "gp: shaders/uniforms.txt: more than the layer holds, or a word it does not know\n"); return bad ? -1 : 0; }
 /* the "data" and "more" lines: a file of 32-bit words each, read by fragment shaders as the storage buffers at bindings 8
  * and 9. Read again by gp_reload */
+/* parts of the "data" buffer rewritten while the program runs: gp_data_put gathers them, the next picture's commands
+ * copy them in before anything is drawn, so no frame is waited for. A new file (a reload) drops what was gathered */
+#define GP_PUTS 8
+static struct { unsigned char *copy; int64_t len; VkBuffer b; VkDeviceMemory m; unsigned char *map; int64_t size, used; int n, gen; VkBufferCopy r[GP_PUTS]; } gp_puts;
+static void gp_data_fresh(void) { gp_puts.n = 0; gp_puts.used = 0; gp_puts.gen++; }
+static int64_t gp_data_gen(void) { return gp_puts.gen; }
+/* at and n in bytes, whole words; 0 gathered, -1 it does not fit */
+static int64_t gp_data_put(int64_t at, int64_t ptr, int64_t n) {
+  if (!gp.data || at < 0 || n <= 0 || at % 4 || n % 4 || at + n > gp.datan || gp_puts.n >= GP_PUTS) return -1;
+  if (!gp_puts.n) gp_puts.used = 0;
+  if (gp_puts.used + n > gp_puts.size) { if (gp_puts.n) return -1;
+    if (gp_puts.b) { p_vkDeviceWaitIdle(gp.dev); p_vkDestroyBuffer(gp.dev, gp_puts.b, NULL); p_vkFreeMemory(gp.dev, gp_puts.m, NULL); gp_puts.b = VK_NULL_HANDLE; }
+    void *p; if (gp_buf(&gp_puts.b, &gp_puts.m, n + 4096, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, &p)) return -1;
+    gp_puts.map = (unsigned char *)p; gp_puts.size = n + 4096; }
+  memcpy(gp_puts.map + gp_puts.used, (void *)(intptr_t)ptr, (size_t)n);
+  VkBufferCopy r = { (VkDeviceSize)gp_puts.used, (VkDeviceSize)at, (VkDeviceSize)n }; gp_puts.r[gp_puts.n++] = r; gp_puts.used += n; return 0; }
+static void gp_data_copy(VkCommandBuffer c) {
+  if (!gp_puts.n) return;
+  VkMemoryBarrier a = { VK_STRUCTURE_TYPE_MEMORY_BARRIER }; a.srcAccessMask = VK_ACCESS_SHADER_READ_BIT; a.dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+  p_vkCmdPipelineBarrier(c, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 1, &a, 0, NULL, 0, NULL);
+  p_vkCmdCopyBuffer(c, gp_puts.b, gp.data, (uint32_t)gp_puts.n, gp_puts.r);
+  VkMemoryBarrier b = { VK_STRUCTURE_TYPE_MEMORY_BARRIER }; b.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT; b.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
+  p_vkCmdPipelineBarrier(c, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, 0, 1, &b, 0, NULL, 0, NULL);
+  gp_puts.n = 0; }
 static int gp_words(const char *file, VkBuffer *buf, VkDeviceMemory *mem, int64_t *len, uint32_t binding) {
   if (!file[0]) return 0; long n = 0; unsigned char *b = gp_read(file, &n); if (!b || n < 4 || n % 4) { free(b); fprintf(stderr, "gp: %s: no data, or not whole words\n", file); return -1; }
-  VkBuffer sb; VkDeviceMemory sm; void *sp; if (gp_buf(&sb, &sm, n, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, &sp)) { free(b); return -1; } memcpy(sp, b, (size_t)n); free(b);
+  VkBuffer sb; VkDeviceMemory sm; void *sp; if (gp_buf(&sb, &sm, n, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, &sp)) { free(b); return -1; } memcpy(sp, b, (size_t)n); if (binding == 8) { free(gp_puts.copy); gp_puts.copy = b; gp_puts.len = n; } else free(b);      /* the data file is kept: gp_data_word reads it */
   if (*buf) { p_vkDeviceWaitIdle(gp.dev); p_vkDestroyBuffer(gp.dev, *buf, NULL); p_vkFreeMemory(gp.dev, *mem, NULL); *buf = VK_NULL_HANDLE; gp.vram -= *len; }
   if (gp_buf(buf, mem, n, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, NULL)) return -1;
   VkCommandBuffer c = gp_once(); VkBufferCopy r = { 0, 0, (VkDeviceSize)n }; p_vkCmdCopyBuffer(c, sb, *buf, 1, &r); if (gp_flush()) return -1; p_vkDestroyBuffer(gp.dev, sb, NULL); p_vkFreeMemory(gp.dev, sm, NULL); gp.vram -= n; *len = n;
+  if (binding == 8) { gp_data_fresh(); }
   VkDescriptorBufferInfo bi = { *buf, 0, VK_WHOLE_SIZE }; for (int i = 0; i < 2; i++) { VkWriteDescriptorSet w = { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET }; w.dstSet = gp.ds[i]; w.dstBinding = binding; w.descriptorCount = 1; w.descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER; w.pBufferInfo = &bi; p_vkUpdateDescriptorSets(gp.dev, 1, &w, 0, NULL); }
   return 0; }
+static int64_t gp_data_word(int64_t i) { return gp_puts.copy && i >= 0 && i * 4 + 4 <= gp_puts.len ? (int64_t)((const uint32_t *)gp_puts.copy)[i] : 0; }
 static int gp_data(void) { return gp_words(gp.datafile, &gp.data, &gp.datam, &gp.datan, 8) || gp_words(gp.morefile, &gp.more, &gp.morem, &gp.moren, 9) ? -1 : 0; }
 /* ---------- bloom (engine/vk/bloom.comp, the program's shaders/bloom.comp.spv): the programs draw linear light into a half
  * float picture; compute passes blur what is over the threshold, add it and run the curve; the words go on top ---------- */
@@ -513,7 +539,7 @@ static void gp_nap(void) {
 static int64_t gp_begin(void) {
   if (gp.windowed && gp.dirty) { int r = gp_swap(); if (r) { gp_nap(); return r; } } GP_CK(p_vkWaitForFences(gp.dev, 1, &gp.fence[gp.f], 1, UINT64_MAX));
   if (gp.windowed) { VkResult r = p_vkAcquireNextImageKHR(gp.dev, gp.sc, UINT64_MAX, gp.got[gp.f], VK_NULL_HANDLE, &gp.idx); if (r == VK_ERROR_OUT_OF_DATE_KHR) { gp.dirty = 1; return 1; } if (r != VK_SUCCESS && r != VK_SUBOPTIMAL_KHR) return -1; }
-  GP_CK(p_vkResetFences(gp.dev, 1, &gp.fence[gp.f])); gp.cur = gp.cb[gp.f]; p_vkResetCommandBuffer(gp.cur, 0); VkCommandBufferBeginInfo b = { VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO, NULL, VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT, NULL }; GP_CK(p_vkBeginCommandBuffer(gp.cur, &b)); gp.at = 0; gp.inat = 0; gp.pass = -1; return 0; }
+  GP_CK(p_vkResetFences(gp.dev, 1, &gp.fence[gp.f])); gp.cur = gp.cb[gp.f]; p_vkResetCommandBuffer(gp.cur, 0); VkCommandBufferBeginInfo b = { VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO, NULL, VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT, NULL }; GP_CK(p_vkBeginCommandBuffer(gp.cur, &b)); gp_data_copy(gp.cur); gp.at = 0; gp.inat = 0; gp.pass = -1; return 0; }
 /* 0 still shadows, 1 moving shadows, 2 the picture, 3 and 4 the same two shadow maps with everything in the dark */
 static int64_t gp_pass(int64_t k) { gp.dark = k > 2; if (k > 2) k -= 3; if (gp.pass >= 0) p_vkCmdEndRenderPass(gp.cur); gp.pass = (int)k; if (k == 0) gp_enter(gp.cur, gp.rps, gp.fbstill, GP_BIG, GP_BIG, 0); else if (k == 1) gp_enter(gp.cur, gp.rps, gp.fbmove, GP_SMALL, GP_SMALL, 0); else if (gp.smooth) { fsr_jitter(&gp.jx, &gp.jy); if (gp.test && !fsr.ctx) gp.jx = gp.jy = (float)atof(getenv("GP_SMOOTH_TEST")); gp_enter(gp.cur, gp.rpm1, gp.fbm, gp.rw, gp.rh, 1); gp_range(0, 1); } else gp_enter(gp.cur, gp.rpm, gp.fbm, gp.w, gp.h, 1); return 0; }
 /* this thing's numbers one picture ago: the same program and shape, the same one in line. A thing that was not there gets its numbers of now: it stands still for one picture */

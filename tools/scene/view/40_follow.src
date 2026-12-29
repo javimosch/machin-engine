@@ -1,0 +1,118 @@
+// sceneview: the fine ground follows the eye. The snapshot's near grid (1.25 m cells, 1.28 km across) is built
+// around the file's camera; when the eye comes close to its edge it is built again around the eye, here in the
+// window, by the same land code, in goroutines, and copied into the card with the next picture. No frame waits for it.
+
+extern "gp" {
+  header "@GPH@"
+  fn gp_data_gen() int
+  fn gp_data_word(int) int
+  fn gp_data_put(int, int, int) int
+}
+
+var g_fw_ask = make(chan int)       // to the builder: the generation of the snapshot to build from
+var g_fw_got = make(chan float)     // and back: the highest point of the grid built
+var g_fw_land = 0       // raw memory: the land's words, copied from the snapshot
+var g_fw_grid = 0       // raw memory: the grid being built
+var g_fw_x0 = 0.0       // where its corner is
+var g_fw_z0 = 0.0
+var g_fw_cell = 1.25
+var g_fw_busy = false
+var g_fw_gen = 0 - 1    // the snapshot the next numbers were read from
+var g_fw_on = false     // it has a land
+var g_fw_at_x = 0.0     // the corner of the grid the card has
+var g_fw_at_z = 0.0
+var g_fw_og = 0         // word where the grids start
+var g_fw_lp = 0         // and the settings
+var g_fw_top = 0.0      // the highest point of any grid
+var g_fw_head = 0       // raw memory for the words changed
+var g_fw_builds = 0
+
+func word_f(i) (v) {
+    poke_u32(g_fw_head, 0, gp_data_word(i))
+    v = peek_f32(g_fw_head, 0)
+}
+
+// the builder: it owns the land's settings, so that nothing else touches them while it works
+func fw_builder() {
+    loaded := 0 - 1
+    while true {
+        gen := <-g_fw_ask
+        if gen != loaded {
+            land_load(g_fw_land)
+            loaded = gen
+        }
+        top := 0.0
+        arena {
+            g_hmax = 0.0 - 2000.0
+            fill_grid(g_fw_grid, g_fw_x0, g_fw_z0, g_fw_cell)
+            top = g_hmax
+        }
+        g_fw_got <- top
+    }
+}
+
+func fw_start() {
+    g_fw_land = alloc(4096 * 4)
+    g_fw_grid = alloc(g_gn * g_gn * 4)
+    g_fw_head = alloc(16)
+    g_fill_ways = 3
+    go fw_builder()
+}
+
+// the numbers of a new snapshot; a land with more ridges and mountains than fit is left alone
+func fw_read() {
+    g_fw_gen = gp_data_gen()
+    g_fw_on = (gp_data_word(10) & 4) != 0
+    if !g_fw_on { return }
+    g_fw_og = gp_data_word(48)
+    g_fw_lp = gp_data_word(58)
+    g_fw_at_x = word_f(50)
+    g_fw_at_z = word_f(51)
+    g_fw_cell = word_f(52)
+    g_fw_top = word_f(g_fw_lp + 19)
+    at := g_fw_lp + 32
+    n := 14 + (gp_data_word(at) + gp_data_word(at + 1)) * 8
+    if n > 4096 || gp_data_word(49) != g_gn { g_fw_on = false return }
+    i := 0
+    while i < n {
+        poke_u32(g_fw_land, i * 4, gp_data_word(at + i))
+        i = i + 1
+    }
+}
+
+// called before a picture: take a finished grid, or ask for one when the eye (x z, looking along fx fz) needs it
+func fw_step(x, z, fx, fz) {
+    if g_fw_busy {
+        select {
+        case top := <-g_fw_got:
+            g_fw_busy = false
+            // a grid built from a snapshot that has been changed since is dropped
+            if g_fw_gen == gp_data_gen() {
+                if top > g_fw_top { g_fw_top = top }
+                poke_f32(g_fw_head, 0, g_fw_x0)
+                poke_f32(g_fw_head, 4, g_fw_z0)
+                poke_f32(g_fw_head, 8, g_fw_top)
+                if gp_data_put(g_fw_og * 4, g_fw_grid, g_gn * g_gn * 4) == 0 {
+                    gp_data_put(50 * 4, g_fw_head, 8)
+                    gp_data_put((g_fw_lp + 19) * 4, g_fw_head + 8, 4)
+                    g_fw_at_x = g_fw_x0
+                    g_fw_at_z = g_fw_z0
+                    g_fw_builds = g_fw_builds + 1
+                }
+            }
+        default:
+        }
+        return
+    }
+    if g_fw_gen != gp_data_gen() { fw_read() }
+    if !g_fw_on { return }
+    // fine ground is wanted at least this far around the eye
+    edge := 180.0
+    wide := float(g_gn - 1) * g_fw_cell
+    if x > g_fw_at_x + edge && x < g_fw_at_x + wide - edge && z > g_fw_at_z + edge && z < g_fw_at_z + wide - edge { return }
+    half := wide * 0.5
+    g_fw_x0 = floor((x + fx * 250.0 - half) / g_fw_cell) * g_fw_cell
+    g_fw_z0 = floor((z + fz * 250.0 - half) / g_fw_cell) * g_fw_cell
+    g_fw_busy = true
+    g_fw_ask <- g_fw_gen
+}

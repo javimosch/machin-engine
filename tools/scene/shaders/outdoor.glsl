@@ -10,7 +10,7 @@ float shade_depth() { return F(LP() + 24u); }      // how deep the hollows, the 
 float sky_fill() { return F(LP() + 25u); }         // how much the sky lights what the sun does not
 float blade_h() { return F(LP() + 27u); }          // 0: no blades
 float blade_range() { return F(LP() + 30u) * BLADE_REACH; }
-vec3 g_eye;                                        // where the picture is taken from (each includer sets it)
+                                                   // g_eye (trace.glsl): each includer sets it
 vec3 zenith() { return V(32u); }
 vec3 horizon() { return V(36u); }
 

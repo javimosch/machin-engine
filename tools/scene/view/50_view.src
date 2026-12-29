@@ -23,6 +23,7 @@ func set3(prog, name, p, a, b, c) {
 
 func paint(prog, p, v, out) (rc) {
     r, u, f := view_basis(v)
+    fw_step(v.x, v.z, f[0], f[2])
     set3(prog, "eye", p, v.x, v.y, v.z)
     set3(prog, "cf", p, f[0], f[1], f[2])
     set3(prog, "cr", p, r[0], r[1], r[2])
@@ -65,6 +66,7 @@ func main() {
     rc := gp_open(parse_int(wh[0]), parse_int(wh[1]), title, dir, 2)
     if rc != 0 { cli_fail(105, "no_vulkan", "the window layer did not start (" + str(rc) + ")", "scene guide") }
     prog := gp_prog_id("trace")
+    fw_start()
     p := alloc(16)
     start := ViewCam{0.0, 1.5, 0.0, 0.0, 0.0, 0.4, 0.0, 0.0, 1.7778}
     f, wrong := vw_parse(read_file(dir + "/fly.txt"))

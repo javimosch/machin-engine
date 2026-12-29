@@ -6,6 +6,8 @@ layout(std430, binding = SNAP) readonly buffer Snap { uint s[]; };
 float F(uint i) { return uintBitsToFloat(s[i]); }
 vec3 V(uint i) { return vec3(F(i), F(i + 1u), F(i + 2u)); }
 
+vec3 g_eye;        // where the picture is taken from: copies with levels of detail are chosen by it
+
 struct Hit {
     float t;
     vec3 n;          // towards the ray's side
@@ -274,7 +276,15 @@ bool walk(vec3 ro, vec3 rd, float tmin, inout Hit h, bool any) {
                 inv = 1.0 / d;
                 keep = h.t; h.t *= len; tm = tmin * len;
                 base = sp; hitp = 0u;
-                at = nodes + (s[rec + 1u] & 0xffffu) * 8u;
+                // trees and rocks: which shape, by how far off along the ground the copy stands (words 1..3)
+                uint shapes = s[rec + 1u], far_ = s[rec + 3u];
+                uint root = shapes & 0xffffu;
+                if (far_ != 0u) {
+                    float off = length(vec2((dot(a, g_eye) + F(rec + 7u)) / length(a), (dot(c, g_eye) + F(rec + 15u)) / length(c)));
+                    if (off < float(far_ & 0xffffu) * 0.25) root = shapes >> 16;
+                    if (off < float(far_ >> 16) * 0.25) root = s[rec + 2u];
+                }
+                at = nodes + root * 8u;
                 next = nodeT(at, o, inv, h.t) < 1e29;
             }
         }

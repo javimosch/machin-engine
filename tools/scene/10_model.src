@@ -97,7 +97,11 @@ type Shape struct {
 
 // a copy: which shape, the world into the shape's coordinates (three rows of four), and its bounds in the world
 type Inst struct {
-    shape int
+    shape int         // seen from far off
+    mid int           // nearer than d1
+    near int          // nearer than d2
+    d1 float
+    d2 float
     inv []float
     lo []float
     hi []float
@@ -214,25 +218,31 @@ func end_shape() (id) {
 
 // a copy of a shape at pos: r, u, f say where the shape's x, y and z axes point (unit, at right angles), sc how long
 // each is. A point of the shape lands at pos + r*sc[0]*x + u*sc[1]*y + f*sc[2]*z
-func put_copy(id, pos, r, u, f, sc) {
-    sh := g_shapes[id]
+func put_copy(id, pos, r, u, f, sc) { put_levels(id, id, id, 0.0, 0.0, pos, r, u, f, sc) }
+
+// a copy that is one of three shapes by how far the eye is from it: far off 'id', nearer than d1 metres 'mid',
+// nearer than d2 'near'. The shader chooses, so the detail goes where the eye goes
+func put_levels(id, mid, near, d1, d2, pos, r, u, f, sc) {
     lo, hi := empty_box()
-    c := 0
-    while c < 8 {
-        x := sh.lo[0]
-        y := sh.lo[1]
-        z := sh.lo[2]
-        if (c & 1) != 0 { x = sh.hi[0] }
-        if (c & 2) != 0 { y = sh.hi[1] }
-        if (c & 4) != 0 { z = sh.hi[2] }
-        k := 0
-        while k < 3 {
-            w := pos[k] + r[k] * sc[0] * x + u[k] * sc[1] * y + f[k] * sc[2] * z
-            if w < lo[k] { lo[k] = w }
-            if w > hi[k] { hi[k] = w }
-            k = k + 1
+    for _, one_of := range []int{id, mid, near} {
+        sh := g_shapes[one_of]
+        c := 0
+        while c < 8 {
+            x := sh.lo[0]
+            y := sh.lo[1]
+            z := sh.lo[2]
+            if (c & 1) != 0 { x = sh.hi[0] }
+            if (c & 2) != 0 { y = sh.hi[1] }
+            if (c & 4) != 0 { z = sh.hi[2] }
+            k := 0
+            while k < 3 {
+                w := pos[k] + r[k] * sc[0] * x + u[k] * sc[1] * y + f[k] * sc[2] * z
+                if w < lo[k] { lo[k] = w }
+                if w > hi[k] { hi[k] = w }
+                k = k + 1
+            }
+            c = c + 1
         }
-        c = c + 1
     }
     inv := []float{}
     k := 0
@@ -243,17 +253,9 @@ func put_copy(id, pos, r, u, f, sc) {
         inv = append(inv, 0.0 - (axis[0] * pos[0] + axis[1] * pos[1] + axis[2] * pos[2]) / sc[k])
         k = k + 1
     }
-    g_inst = append(g_inst, Inst{id, inv, lo, hi})
+    g_inst = append(g_inst, Inst{id, mid, near, d1, d2, inv, lo, hi})
     push_prim(Prim{4, 0, len(g_inst) - 1, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0})
 }
-
-func rad(d) (r) { r = d * 0.017453292519943295 }
-
-func fmin(a, b) (r) { r = float(a)
-    if b < r { r = b } }
-
-func fmax(a, b) (r) { r = float(a)
-    if b > r { r = b } }
 
 // a material by value: the same one is kept once
 func mat_of(m) (id) {

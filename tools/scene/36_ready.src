@@ -352,32 +352,47 @@ func tree_base(kind) (h) {
     if kind == 3 { h = 0.87 }
 }
 
-// a tree of height tall with its foot at x y z, as a copy of one of a few ready shapes (three per kind, size, detail
-// and tint, each strewn with its own leaves). Inside a 'define' it is built into that shape instead
-func put_tree(kind, near, x, y, z, tall, wide, yaw, tint, mat, seed) {
-    if g_recording {
-        build_tree_of(kind, near, x, y, z, tall, wide, yaw, tint, mat, seed)
-        return
-    }
-    base := tree_base(kind)
-    step := 0
-    variant := 0
-    if near > 0 {
-        step = int(floor(log(tall / base) / log(3.5) + 0.5))
-        variant = ((seed % 3) + 3) % 3
-    }
-    ref := base * pow(3.5, float(step))
-    key := "tree " + str(kind) + " " + str(near) + " " + str(step) + " " + str(variant) + " " + str(tint[0]) + " " + str(tint[1]) + " " + str(tint[2])
+// one ready shape: of a kind, a detail (0 the model alone, 1 a few leaves, 2 full of them), a size step and a tint
+func tree_shape(kind, near, step, variant, tint, mat) (id) {
+    v := variant
+    if near == 0 { v = 0 }      // the model alone has nothing strewn: one shape
+    key := "tree " + str(kind) + " " + str(near) + " " + str(step) + " " + str(v) + " " + str(tint[0]) + " " + str(tint[1]) + " " + str(tint[2])
     if !has(g_shape_key, key) {
         begin_shape()
-        build_tree_of(kind, near, 0.0, 0.0, 0.0, ref, 1.0, 0.0, tint, mat, 7919 * variant + 104729 * (step + 8) + 31 * kind + 1)
+        build_tree_of(kind, near, 0.0, 0.0, 0.0, tree_base(kind) * pow(3.5, float(step)), 1.0, 0.0, tint, mat, 7919 * v + 104729 * (step + 8) + 31 * kind + 1)
         g_shape_key[key] = end_shape()
     }
+    id = g_shape_key[key]
+}
+
+// a tree of height tall with its foot at x y z, as a copy of one of a few ready shapes (three per kind, size, detail
+// and tint, each strewn with its own leaves). near: its detail, or below 0 one of three by the eye's distance.
+// Inside a 'define' it is built into that shape instead
+func put_tree(kind, near, x, y, z, tall, wide, yaw, tint, mat, seed) {
+    if g_recording {
+        build_tree_of(kind, fmax_i(near, 1), x, y, z, tall, wide, yaw, tint, mat, seed)
+        return
+    }
+    step := int(floor(log(tall / tree_base(kind)) / log(3.5) + 0.5))
+    variant := ((seed % 3) + 3) % 3
+    k := tall / (tree_base(kind) * pow(3.5, float(step)))
     cy := cos(yaw)
     sn := sin(yaw)
-    k := tall / ref
-    put_copy(g_shape_key[key], []float{x, y, z}, []float{cy, 0.0, 0.0 - sn}, []float{0.0, 1.0, 0.0}, []float{sn, 0.0, cy}, []float{k * wide, k, k * wide})
+    pos := []float{x, y, z}
+    r := []float{cy, 0.0, 0.0 - sn}
+    u := []float{0.0, 1.0, 0.0}
+    f := []float{sn, 0.0, cy}
+    sc := []float{k * wide, k, k * wide}
+    if near >= 0 {
+        put_copy(tree_shape(kind, near, step, variant, tint, mat), pos, r, u, f, sc)
+        return
+    }
+    put_levels(tree_shape(kind, 0, step, variant, tint, mat), tree_shape(kind, 1, step, variant, tint, mat), tree_shape(kind, 2, step, variant, tint, mat),
+        fmax(70.0, tall * 20.0), tall * 6.25, pos, r, u, f, sc)
 }
+
+func fmax_i(a, b) (r) { r = a
+    if a < 0 { r = b } }
 
 // the triangles of a tree of height tall with its foot at x y z. near 2: full of leaves; 1: a few larger ones; 0: the model alone
 // (a pine then uses its model of fewer triangles)
@@ -450,14 +465,6 @@ func build_tree_of(kind, near, x, y, z, tall, wide, yaw, tint, mat, seed) {
     }
 }
 
-// how much of a tree to make at a distance, by its height
-func tree_near(tall, dist) (near) {
-    near = 0
-    if dist < 70.0 { near = 1 }
-    if tall / fmax(dist, 1.0) > 0.05 { near = 1 }
-    if tall / fmax(dist, 1.0) > 0.16 { near = 2 }
-}
-
 // the 'tree' part, where the line says
 func part_tree(s, c, style, seed) {
     kind := 0
@@ -493,7 +500,7 @@ func scatter_trees(cam, kind, n, lo, hi, near, cx, cz, radius, seed, tint) {
         dz := z - cam.z
         dist := sqrt(dx * dx + dz * dz)
         if dist < tall * 0.8 + 2.0 { continue }
-        put_tree(kind, tree_near(tall, dist), x, h - tall * 0.03, z, tall, 0.8 + 0.45 * nhash(a, 5, seed), nhash(a, 6, seed) * 6.2831853, tint, mat, seed + a)
+        put_tree(kind, 0 - 1, x, h - tall * 0.03, z, tall, 0.8 + 0.45 * nhash(a, 5, seed), nhash(a, 6, seed) * 6.2831853, tint, mat, seed + a)
         placed = placed + 1
         if pieces() > 380000 { bad("too many things (scatter less)") return }
     }

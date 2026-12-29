@@ -493,11 +493,6 @@ func scatter_line(cam) {
         if dist < size * 1.5 + 1.0 { continue }
         kind := 0
         if stones { kind = 2 } else if rocky > 0.5 && nhash(a, 7, seed) < 0.6 { kind = 1 }
-        seen := size / dist
-        lod := 2
-        if seen > 0.012 { lod = 1 }
-        if seen > 0.05 { lod = 0 }
-        m := g_rocks[kind * 3 + lod]
         k := size / g_rocks[kind * 3].wide
         // lies with the slope
         e := fmax(size * 0.5, 0.5)
@@ -524,9 +519,14 @@ func scatter_line(cam) {
         fy := rz * ux - rx * uz
         fz := rx * uy - ry * ux
         sink := 0.28 + 0.2 * nhash(a, 9, seed)
-        key := "rock " + str(kind * 3 + lod) + " " + str(mat)
-        for _, tone := range tint { key = key + " " + str(tone) }
-        put_copy(mesh_shape(key, m, mat, 8, tint), []float{x, h - m.tall * k * sink, z}, []float{rx, ry, rz}, []float{ux, uy, uz}, []float{fx, fy, fz}, []float{k, k, k})
+        // three levels of detail, chosen by how large it looks from the eye: coarse, middle (over 0.012), full (over 0.05)
+        ids := []int{}
+        for _, lod := range []int{2, 1, 0} {
+            key := "rock " + str(kind * 3 + lod) + " " + str(mat)
+            for _, tone := range tint { key = key + " " + str(tone) }
+            ids = append(ids, mesh_shape(key, g_rocks[kind * 3 + lod], mat, 8, tint))
+        }
+        put_levels(ids[0], ids[1], ids[2], size / 0.012, size / 0.05, []float{x, h - g_rocks[kind * 3].tall * k * sink, z}, []float{rx, ry, rz}, []float{ux, uy, uz}, []float{fx, fy, fz}, []float{k, k, k})
         placed = placed + 1
         if pieces() > 380000 { bad("too many things (scatter less)") return }
     }

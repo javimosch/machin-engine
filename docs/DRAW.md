@@ -12,6 +12,8 @@ A program opens its window once and stays running. While somebody watches it, a 
     eng draw reload fly.txt               # a new camera path; the window replays it
     eng draw stop
 
+`shot` waits up to 90 s for its answer (a large picture takes a while), the others 20 s; `--wait S` changes it.
+
 `ENG_DRAW_DIR` is the program's folder. `ENG_DRAW_SSH` is a Windows test PC to run it on (unset: this machine). On a test PC, somebody must be logged in: the window is started by a scheduled task that is deleted at once. Neither variable belongs in a repo.
 
 Try it with ME's example (needs zig for the Windows build; see `build-raster.sh`):

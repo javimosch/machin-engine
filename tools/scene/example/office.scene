@@ -1,8 +1,10 @@
 # A small home office in the afternoon. scene render tools/scene/example/office.scene -o office.jpg
 room 4.6 4.0 2.7
+# floor boards made by texgen from a short program that ships with ME (tools/scene/materials)
+material boards planks.mat
 wall #e9e4da
 wall #5f7a78 north
-floor #a87c55 planks
+floor boards
 ceiling #f3f1ec
 
 window west at 0.35 size 1.7 1.35 sill 0.85

@@ -46,6 +46,24 @@ Parts: `desk table chair monitor laptop keyboard shelf plank lamp plant sofa arm
 
 Exposure is automatic; `exposure` moves it by stops.
 
+## Materials
+
+```
+material oak   planks.mat
+material wall  brick.mat seed 3 tile 1.2 set soot=0.6
+floor oak
+wall wall north
+table at 0 1 top oak color charcoal
+```
+
+`material NAME FILE.mat [seed N] [tile M] [size N] [set k=v ...]`, then `NAME` goes wherever a colour goes: `floor`, `wall`, `ceiling`, `color`, `color2`, `top` (the top of a desk or table), a mesh's `color`, a window frame's. Outdoors also `grass NAME [DRY] [BROWN]` (the turf, tinted dry and brown in patches) and `rock NAME` (outcrops and scattered rocks). A lamp's `color` is its light and takes no material; nor does a thing with `emit`.
+
+A `.mat` file is a [machin-texgen](https://github.com/javimosch/machin-texgen) program (`texgen guide` has the language), looked for beside the scene file and then among ME's own in `tools/scene/materials`: `planks.mat`, `brick.mat`, `rock.mat`, `turf.mat`. `tile` is how many metres one repeat covers (default: the file's `tile`), `size` the picture's side in points (1024). `set` changes a `param` of the file.
+
+The machine that reads the scene renders each material once per file (and the files it includes or reads), seed, parameters and size, packs colour, roughness, normal, occlusion and height with their smaller levels into one file under `~/.cache/scene/tex` (11 MB at 1024), and names it in the snapshot by hash. A test PC is sent each file once, into `SCENE_DIR/tex`; a later edit sends the scene only. Nothing is compiled or baked per scene. `texgen` must be installed where the scene is read (`SCENE_TEXGEN` names it). Caches are not cleared by the tool.
+
+The shaders lay a texture by world metres from three sides, so parts and meshes need no UVs. Wood follows the part it is on, with the grain along the longer side of each face, and so does anything on a turned or leaned part. On the land and on the endless floor a second, much larger laying of the same picture breaks the repeats. Smaller levels are chosen by how much of the surface a pixel covers.
+
 ## Outdoors
 
 A `land` line makes the file an outdoor scene: `render` only (`view` answers exit 85, `unsupported_scene`), and no `room`, `wall`, `floor`, `ceiling`, `window` or `light` lines. The example is `tools/scene/example/glen.scene`.
@@ -56,7 +74,8 @@ A `land` line makes the file an outdoor scene: `render` only (`view` answers exi
 | `ridge from X Z to X Z [height H] [width W] [rock 0..1] [seed N]` | a spur or a crest added to the land |
 | `mountain at X Z [size LENGTH DEPTH] [height H] [turn DEG] [cliffs 0..1] [seed N]` | a long mass with scree, a ribbed face and a top. Turn 0: long from east to west |
 | `water level Y [color C]` | a lake wherever the ground is lower. In a valley, `fall` x `mouth` / 100 should be more than -`level` |
-| `grass COLOUR [DRY] [BROWN] [patch 0..1]` | the ground's three colours. There are no grass blades |
+| `grass COLOUR\|MATERIAL [DRY] [BROWN] [patch 0..1]` | the ground's three colours, or a turf material that the dry and brown colours tint. There are no grass blades |
+| `rock MATERIAL` | the stone of the outcrops and of scattered rocks |
 | `clouds [cover 0..1] [height M] [size M] [seed N]` | heaps with flat bottoms (cover 0.45; 0 = clear) |
 | `haze METRES [color C]` | how far one sees: smaller is thicker (11000) |
 | `sun`, `sky` | as indoors; the default sun is `235 32` at about 5 |
@@ -72,12 +91,23 @@ The compiler (`32_land.src`) turns the land lines into two height grids of 1024 
 
 The rocks in `tools/scene/rocks` were made with [bocage](https://github.com/javimosch/bocage) (MIT) from `rocks.bg` there; `build-scene.sh` copies them beside the shaders.
 
+## Measured with materials
+
+The same PC and laptop, once each, 1280x720 (`good`):
+
+| | |
+| --- | --- |
+| reading the office example with a material not yet cached (texgen and packing on the laptop) | 4.2 s |
+| reading the outdoor example with two materials not yet cached | 12 s |
+| the same, cached | under 1 s |
+| drawing on the card: office, outdoor | 7.2 s, 0.8 s |
+
 ## How it draws
 
-`tools/scene/*.src` compiles the file into one snapshot: boxes (with rounded edges), cones, ellipsoids and triangles under a tree of bounding boxes, materials, lights and windows. No ray query: plain Vulkan 1.0.
+Scenes with materials use their own two still shaders (`still_tex`, `outdoor_tex`), so a scene without any is drawn by the same code as before. `tools/scene/*.src` compiles the file into one snapshot: boxes (with rounded edges), cones, ellipsoids and triangles under a tree of bounding boxes, materials, lights and windows. No ray query: plain Vulkan 1.0.
 
 - The still (`shaders/still.comp`) traces paths: soft light from windows and panels, soft shadows, up to four bounces; then smooths the light by surface, exposes and writes a JPEG. 128 px tiles, as many samples a submit as fit in about 60 ms, so Windows' watchdog never fires.
-- The window (`shaders/view.frag`, over `engine/vk/gp.h` and [the view loop](DRAW.md)) shades the same surfaces with a few shadow rays, short rays for the corners and the still's mean bounced light, taken from a tiny still made by `scene view` together with its exposure. It looks close to the still, with a fine grain and flatter indirect light.
+- The window (`shaders/view.frag`, over `engine/vk/gp.h` and [the view loop](DRAW.md)) shades the same surfaces with a few shadow rays, short rays for the corners and the still's mean bounced light, taken from a tiny still made by `scene view` together with its exposure. It looks close to the still, with a fine grain and flatter indirect light. It is built twice, without and with textures, and `view` puts in the one the scene wants; a scene without materials gets the same shader as before. The card's compiler takes far longer over the textured one the first time (`view` waits for it).
 
 `--quality`: `draft` 640x360, 32 samples; `good` (default) 1280x720, 128; `best` 1920x1080, 256. `--size` and `--spp` override.
 
@@ -97,9 +127,9 @@ The first still after a new shader compiles it on the PC (13 to 31 s was seen); 
 
 ## Limits
 
-- Indoors: one room, a plain box; no holes but windows, no second room. No glass, no water. No textures from files anywhere.
+- Indoors: one room, a plain box; no holes but windows, no second room. No glass, no water. No pictures from files as textures: materials are texgen programs. At most 16 materials a scene.
 - Outdoors: stills only; no grass blades, no trees; no overhangs or caves (the ground is a height grid); lamps give no light.
 - Meshes are flat shaded: one colour each, or a colour a triangle from a `.glb`.
 - The window flies through walls and things: no collision. Its picture costs four times as much maximised at 1920x1080.
 - Two renders at once into one `SCENE_DIR` are not guarded against each other on the card; queue them.
-- Test: `tests/scene.sh` (software driver; not part of `tests/run.sh`).
+- Test: `tests/scene.sh` (software driver and `texgen`; not part of `tests/run.sh`).

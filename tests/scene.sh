@@ -1,11 +1,12 @@
 #!/bin/sh
 # tests/scene.sh: tools/scene. Run it after touching tools/scene, engine/vk/still.h or the data line of engine/vk/gp.h.
-# Needs the Vulkan and X11 headers, glslangValidator and a software driver (llvmpipe); no window is opened and no
-# test PC is used. Pictures are tiny: a software driver traces slowly.
+# Needs the Vulkan and X11 headers, glslangValidator, a software driver (llvmpipe) and texgen (machin-texgen); no window
+# is opened and no test PC is used. Pictures are tiny: a software driver traces slowly.
 cd "$(dirname "$0")/.."
 T=$(mktemp -d); W=""; trap '[ -n "$W" ] && kill "$W" 2>/dev/null; rm -rf "$T"' EXIT
 fail(){ echo "scene: $1"; exit 1; }
-unset SCENE_SSH SCENE_DIR SCENE_SHADERS
+unset SCENE_SSH SCENE_DIR SCENE_SHADERS SCENE_TEXGEN
+export SCENE_TEX="$T/tex" TEXGEN_TELEMETRY=0
 [ -f /usr/share/vulkan/icd.d/lvp_icd.x86_64.json ] && export VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.x86_64.json
 export HOME_REAL=$HOME
 ./build-scene.sh "$T/scene" >"$T/build.log" 2>&1 || { tail -20 "$T/build.log"; fail "build"; }
@@ -69,12 +70,33 @@ echo "$o" | grep -q '"remote":false' || fail "render: $o"
 o=$("$S" render "$T/h.scene" -o "$T/h.jpg" --size 128x72 --spp 1) || fail "outdoor render: $o"
 [ "$(head -c 3 "$T/h.jpg" | od -An -tx1 | tr -d ' \n')" = ffd8ff ] || fail "outdoor: not a JPEG"
 "$S" render "$T/h.scene" -o "$T/h2.jpg" --size 128x72 --spp 1 >/dev/null && cmp -s "$T/h.jpg" "$T/h2.jpg" || fail "the same outdoor still twice differs"
+# materials: errors name their line, a snapshot names its textures, and the textured stills are drawn
+command -v texgen >/dev/null || fail "texgen is not installed (machin-texgen)"
+mline(){ printf 'room 4 4 2.6\n%s\n' "$1" > "$T/bad.scene"; o=$("$S" check "$T/bad.scene"); [ $? -eq 85 ] && echo "$o" | grep -q "line 2: $2" || fail "line: $1 -> $o"; }
+mline 'material m none.mat' 'cannot read none.mat'
+mline 'material rock rock.mat' "'rock' cannot name a material"
+mline 'material m planks.mat set nothing=1' "material m: the material has no 'param nothing'"
+mline 'material m planks.mat size 100' 'material size'
+mline 'floor oaken' 'not a colour'
+printf 'material m brick.mat size 64\nfloor m planks\n' > "$T/bad.scene"; o=$("$S" check "$T/bad.scene"); echo "$o" | grep -q 'line 2: a material has its own pattern' || fail "pattern with a material: $o"
+printf 'material m brick.mat size 64\nbox at 0 0 color m emit 2\n' > "$T/bad.scene"; o=$("$S" check "$T/bad.scene"); echo "$o" | grep -q 'line 2: a material cannot glow' || fail "a glowing material: $o"
+printf 'n = noise 4 2 0.5\nalbedo\n' > "$T/broken.mat"; printf 'material m broken.mat\n' > "$T/bad.scene"; o=$("$S" check "$T/bad.scene"); echo "$o" | grep -q 'line 1: material m: texgen:' || fail "a broken .mat: $o"
+printf 'room 4 4 2.6\nfloor wood\nmaterial wood planks.mat size 64\n' > "$T/bad.scene"; o=$("$S" check "$T/bad.scene"); echo "$o" | grep -q 'cannot name a material' || fail "a pattern word as a name: $o"
+printf 'room 4 4 2.6\ntable at 0 0 top w color b\nwall b north\nfloor w\nbox at 1 0 turn 30 color b\nmaterial w planks.mat size 64\nmaterial b brick.mat size 64 tile 0.9 set soot=0.6\n' > "$T/m.scene"
+export SCENE_TEX="$T/tex2"
+o=$("$S" render "$T/m.scene" -o "$T/m.jpg" --size 128x72 --spp 1) || fail "textured render: $o"
+echo "$o" | grep -q '"materials":2' || fail "textured render: $o"
+"$S" render "$T/m.scene" -o "$T/m2.jpg" --size 128x72 --spp 1 >/dev/null && cmp -s "$T/m.jpg" "$T/m2.jpg" || fail "the same textured still twice differs"
+[ "$(ls "$T/tex2" | grep -c '\.tex$')" = 2 ] || fail "two materials, two cached textures: $(ls "$T/tex2")"
+printf 'material t turf.mat size 64\nmaterial r rock.mat size 64\nland valley seed 3\ngrass t\nrock r\nscatter rocks 20\ncamera eye 0 2 0 on ground\n' > "$T/mo.scene"
+o=$("$S" render "$T/mo.scene" -o "$T/mo.jpg" --size 128x72 --spp 1) || fail "textured outdoor render: $o"
 # the window program, without a window: it takes a changed scene while running and gives its picture
 export SCENE_DIR="$T"
 ( cd "$T/scene.view" && cp "$T/1.snap" shaders/scene.snap && exec ./sceneview . --size 160x90 --seconds 300 >"$T/view.log" 2>&1 ) & W=$!
 n=0; while [ ! -s "$T/scene.view/draw/ready" ]; do n=$((n+1)); [ $n -gt 600 ] && { cat "$T/view.log"; fail "the window program did not start"; }; sleep 0.1; done
 o=$("$S" view "$E" --shot "$T/v.png") || { cat "$T/view.log"; fail "view: $o"; }
 echo "$o" | grep -q 'reload_ms' || fail "view did not reload: $o"
+o=$("$S" view "$T/m.scene" --shot "$T/vm.png") || { cat "$T/view.log"; fail "view with materials: $o"; }
 [ "$(head -c 4 "$T/v.png" | od -An -tx1 | tr -d ' \n')" = 89504e47 ] || fail "no picture from the window"
 "$S" view --stop | grep -q '"stopped":true' || fail "stop"
 wait $W || { cat "$T/view.log"; fail "the window program ended badly"; }; W=""

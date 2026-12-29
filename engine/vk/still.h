@@ -37,6 +37,8 @@ static struct {
   VkCommandBuffer cb; VkBuffer buf[2]; VkDeviceMemory mem[2]; void *map[2]; int64_t bytes, devbytes, snap_bytes;
   VkPipeline pipe; VkPipelineLayout pl; VkDescriptorSet ds; VkDescriptorSetLayout dsl;
 } st;
+/* kept for a tool that loads more of the card's functions than the host uses (tools/scene) */
+static VkInstance st_inst; static PFN_vkGetInstanceProcAddr st_gipa;
 
 #define ST_CK(x) do { VkResult r_ = (x); if (r_ != VK_SUCCESS) { fprintf(stderr, "still: %s = %d\n", #x, (int)r_); return -1; } } while (0)
 
@@ -47,7 +49,7 @@ static int64_t st_init(void) {
   st_vkCreateInstance = (PFN_vkCreateInstance)gipa(NULL, "vkCreateInstance");
   VkApplicationInfo ai = { VK_STRUCTURE_TYPE_APPLICATION_INFO }; ai.apiVersion = VK_API_VERSION_1_1;
   VkInstanceCreateInfo ici = { VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO }; ici.pApplicationInfo = &ai;
-  VkInstance inst; ST_CK(st_vkCreateInstance(&ici, NULL, &inst));
+  VkInstance inst; ST_CK(st_vkCreateInstance(&ici, NULL, &inst)); st_inst = inst; st_gipa = gipa;
 #define ST_LOAD(f) st_##f = (PFN_##f)gipa(inst, #f); if (!st_##f) { fprintf(stderr, "still: missing %s\n", #f); return -3; }
   ST_FNS(ST_LOAD)
   uint32_t n = 16; VkPhysicalDevice pds[16]; st_vkEnumeratePhysicalDevices(inst, &n, pds); if (!n) return -4;

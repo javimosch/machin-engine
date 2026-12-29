@@ -327,7 +327,8 @@ func scatter_line(cam) {
     if len(g_perr) > 0 { return }
     what := g_pos[0]
     if what == "grass" { bad("no grass blades yet: the ground's colours are the 'grass' line; scatter is rocks or stones") return }
-    if what != "rocks" && what != "stones" { bad("scatter is 'rocks' or 'stones'") return }
+    woody := tree_kind(what) >= 0 && has_suffix(what, "s")
+    if what != "rocks" && what != "stones" && !woody { bad("scatter is rocks, stones, pines, birches or bushes") return }
     n := int(num_in("the count", number(g_pos[1]), 1.0, 4000.0))
     stones := what == "stones"
     lo := 0.6
@@ -337,6 +338,13 @@ func scatter_line(cam) {
         lo = 0.12
         hi = 0.7
         radius = 60.0
+    }
+    if woody {
+        lo = 5.0
+        hi = 11.0
+        radius = 420.0
+        if what == "birches" { lo = 3.0 hi = 7.0 }
+        if what == "bushes" { lo = 0.5 hi = 1.4 radius = 120.0 }
     }
     if given("size") {
         v := numbers(words("size"))
@@ -362,6 +370,12 @@ func scatter_line(cam) {
         c := rgb_lin(colour_key("color", "grey"))
         // the meshes' own stone is a middle grey of about 0.16
         tint = []float{c[0] / 0.16, c[1] / 0.16, c[2] / 0.16}
+    }
+    if woody {
+        if len(tint) != 3 { tint = []float{1.0, 1.0, 1.0} }
+        else { tint = []float{tint[0] * 0.16 / 0.12, tint[1] * 0.16 / 0.12, tint[2] * 0.16 / 0.12} }
+        if len(g_perr) == 0 { scatter_trees(cam, tree_kind(what), n, lo, hi, near, cx, cz, radius, seed, tint) }
+        return
     }
     if len(g_perr) > 0 || !rock_meshes() { return }
     mat := paint([]float{1.0, 1.0, 1.0}, 0.0, 0)

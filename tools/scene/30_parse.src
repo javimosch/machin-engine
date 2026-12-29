@@ -416,7 +416,7 @@ func part_line(sc, k) {
     positionals(k.name, 0, 0)
     style := word("style", "")
     if style != "" {
-        ok := (k.name == "desk" && style == "drawers") || (k.name == "table" && style == "round") || (k.name == "chair" && (style == "wood" || style == "office")) || (k.name == "monitor" && (style == "off" || style == "on")) || (k.name == "lamp" && (style == "floor" || style == "desk" || style == "ceiling" || style == "pendant"))
+        ok := (k.name == "desk" && style == "drawers") || (k.name == "table" && style == "round") || (k.name == "chair" && (style == "wood" || style == "office")) || (k.name == "monitor" && (style == "off" || style == "on")) || (k.name == "tree" && tree_kind(style) >= 0) || (k.name == "lamp" && (style == "floor" || style == "desk" || style == "ceiling" || style == "pendant"))
         if !ok { bad(k.name + " has no style '" + style + "' (see 'scene parts')") }
     }
     s := []float{k.size[0], k.size[1], k.size[2]}
@@ -426,7 +426,8 @@ func part_line(sc, k) {
     if given("size") {
         v := numbers(words("size"))
         if len(v) == 0 || len(v) > 3 { bad("size wants 1 to 3 numbers: W H D") return }
-        if len(v) == 3 { s = v }
+        if k.name == "tree" && len(v) == 1 { s = []float{v[0] * 0.6, v[0], v[0] * 0.6} }
+        else if len(v) == 3 { s = v }
         else if len(v) == 2 { s[0] = v[0] s[1] = v[1] }
         else { f := v[0] / s[0] s = []float{v[0], s[1] * f, s[2] * f} }
         if s[0] <= 0.0 || s[1] <= 0.0 || s[2] <= 0.0 { bad("size wants numbers above 0") return }
@@ -456,6 +457,7 @@ func part_line(sc, k) {
     if k.name == "lamp" { power = positive("power", 3.0) }
     fill := 0.9
     if k.name == "shelf" || k.name == "plank" { fill = one("fill", 0.9) }
+    if k.name == "tower" { fill = key_in("ruin", 0.5, 0.0, 1.0) }
     turn := one("turn", 0.0)
     if len(g_perr) > 0 { return }
     place(p[0], p[1], p[2], turn)

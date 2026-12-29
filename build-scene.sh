@@ -38,7 +38,7 @@ fi
 mkdir -p "$DIR/scene.d" "$DIR/scene.view/shaders"
 
 machin encode engine/05_cli.src engine/06_util.src engine/08_draw.src engine/09_view.src \
-  engine/10_png.src tools/scene/10_model.src tools/scene/20_parts.src tools/scene/25_material.src tools/scene/30_parse.src tools/scene/32_land.src tools/scene/35_outdoor.src tools/scene/40_pack.src "$T/main.src" > "$T/scene.mfl"
+  engine/10_png.src tools/scene/10_model.src tools/scene/20_parts.src tools/scene/25_material.src tools/scene/30_parse.src tools/scene/32_land.src tools/scene/35_outdoor.src tools/scene/36_ready.src tools/scene/40_pack.src "$T/main.src" > "$T/scene.mfl"
 build "$T/scene.mfl" "$MAIN" ""
 spv tools/scene/shaders/still.comp "$DIR/scene.d/still.spv"
 spv tools/scene/shaders/outdoor.comp "$DIR/scene.d/outdoor.spv"
@@ -46,6 +46,8 @@ spv tools/scene/shaders/outdoor.comp "$DIR/scene.d/outdoor.spv"
 spv tools/scene/shaders/still.comp "$DIR/scene.d/still_tex.spv" -DTEXTURED
 spv tools/scene/shaders/outdoor.comp "$DIR/scene.d/outdoor_tex.spv" -DTEXTURED
 rm -f "$DIR/scene.d/"*.spv.cache
+# trees and bushes
+mkdir -p "$DIR/scene.d/trees" && cp tools/scene/trees/*.glb "$DIR/scene.d/trees/"
 # ME's own materials
 mkdir -p "$DIR/scene.d/materials" && cp tools/scene/materials/*.mat "$DIR/scene.d/materials/"
 # the rocks that 'scatter' lays down

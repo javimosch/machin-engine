@@ -1,0 +1,466 @@
+// scene: the ready parts that are meshes: a ruined stone tower, built from the words of its line, and trees and bushes
+// (bocage's, https://github.com/javimosch/bocage, made once: tools/scene/trees). Triangles carry their own colour;
+// flags 16 marks leaves and 32 coursed stone, so that the shader gives each its grain.
+
+// one triangle of the part being built (part coordinates: x right, z back, y from its foot)
+func ptri(ax, ay, az, bx, by, bz, cx, cy, cz, mat, flags, col) {
+    x0 := wx(ax, az)
+    y0 := g_oy + ay
+    z0 := wz(ax, az)
+    push_tri(Prim{3, flags, mat, 0.0, 0.0, 0.0, x0, y0, z0, wx(bx, bz) - x0, g_oy + by - y0, wz(bx, bz) - z0, wx(cx, cz) - x0, g_oy + cy - y0, wz(cx, cz) - z0}, col)
+}
+
+// a quad a b c d, each corner three numbers
+func pquad(a, b, c, d, mat, col) {
+    ptri(a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2], mat, 40, col)
+    ptri(a[0], a[1], a[2], c[0], c[1], c[2], d[0], d[1], d[2], mat, 40, col)
+}
+
+// ---------- a wall that stands on a closed outline, broken along its top ----------
+type Shell struct {
+    x []float         // the outline, a point a column, anticlockwise seen from above
+    z []float
+    nx []float        // and which way is out there
+    nz []float
+    top []float       // how high the column still stands
+    holes []int       // column * 1000 + row
+    foot int          // rows below y 0, for a slope
+}
+
+func ROW() (v) { v = 0.38 }
+func COL() (v) { v = 0.42 }
+
+// a corner of the shell: column i (round again), row j; out 1 = the outer face, 0 = the inner
+func shell_at(sh, i, j, outer, thick, seed, tall) (p) {
+    n := len(sh.x)
+    k := ((i % n) + n) % n
+    y := float(j) * ROW()
+    // stones stand out and in; the foot spreads; the wall leans in as it rises
+    jit := (vnz(float(k) * 0.9, y * 2.3, seed + 3) - 0.5) * 0.07 + (vnz(float(k) * 0.23, y * 0.5, seed + 4) - 0.5) * 0.2
+    off := jit + 0.45 * fmax(1.0 - y / 2.0, 0.0) - 0.35 * fmin(fmax(y / tall, 0.0), 1.0)
+    if outer == 0 { off = 0.0 - thick + jit * 0.6 - 0.35 * fmin(fmax(y / tall, 0.0), 1.0) }
+    yj := 0.0
+    if j > 0 { yj = (vnz(float(k) * 1.7, float(j) * 3.1, seed + 5) - 0.5) * 0.14 }
+    p = []float{sh.x[k] + sh.nx[k] * off, y + yj, sh.z[k] + sh.nz[k] * off}
+}
+
+func shell_has(sh, i, j) (y) {
+    n := len(sh.x)
+    k := ((i % n) + n) % n
+    y = false
+    if j < 0 - sh.foot || (float(j) + 0.5) * ROW() > sh.top[k] { return }
+    code := k * 1000 + j
+    for _, h := range sh.holes { if h == code { return } }
+    y = true
+}
+
+func stone_tone(col, i, j, seed, k) (v) {
+    t := (0.93 + 0.14 * nhash(i, j, seed + 9)) * k
+    v = pack_rgb(col[0] * t, col[1] * t, col[2] * t)
+}
+
+func shell_build(sh, thick, tall, mat, col, seed) {
+    n := len(sh.x)
+    hi := 0
+    for _, t := range sh.top { if int(t / ROW()) + 1 > hi { hi = int(t / ROW()) + 1 } }
+    i := 0
+    while i < n {
+        j := 0 - sh.foot
+        while j <= hi {
+            if shell_has(sh, i, j) {
+                tone := stone_tone(col, i, j, seed, 1.0)
+                dark := stone_tone(col, i, j, seed, 0.6)
+                a := shell_at(sh, i, j, 1, thick, seed, tall)
+                b := shell_at(sh, i + 1, j, 1, thick, seed, tall)
+                c := shell_at(sh, i + 1, j + 1, 1, thick, seed, tall)
+                d := shell_at(sh, i, j + 1, 1, thick, seed, tall)
+                e := shell_at(sh, i, j, 0, thick, seed, tall)
+                f := shell_at(sh, i + 1, j, 0, thick, seed, tall)
+                g := shell_at(sh, i + 1, j + 1, 0, thick, seed, tall)
+                h := shell_at(sh, i, j + 1, 0, thick, seed, tall)
+                pquad(a, b, c, d, mat, tone)
+                pquad(e, f, g, h, mat, dark)
+                if !shell_has(sh, i - 1, j) { pquad(a, d, h, e, mat, tone) }
+                if !shell_has(sh, i + 1, j) { pquad(b, c, g, f, mat, tone) }
+                if !shell_has(sh, i, j + 1) { pquad(d, c, g, h, mat, tone) }
+                if j > 0 - sh.foot && !shell_has(sh, i, j - 1) { pquad(a, b, f, e, mat, dark) }
+            }
+            j = j + 1
+        }
+        i = i + 1
+    }
+}
+
+// how high a column stands: h, less the ruin's ragged edge and its one great breach (towards 'breach', 0..1 round)
+func broken_top(s, around, h, ruin, breach, seed) (t) {
+    d := absf(s - breach)
+    if d > 0.5 { d = 1.0 - d }
+    bite := 1.0 - sstep(0.04, 0.3, d + 0.12 * (vnz(s * around / 1.6, 0.5, seed + 21) - 0.5))
+    ragged := vnz(s * around / 3.1, 3.5, seed + 22) * 0.6 + vnz(s * around / 1.1, 7.5, seed + 23) * 0.4
+    t = h * (1.0 - ruin * (0.45 * ragged + 1.15 * bite)) + 0.5 * (vnz(s * around / 0.5, 1.0, seed + 24) - 0.5) * fmin(ruin * 3.0, 1.0)
+    t = fmax(t, h * 0.1)
+}
+
+// the outline of a box w by d with its corners rounded by r, a point every column
+func outline_box(w, d, r, foot) (sh) {
+    sh = Shell{[]float{}, []float{}, []float{}, []float{}, []float{}, []int{}, foot}
+    ex := w * 0.5 - r
+    ez := d * 0.5 - r
+    // south, east, north, west, each followed by its corner
+    side := 0 - 1
+    while (side + 1) < 4 {
+        side = side + 1
+        ang := float(side) * 1.5707963 - 1.5707963
+        ox := cos(ang)
+        oz := sin(ang)
+        tx := 0.0 - oz
+        tz := ox
+        half := ex
+        deep := d * 0.5
+        next := ez
+        if side == 1 || side == 3 {
+            half = ez
+            deep = w * 0.5
+            next = ex
+        }
+        m := int(2.0 * half / COL()) + 1
+        q := 0 - 1
+        while (q + 1) < m {
+            q = q + 1
+            u := 0.0 - half + 2.0 * half * float(q) / float(m)
+            sh.x = append(sh.x, ox * deep + tx * u)
+            sh.z = append(sh.z, oz * deep + tz * u)
+            sh.nx = append(sh.nx, ox)
+            sh.nz = append(sh.nz, oz)
+        }
+        cx := ox * (deep - r) + tx * half
+        cz := oz * (deep - r) + tz * half
+        mc := int(r * 1.5708 / COL()) + 2
+        q := 0 - 1
+        while (q + 1) < mc {
+            q = q + 1
+            a := ang + 1.5707963 * float(q) / float(mc)
+            sh.x = append(sh.x, cx + r * cos(a))
+            sh.z = append(sh.z, cz + r * sin(a))
+            sh.nx = append(sh.nx, cos(a))
+            sh.nz = append(sh.nz, sin(a))
+        }
+    }
+}
+
+// a hole m columns wide and k rows high from column i, row j
+func shell_hole(sh, i, j, m, k) (out) {
+    out = sh
+    n := len(sh.x)
+    a := 0 - 1
+    while (a + 1) < m {
+        a = a + 1
+        b := 0 - 1
+        while (b + 1) < k {
+            b = b + 1
+            out.holes = append(out.holes, ((i + a) % n) * 1000 + j + b)
+        }
+    }
+}
+
+// a fallen stone: a box with its corners pushed about
+func rubble(x, y, z, size, seed, mat, col) {
+    p := []float{}
+    a := nhash(seed, 1, 77) * 6.2831853
+    q := 0 - 1
+    while (q + 1) < 8 {
+        q = q + 1
+        lx := size * (0.5 + 0.35 * nhash(seed, q, 78)) * float((q & 1) * 2 - 1)
+        ly := size * 0.3 * (0.6 + 0.8 * nhash(seed, q, 79)) * float(((q >> 1) & 1) * 2 - 1)
+        lz := size * (0.3 + 0.3 * nhash(seed, q, 80)) * float(((q >> 2) & 1) * 2 - 1)
+        p = append(p, x + lx * cos(a) + lz * sin(a))
+        p = append(p, y + ly + 0.15 * lx)
+        p = append(p, z - lx * sin(a) + lz * cos(a))
+    }
+    for _, face := range split("0132 4576 0154 2376 0264 1375", " ") {
+        c := []int{}
+        q := 0 - 1
+        while (q + 1) < 4 {
+            q = q + 1 c = append(c, parse_int(face[q:q + 1]) * 3) }
+        pquad(p[c[0]:c[0] + 3], p[c[1]:c[1] + 3], p[c[2]:c[2] + 3], p[c[3]:c[3] + 3], mat, stone_tone(col, seed, c[0], 5, 1.0))
+    }
+}
+
+// size W H D, ruin 0 (whole, with its battlements) .. 1 (a stump), seed
+func part_tower(s, c, ruin, seed) {
+    w := fmax(s[0], 3.0)
+    h := fmax(s[1], 3.0)
+    d := fmax(s[2], 3.0)
+    col := []float{lin(c[0]), lin(c[1]), lin(c[2])}
+    mat := 0
+    if len(c) > 3 {
+        mat = textured(c, 0.0)
+        col = []float{0.14, 0.14, 0.14}
+    } else if g_stone > 0 {
+        mat = g_stone - 1
+        col = []float{0.125, 0.125, 0.128}
+    }
+    else { mat = paint([]float{1.0, 1.0, 1.0}, 0.0, 0) }
+    thick := fmin(1.1, fmin(w, d) * 0.18)
+    foot := 12        // 4.5 m of footing, so that it sits on a slope
+    sh := outline_box(w, d, fmin(w, d) * 0.1, foot)
+    n := len(sh.x)
+    around := float(n) * COL()
+    // the breach looks to the front left or right, by the seed
+    breach := 0.03 + 0.16 * nhash(seed, 2, 31)
+    i := 0
+    while i < n {
+        u := float(i) / float(n)
+        t := broken_top(u, around, h, ruin, breach, seed)
+        // what still stands whole keeps its battlements
+        if t > h * 0.9 && (i / 2) % 2 == 0 { t = t + 0.8 }
+        sh.top = append(sh.top, t)
+        i = i + 1
+    }
+    // slit windows in storeys, and a door in the front
+    storeys := int((h - 2.0) / 3.4)
+    front := int(w / COL())
+    f := 0 - 1
+    while (f + 1) < storeys {
+        f = f + 1
+        row := int((3.2 + float(f) * 3.4) / ROW())
+        q := 0 - 1
+        while (q + 1) < 6 {
+            q = q + 1
+            if nhash(seed + f, q, 41) < 0.3 { continue }
+            at := int(float(n) * (float(q) + 0.2 + 0.6 * nhash(seed + f, q, 42)) / 6.0)
+            wide := 1
+            tall := 3
+            if nhash(seed + f, q, 43) > 0.55 { wide = 2 tall = 4 }
+            sh = shell_hole(sh, at, row, wide, tall)
+        }
+    }
+    sh = shell_hole(sh, front / 2 - 1, 0, 3, 6)
+    sh = shell_hole(sh, front / 2, 6, 1, 1)
+    shell_build(sh, thick, h, mat, col, seed)
+    // a stair turret at a back corner: round, a little higher than the walls
+    tr := fmin(w, d) * 0.22
+    cx := w * 0.5 - tr * 0.25
+    if (seed & 1) == 1 { cx = 0.0 - cx }
+    cz := d * 0.5 - tr * 0.25
+    m := int(6.2831853 * tr / COL()) + 3
+    tu := Shell{[]float{}, []float{}, []float{}, []float{}, []float{}, []int{}, foot}
+    q := 0 - 1
+    while (q + 1) < m {
+        q = q + 1
+        a := 6.2831853 * float(q) / float(m)
+        tu.x = append(tu.x, cx + tr * cos(a))
+        tu.z = append(tu.z, cz + tr * sin(a))
+        tu.nx = append(tu.nx, cos(a))
+        tu.nz = append(tu.nz, sin(a))
+        tu.top = append(tu.top, broken_top(float(q) / float(m), float(m) * COL(), h * 1.14, ruin * 0.5, 0.3, seed + 50))
+    }
+    f := 1 - 1
+    while (f + 1) < storeys + 1 {
+        f = f + 1
+        tu = shell_hole(tu, int(float(m) * (0.55 + 0.11 * float(f % 3))), int(float(f) * 3.3 / ROW()), 1, 3)
+    }
+    shell_build(tu, fmin(0.6, tr * 0.4), h * 1.14, mat, col, seed + 60)
+    // what fell lies about the foot, most of it below the breach
+    count := int(10.0 + 70.0 * ruin)
+    q := 0 - 1
+    while (q + 1) < count {
+        q = q + 1
+        u := breach + (nhash(seed, q, 51) - 0.5) * (0.25 + nhash(seed, q, 52))
+        k := int((u - floor(u)) * float(n))
+        if k >= n { k = n - 1 }
+        r := 0.6 + 4.5 * nhash(seed, q, 53) * nhash(seed, q, 54)
+        size := 0.25 + 1.1 * nhash(seed, q, 55) * nhash(seed, q, 56)
+        x := sh.x[k] + sh.nx[k] * r
+        z := sh.z[k] + sh.nz[k] * r
+        y := size * 0.1
+        if g_built { y = ground_h(wx(x, z), wz(x, z)) - g_oy + size * 0.12 }
+        rubble(x, y, z, size, seed * 100 + q, mat, col)
+    }
+}
+
+// ---------- trees and bushes ----------
+var g_trees = []TriMesh{}     // pine near, pine far, birch, bush
+
+func tree_dir() (d) { d = shader_dir() + "/trees/" }
+
+func tree_meshes() (ok) {
+    ok = true
+    if len(g_trees) > 0 { return }
+    for _, f := range split("pine.glb pine.lod2.glb birch.lod1.glb shrub.lod1.glb", " ") {
+        m, err := read_glb(tree_dir() + f)
+        if len(err) > 0 { bad("trees: " + tree_dir() + f + ": " + err + " (./build-scene.sh puts it there)") ok = false return }
+        g_trees = append(g_trees, m)
+    }
+}
+
+func tree_kind(name) (k) {
+    k = 0 - 1
+    if name == "pine" || name == "pines" { k = 0 }
+    if name == "birch" || name == "birches" { k = 2 }
+    if name == "bush" || name == "bushes" { k = 3 }
+}
+
+// one triangle of a tree, corners in the world
+func ttri(a, b, c, mat, col) {
+    push_tri(Prim{3, 24, mat, 0.0, 0.0, 0.0, a[0], a[1], a[2], b[0] - a[0], b[1] - a[1], b[2] - a[2], c[0] - a[0], c[1] - a[1], c[2] - a[2]}, col)
+}
+
+// small leaves (or tufts of needles) strewn over a triangle of the crown and a little off it: a ragged edge and
+// light that comes through, where the model has a flat face
+func leaves(a, b, c, size, spread, seed, mat, r, g, bl) {
+    ux := b[0] - a[0]
+    uy := b[1] - a[1]
+    uz := b[2] - a[2]
+    vx := c[0] - a[0]
+    vy := c[1] - a[1]
+    vz := c[2] - a[2]
+    qx := uy * vz - uz * vy
+    qy := uz * vx - ux * vz
+    qz := ux * vy - uy * vx
+    area := 0.5 * sqrt(qx * qx + qy * qy + qz * qz)
+    want := area / (size * size) * (1.6 + 0.45 * spread)
+    count := int(want)
+    if nhash(seed, 0, 91) < want - float(count) { count = count + 1 }
+    i := 0 - 1
+    while (i + 1) < count {
+        i = i + 1
+        s1 := sqrt(nhash(seed, i, 92))
+        s2 := nhash(seed, i, 93)
+        p := []float{}
+        k := 0 - 1
+        while (k + 1) < 3 {
+            k = k + 1
+            p = append(p, a[k] * (1.0 - s1) + b[k] * s1 * (1.0 - s2) + c[k] * s1 * s2 + (nhash(seed, i * 3 + k, 94) - 0.5) * size * spread)
+        }
+        ang := nhash(seed, i, 95) * 6.2831853
+        h := size * (0.6 + 0.8 * nhash(seed, i, 96))
+        dx := cos(ang) * h
+        dz := sin(ang) * h
+        dy := (nhash(seed, i, 97) - 0.5) * h
+        t := 0.65 + 0.7 * nhash(seed, i, 98)
+        col := pack_rgb(r * t, g * t, bl * t)
+        ttri([]float{p[0] - dx * 0.5, p[1] - dy * 0.5, p[2] - dz * 0.5}, []float{p[0] + dx * 0.5, p[1] + dy * 0.5, p[2] + dz * 0.5},
+             []float{p[0] - dz * 0.35, p[1] - h * 0.45, p[2] + dx * 0.35}, mat, col)
+    }
+}
+
+// a tree of height tall with its foot at x y z. near 2: full of leaves; 1: a few larger ones; 0: the model alone
+// (a pine then uses its model of fewer triangles)
+func put_tree(kind, near, x, y, z, tall, wide, yaw, tint, mat, seed) {
+    k := kind
+    if k == 0 && near == 0 { k = 1 }
+    m := g_trees[k]
+    sy := tall / m.tall
+    sx := sy * wide
+    if kind == 2 { sx = sx * 1.35 }
+    n := len(m.c)
+    cy := cos(yaw)
+    sn := sin(yaw)
+    size := 0.17
+    if kind == 0 { size = 0.24 }
+    if kind == 3 { size = 0.11 }
+    if near == 1 { size = size * 2.2 }
+    size = size * fmin(fmax(tall / 7.0, 0.55), 1.4)
+    // how far the leaves stand off the model's faces
+    spread := 2.2
+    if kind == 2 { spread = 4.5 }
+    t := 0
+    while t < n {
+        o := t * 9
+        v := []float{}
+        ly := 0.0
+        q := 0 - 1
+        while (q + 1) < 3 {
+            q = q + 1
+            px := m.v[o + q * 3] * sx
+            pz := m.v[o + q * 3 + 2] * sx
+            v = append(v, x + px * cy + pz * sn)
+            v = append(v, y + m.v[o + q * 3 + 1] * sy)
+            v = append(v, z - px * sn + pz * cy)
+        }
+        col := m.c[t]
+        r := float(col & 255) / 255.0
+        g := float((col >> 8) & 255) / 255.0
+        b := float((col >> 16) & 255) / 255.0
+        // leaves are the green ones; the trunk keeps its bark
+        leaf := g > r * 1.12
+        r = r * r
+        g = g * g
+        b = b * b
+        if !leaf && kind == 2 {
+            r = r * 0.22
+            g = g * 0.22
+            b = b * 0.22
+        }
+        if leaf {
+            r = r * tint[0]
+            g = g * tint[1]
+            b = b * tint[2]
+        }
+        a0 := []float{v[0], v[1], v[2]}
+        a1 := []float{v[3], v[4], v[5]}
+        a2 := []float{v[6], v[7], v[8]}
+        if leaf && near > 0 {
+            // a darker heart, drawn in, and the leaves over it
+            mx := (a0[0] + a1[0] + a2[0]) / 3.0
+            mz := (a0[2] + a1[2] + a2[2]) / 3.0
+            in_ := 0.45
+            ttri([]float{a0[0] + (x - a0[0]) * in_, a0[1], a0[2] + (z - a0[2]) * in_}, []float{a1[0] + (x - a1[0]) * in_, a1[1], a1[2] + (z - a1[2]) * in_},
+                 []float{a2[0] + (x - a2[0]) * in_, a2[1], a2[2] + (z - a2[2]) * in_}, mat, pack_rgb(r * 0.5, g * 0.5, b * 0.5))
+            leaves(a0, a1, a2, size, spread, seed * 977 + t, mat, r, g, b)
+        } else {
+            ttri(a0, a1, a2, mat, pack_rgb(r, g, b))
+        }
+        t = t + 1
+    }
+}
+
+// how much of a tree to make at a distance, by its height
+func tree_near(tall, dist) (near) {
+    near = 0
+    if dist < 70.0 { near = 1 }
+    if tall / fmax(dist, 1.0) > 0.05 { near = 1 }
+    if tall / fmax(dist, 1.0) > 0.16 { near = 2 }
+}
+
+// the 'tree' part, where the line says
+func part_tree(s, c, style, seed) {
+    kind := 0
+    if style != "" { kind = tree_kind(style) }
+    if !tree_meshes() { return }
+    tint := []float{lin(c[0]), lin(c[1]), lin(c[2])}
+    put_tree(kind, 2, g_ox, g_oy, g_oz, s[1], 1.0, rad(g_turn) + nhash(seed, 1, 5) * 6.2831853, tint, paint([]float{1.0, 1.0, 1.0}, 0.0, 0), seed)
+}
+
+// scatter pines|birches|bushes: in woods and thickets rather than evenly, never on bare rock or in water
+func scatter_trees(cam, kind, n, lo, hi, near, cx, cz, radius, seed, tint) {
+    if !tree_meshes() { return }
+    mat := paint([]float{1.0, 1.0, 1.0}, 0.0, 0)
+    placed := 0
+    a := 0
+    while placed < n && a < n * 80 {
+        a = a + 1
+        r := radius * sqrt(nhash(a, 1, seed))
+        ang := nhash(a, 2, seed) * 6.2831853
+        if !near { ang = rad(cam.heading) + (nhash(a, 2, seed) - 0.5) * 2.0 * atan2(22.0, cam.lens) }
+        x := cx + r * sin(ang)
+        z := cz + r * cos(ang)
+        h, rocky := ground_at(x, z)
+        if g_land.water && h < g_land.level + 0.3 { continue }
+        if rocky > 0.35 { continue }
+        // groves
+        if !near && vnz(x / 38.0, z / 38.0, seed + 3) < 0.52 + 0.2 * nhash(a, 4, seed) { continue }
+        // not on a face
+        if absf(ground_h(x - 2.0, z) - ground_h(x + 2.0, z)) + absf(ground_h(x, z - 2.0) - ground_h(x, z + 2.0)) > 4.4 { continue }
+        u := nhash(a, 3, seed)
+        tall := lo + (hi - lo) * u
+        dx := x - cam.x
+        dz := z - cam.z
+        dist := sqrt(dx * dx + dz * dz)
+        if dist < tall * 0.8 + 2.0 { continue }
+        put_tree(kind, tree_near(tall, dist), x, h - tall * 0.03, z, tall, 0.8 + 0.45 * nhash(a, 5, seed), nhash(a, 6, seed) * 6.2831853, tint, mat, seed + a)
+        placed = placed + 1
+        if g_nprims > 380000 { bad("too many things (scatter less)") return }
+    }
+}

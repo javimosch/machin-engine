@@ -27,6 +27,8 @@ func kinds() (k) {
     k = append(k, Kind{"keyboard", []float{0.42, 0.025, 0.14}, "charcoal", "black", "with keys"})
     k = append(k, Kind{"shelf", []float{0.9, 1.8, 0.3}, "white", "books", "bookcase with books; fill 0..1 how full"})
     k = append(k, Kind{"plank", []float{0.9, 0.03, 0.22}, "oak", "books", "wall shelf (give at X Y Z) with a few books"})
+    k = append(k, Kind{"tower", []float{8.0, 15.0, 7.0}, "#75695a", "black", "a ruined stone tower with a stair turret, slit windows and fallen stones; ruin 0..1 (0.5); seed"})
+    k = append(k, Kind{"tree", []float{5.0, 8.0, 5.0}, "white", "black", "style pine | birch | bush; size is the height (one number); color tints the leaves"})
     k = append(k, Kind{"lamp", []float{0.4, 1.6, 0.4}, "warm", "black", "gives light; style floor | desk | ceiling | pendant; power P"})
     k = append(k, Kind{"plant", []float{0.45, 0.8, 0.45}, "green", "terracotta", "pot and leaves; seed N"})
     k = append(k, Kind{"sofa", []float{2.0, 0.82, 0.9}, "bluegrey", "walnut", "cushions and arms"})
@@ -439,6 +441,8 @@ func part_rug(s, c, c2) {
 
 func build_part(name, s, c, c2, style, seed, power, fill) {
     if name == "desk" { part_desk(s, c, c2, style) }
+    else if name == "tower" { part_tower(s, c, fill, seed) }
+    else if name == "tree" { part_tree(s, c, style, seed) }
     else if name == "table" { part_table(s, c, style) }
     else if name == "chair" { part_chair(s, c, c2, style) }
     else if name == "monitor" { part_monitor(s, c, c2, style) }

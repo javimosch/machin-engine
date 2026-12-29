@@ -515,12 +515,12 @@ Look thing_look(Hit h, vec3 p, float t, float fp) {
         // leaves: broken light, never a flat face
         float near = 1.0 - smoothstep(0.03, 0.25, fp);
         float leaf = vnoise3(p * 11.0), clump = vnoise3(p * 2.3);
-        albedo *= (0.55 + 0.9 * mix(0.5, clump, 1.0 - smoothstep(0.1, 0.8, fp))) * (1.0 + (leaf - 0.5) * 1.3 * near);
+        albedo *= (0.65 + 0.7 * mix(0.5, clump, 1.0 - smoothstep(0.1, 0.8, fp))) * (1.0 + (leaf - 0.5) * 0.9 * near);
         n = normalize(mix(h.n, vec3(0, 1, 0), 0.3) + (vec3(vnoise3(p * 5.0), vnoise3(p * 5.0 + 17.0), vnoise3(p * 5.0 + 31.0)) - 0.5) * 1.5);
         ao = 0.3 + 0.7 * clamp(low / 3.0 + 0.25 * h.n.y, 0.0, 1.0);
         ao = mix(1.0, ao, shade_depth());
-        wrap = 0.12;
-        through = 0.3 * pow(max(dot(normalize(p - g_eye), sun_dir()), 0.0), 3.0);
+        wrap = 0.22;
+        through = 0.5 * pow(max(dot(normalize(p - g_eye), sun_dir()), 0.0), 3.0);
         corners = 0.0;
     } else if ((h.flags & 32) != 0) {
         // coursed stone: courses of 0.3 m, each block its own tone, dark joints, damp at the foot, moss on the tops
@@ -531,7 +531,9 @@ Look thing_look(Hit h, vec3 p, float t, float fp) {
         float near = 1.0 - smoothstep(0.03, 0.14, fp);
         float fy = fract((p.y + (vnoise(p.xz * 1.6) - 0.5) * 0.12) / 0.31);
         float joint = max(1.0 - smoothstep(0.03, 0.14, min(fy, 1.0 - fy)), 1.0 - smoothstep(0.02, 0.08, min(fract(x), 1.0 - fract(x))));
-        albedo *= mix(1.0, 0.55 + 0.95 * tone, 1.0 - smoothstep(0.1, 0.4, fp)) * (1.0 - 0.6 * joint * near);
+        albedo = mix(albedo, vec3(dot(albedo, vec3(0.3, 0.6, 0.1))), 0.55);
+        albedo *= mix(1.0, 0.72 + 0.56 * tone, 1.0 - smoothstep(0.1, 0.4, fp)) * (1.0 - 0.6 * joint * near);
+        n = abs(n.y) < 0.6 ? normalize(vec3(n.x, n.y * 0.25, n.z)) : n;
         albedo *= 0.55 + 0.9 * fbm(vec2(u * 0.5, p.y * 0.33));
         albedo = mix(albedo, vec3(0.20, 0.21, 0.15), smoothstep(0.62, 0.74, fbm(vec2(u * 0.9 + 4.0, p.y * 0.9))) * 0.55);
         albedo *= 0.55 + 0.45 * smoothstep(0.0, 3.0, low + (vnoise(p.xz * 0.9) - 0.5) * 1.5);

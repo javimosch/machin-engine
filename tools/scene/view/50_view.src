@@ -1,0 +1,90 @@
+// sceneview: the scene of shaders/scene.snap as a window to fly through (docs/SCENE.md), over engine/vk/gp.h and
+// its view loop (docs/DRAW.md). 'scene view FILE' puts the files in place and starts it. View only.
+
+extern "gp" {
+  header "@GPH@"
+  fn gp_open(int, int, string, string, int) int
+  fn gp_prog_id(string) int
+  fn gp_set(int, string, int, int) int
+  fn gp_begin() int
+  fn gp_pass(int) int
+  fn gp_draw(int, int) int
+  fn gp_end(string) int
+  fn gp_device() string
+  fn gp_close() int
+}
+
+func set3(prog, name, p, a, b, c) {
+    poke_f32(p, 0, a)
+    poke_f32(p, 4, b)
+    poke_f32(p, 8, c)
+    gp_set(prog, name, p, 3)
+}
+
+func paint(prog, p, v, out) (rc) {
+    r, u, f := view_basis(v)
+    set3(prog, "eye", p, v.x, v.y, v.z)
+    set3(prog, "cf", p, f[0], f[1], f[2])
+    set3(prog, "cr", p, r[0], r[1], r[2])
+    set3(prog, "cu", p, u[0], u[1], u[2])
+    set3(prog, "fov", p, v.lens * v.aspect, v.lens, v.shift)
+    rc = gp_begin()
+    if rc != 0 { return }
+    gp_pass(2)
+    gp_draw(prog, 0)
+    rc = gp_end(out)
+}
+
+func bad(kind, msg) { cli_fail(85, kind, msg, "scene guide") }
+
+func main() {
+    a := args()
+    dir := ""
+    window := false
+    seconds := 3600
+    idle := 1800
+    size := "960x540"
+    i := 1
+    while i < len(a) {
+        t := a[i]
+        if t == "--window" { window = true }
+        else if (t == "--seconds" || t == "--idle" || t == "--size") && i + 1 < len(a) {
+            i = i + 1
+            if t == "--size" { size = a[i] }
+            else if t == "--idle" { idle = parse_int(a[i]) } else { seconds = parse_int(a[i]) }
+        } else if len(dir) == 0 && t[0:1] != "-" { dir = t }
+        else { cli_fail(80, "invalid_argument", "unknown argument: " + t, "sceneview DIR [--window] [--size WxH]") }
+        i = i + 1
+    }
+    if len(dir) == 0 { cli_fail(82, "missing_argument", "want DIR", "sceneview DIR [--window]") }
+    if len(read_file_bytes(dir + "/shaders/scene.snap")) < 256 { cli_fail(92, "not_found", "no " + dir + "/shaders/scene.snap", "scene view FILE") }
+    title := ""
+    if window { title = "scene" }
+    wh := split(size, "x")
+    if len(wh) != 2 || parse_int(wh[0]) < 160 || parse_int(wh[1]) < 90 || parse_int(wh[0]) > 4096 || parse_int(wh[1]) > 4096 { cli_fail(85, "invalid_value", "--size wants WxH from 160x90, got: " + size, "sceneview DIR [--window] [--size WxH]") }
+    rc := gp_open(parse_int(wh[0]), parse_int(wh[1]), title, dir, 2)
+    if rc != 0 { cli_fail(105, "no_vulkan", "the window layer did not start (" + str(rc) + ")", "scene guide") }
+    prog := gp_prog_id("trace")
+    p := alloc(16)
+    start := ViewCam{0.0, 1.5, 0.0, 0.0, 0.0, 0.4, 0.0, 0.0, 1.7778}
+    f, wrong := vw_parse(read_file(dir + "/fly.txt"))
+    if len(f.keys) > 0 { start = vw_at(f, 0.0) }
+    // what a frame costs on this card, for the log
+    if window {
+        first := start
+        first.aspect = float(parse_int(wh[0])) / float(parse_int(wh[1]))
+        paint(prog, p, first, "")
+        t0 := now_ms()
+        k := 0
+        while k < 6 {
+            paint(prog, p, first, "")
+            k = k + 1
+        }
+        println("{\"ok\":true,\"device\":" + json(gp_device()) + ",\"frame_ms\":" + str(float(now_ms() - t0) / 6.0) + "}")
+    }
+    why := view_run(dir, window, seconds, idle, start, func(v, out) {
+        return paint(prog, p, v, out)
+    })
+    gp_close()
+    println("{\"ok\":true,\"ended\":" + json(why) + "}")
+}

@@ -1,0 +1,47 @@
+#!/bin/sh
+# scene: a text scene file into a lit picture (docs/SCENE.md). Optional: nothing else needs it.
+#   ./build-scene.sh [out]              ./scene, ./scene.d/ (the still shader) and ./scene.view/ (the window program)
+#   TARGET=windows ./build-scene.sh     the same for a Windows PC, into ./scene.win/ ('scene push' copies it)
+# Needs machin, the Vulkan headers, glslangValidator and, for the window on Linux, the X11 headers;
+# for Windows also zig. VKHEADERS / GLSLANG default to a sibling machin-vk checkout, then to the system's.
+set -e
+cd "$(dirname "$0")"
+ROOT=$(pwd)
+VKINC=${VKHEADERS:-$ROOT/../machin-vk/third_party/Vulkan-Headers/include}
+[ -f "$VKINC/vulkan/vulkan.h" ] || VKINC=/usr/include
+[ -f "$VKINC/vulkan/vulkan.h" ] || { echo "Vulkan headers not found (set VKHEADERS to the folder that holds vulkan/vulkan.h)" >&2; exit 1; }
+G=${GLSLANG:-$ROOT/../machin-vk/third_party/glslang/bin/glslangValidator}
+[ -x "$G" ] || G=$(command -v glslangValidator) || { echo "glslangValidator not found: set GLSLANG" >&2; exit 1; }
+T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
+
+# machin takes the extern header path literally, so real paths are substituted into build copies
+sed "s|@VKINC@|$VKINC|" engine/vk/still.h > "$T/still.h"
+sed "s|@STILL_H@|$T/still.h|" tools/scene/host.h > "$T/host.h"
+sed "s|@HOST_H@|$T/host.h|" tools/scene/50_main.src > "$T/main.src"
+sed "s|@VKINC@|$VKINC|;s|@STB@||;s|@FSR@|$ROOT/engine/vk/fsr.h|;s|^//@LETTERS@\$||" engine/vk/gp.h.in > "$T/gp.h"
+sed "s|@GPH@|$T/gp.h|" engine/vk/view.src.in > "$T/view.src"
+sed "s|@GPH@|$T/gp.h|" tools/scene/view/50_view.src > "$T/sceneview.src"
+
+spv() { "$G" -V --target-env vulkan1.0 -I"$ROOT/tools/scene/shaders" "$1" -o "$2" > "$T/glsl.log" || { cat "$T/glsl.log" >&2; exit 1; }; }
+
+if [ "$TARGET" = windows ]; then
+  DIR=${1:-scene.win}; mkdir -p "$DIR"; EXE=.exe; MAIN=$DIR/scene.exe
+  build() { machin build "$1" --target windows --ldflags "$3" -o "$2"; }
+else
+  MAIN=${1:-scene}; DIR=$(dirname "$MAIN"); EXE=
+  build() { machin build "$1" -o "$2"; }
+fi
+mkdir -p "$DIR/scene.d" "$DIR/scene.view/shaders"
+
+machin encode engine/05_cli.src engine/06_util.src engine/08_draw.src engine/09_view.src \
+  tools/scene/10_model.src tools/scene/20_parts.src tools/scene/30_parse.src tools/scene/40_pack.src "$T/main.src" > "$T/scene.mfl"
+build "$T/scene.mfl" "$MAIN" ""
+spv tools/scene/shaders/still.comp "$DIR/scene.d/still.spv"
+rm -f "$DIR/scene.d/still.spv.cache"
+
+machin encode engine/05_cli.src engine/08_draw.src engine/09_view.src "$T/view.src" "$T/sceneview.src" > "$T/sceneview.mfl"
+build "$T/sceneview.mfl" "$DIR/scene.view/sceneview$EXE" "-lgdi32"
+spv tools/scene/shaders/view.vert "$DIR/scene.view/shaders/trace.vert.spv"
+spv tools/scene/shaders/view.frag "$DIR/scene.view/shaders/trace.frag.spv"
+cp tools/scene/view/uniforms.txt "$DIR/scene.view/shaders/uniforms.txt"
+echo "built $MAIN, $DIR/scene.d, $DIR/scene.view"

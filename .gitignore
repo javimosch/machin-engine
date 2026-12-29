@@ -18,3 +18,7 @@ eng-sim
 /raster
 /raster.d/
 /journal
+/scene
+/scene.d/
+/scene.view/
+/scene.win/

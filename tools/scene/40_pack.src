@@ -215,6 +215,9 @@ func pack_scene(sc) (p, size) {
     ol := om + nm * 8
     ow := ol + nl * 16
     words := ow + nw * 8 + 8
+    // outdoors: the two height grids and the sky's and the ground's settings
+    og := words
+    if g_outdoor { words = og + g_gn * g_gn * 2 + 32 }
     size = words * 4
     p = alloc(size + 16)
     put_word(p, 0, 827212627)
@@ -230,6 +233,13 @@ func pack_scene(sc) (p, size) {
     flags := 0
     if sc.room_w > 0.0 { flags = 1 }
     if sc.sun_on { flags = flags + 2 }
+    if g_outdoor { flags = flags + 4 }
+    if g_outdoor && g_land.water { flags = flags + 8 }
+    k0 := 48
+    while k0 < 64 {
+        put_word(p, k0, 0)
+        k0 = k0 + 1
+    }
     put_word(p, 10, flags)
     put_word(p, 11, words)
     put3(p, 12, sc.room_w, sc.room_d, sc.room_h)
@@ -265,6 +275,7 @@ func pack_scene(sc) (p, size) {
         put3(p, at + 8, q.bx, q.by, q.bz)
         poke_f32(p, (at + 11) * 4, sin(q.tilt))
         put3(p, at + 12, q.cx, q.cy, q.cz)
+        if q.kind == 3 && (q.flags & 8) != 0 { put_word(p, at + 1, peek_u32(g_tcol, g_order[k] * 4)) }
     }
     j := om
     for _, m := range g_mats {
@@ -292,4 +303,41 @@ func pack_scene(sc) (p, size) {
         j = j + 8
     }
     free(g_node)
+    if g_outdoor { pack_land(p, og) }
+}
+
+func pack_land(p, og) {
+    n := g_gn * g_gn
+    i := 0
+    while i < n {
+        put_word(p, og + i, peek_u32(g_near, i * 4))
+        put_word(p, og + n + i, peek_u32(g_far, i * 4))
+        i = i + 1
+    }
+    at := og + n * 2
+    put_word(p, 48, og)
+    put_word(p, 49, g_gn)
+    put3(p, 50, g_nx0, g_nz0, g_ncell)
+    put_word(p, 53, og + n)
+    put_word(p, 54, g_gn)
+    put3(p, 55, g_fx0, g_fz0, g_fcell)
+    put_word(p, 58, at)
+    l := g_land
+    put3(p, at, l.cloud_cover, l.cloud_height, l.cloud_size)
+    poke_f32(p, (at + 3) * 4, float(l.cloud_seed))
+    put3(p, at + 4, l.haze_col[0], l.haze_col[1], l.haze_col[2])
+    poke_f32(p, (at + 7) * 4, l.haze)
+    put3(p, at + 8, l.grass_a[0], l.grass_a[1], l.grass_a[2])
+    poke_f32(p, (at + 11) * 4, l.patch)
+    put3(p, at + 12, l.grass_b[0], l.grass_b[1], l.grass_b[2])
+    poke_f32(p, (at + 15) * 4, l.level)
+    put3(p, at + 16, l.grass_c[0], l.grass_c[1], l.grass_c[2])
+    poke_f32(p, (at + 19) * 4, g_hmax)
+    put3(p, at + 20, l.water_col[0], l.water_col[1], l.water_col[2])
+    poke_f32(p, (at + 23) * 4, l.rough)
+    k := 24
+    while k < 32 {
+        put_word(p, at + k, 0)
+        k = k + 1
+    }
 }

@@ -174,7 +174,8 @@ static int64_t sc_draw(const char *snap, const char *spv, const char *out, int64
   if (st_alloc(0, out_bytes, VK_MEMORY_PROPERTY_HOST_CACHED_BIT)) return 2;
   if (st_alloc(1, sz, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT)) return 2;
   memcpy(st.map[1], bytes, (size_t)sz);
-  float stops; memcpy(&stops, bytes + 60, 4); free(bytes);
+  float stops; memcpy(&stops, bytes + 60, 4);
+  int outdoor = (bytes[40] & 4) != 0; free(bytes);
   /* the sums live on the card only: 8 planes of 16 bytes a point */
   VkBufferCreateInfo bci = { VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO }; bci.size = (VkDeviceSize)(n * 128); bci.usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
   if (st_vkCreateBuffer(st.dev, &bci, NULL, &sc.work)) return 2;
@@ -208,6 +209,14 @@ static int64_t sc_draw(const char *snap, const char *spv, const char *out, int64
         batch = next < 1 ? 1 : next > 64 ? 64 : next;
       }
   double t3 = sc_now();
+  if (outdoor) {
+    /* the light is already worked out: nothing to smooth, and a fixed exposure that the file moves by stops */
+    p.base = 0; p.pass = 4; p.exposure = stops; if (sc_every(&p)) return 3;
+    double a = sc_now();
+    if (sc_jpeg(out, (int)w, (int)h, (const unsigned char *)st.map[0], (int)quality)) return 4;
+    sc.stat[0] = t2 - t0; sc.stat[1] = t3 - t2; sc.stat[2] = a - t3; sc.stat[3] = sc_now() - a; sc.stat[4] = stops; sc.stat[5] = sc.stat[6] = sc.stat[7] = 0;
+    return 0;
+  }
   p.base = 0; p.pass = 1; if (sc_every(&p)) return 3;
   p.pass = 2; p.src = 5;
   for (int i = 0; i < 5; i++) { p.step = 1 << i; if (sc_every(&p)) return 3; p.src = 11 - p.src; }

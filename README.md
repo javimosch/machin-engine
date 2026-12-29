@@ -11,7 +11,7 @@ What is in the repo:
 - **Phone check** (`eng phone`): time a web build at a phone's size on a machine with a graphics card ([docs/PHONE-CHECK.md](docs/PHONE-CHECK.md)).
 - **FSR for Vulkan renderers** (`engine/vk/fsr.h`, optional): smoothing and upscaling on Windows ([docs/FSR.md](docs/FSR.md)). The repo holds no real-time Vulkan renderer yet.
 - **Vulkan stills** (`tools/still`, optional): run a compute shader over a snapshot and get a PNG ([docs/STILL.md](docs/STILL.md)).
-- **Scene files** (`tools/scene`, optional): a short text file into a lit picture or a window to fly through, ray traced on the graphics card, no bake ([docs/SCENE.md](docs/SCENE.md)).
+- **Scene files** (`tools/scene`, optional): a short text file into a lit picture or a window to fly through, indoors or an outdoor land, ray traced on the graphics card, no bake ([docs/SCENE.md](docs/SCENE.md)).
 - **Draw loop** (`eng draw`, optional): a program stays running while new shaders and values reach its window, with a camera that flies in along keyframes and is then flown by hand, also on a Windows test PC ([docs/DRAW.md](docs/DRAW.md)).
 - **Vulkan raster layer** (`engine/vk/gp.h`, optional, first version): meshes, shadows, sky and particles, view only ([docs/RASTER.md](docs/RASTER.md)).
 
@@ -84,4 +84,4 @@ There is no module system: the build scripts hand every `*.src` to machin. `engi
 More: [ENGINE.md](ENGINE.md) (architecture), [docs/ROADMAP.md](docs/ROADMAP.md), [docs/VISION.md](docs/VISION.md), [docs/NORTH-STAR.md](docs/NORTH-STAR.md).
 
 ## Licence and third-party
-Code: MIT (see LICENSE). `assets/skin/humanoid.skin`: from machin-carto-bauges (MIT). `assets/fx/*` are flipbooks baked with etincelle (PolyForm Noncommercial; sources in `assets/fx/land.fx`). Physics: JoltPhysics v5.2.0 (MIT), fetched by `jolt/build-jolt.sh`, not vendored. The two sample scenarios under `games/flight/scenarios/` are demos of the `.dec` scenario format (decor). AMD FSR (optional): `engine/vk/fsr.h` is ours, AMD's libraries are fetched by `tools/fsr/fetch.sh` and carry their own licence (`tools/fsr/NOTICE.md`).
+Code: MIT (see LICENSE). `assets/skin/humanoid.skin`: from machin-carto-bauges (MIT). `tools/scene/rocks/*.glb`: made with [bocage](https://github.com/javimosch/bocage) (MIT) from `rocks.bg` beside them. `assets/fx/*` are flipbooks baked with etincelle (PolyForm Noncommercial; sources in `assets/fx/land.fx`). Physics: JoltPhysics v5.2.0 (MIT), fetched by `jolt/build-jolt.sh`, not vendored. The two sample scenarios under `games/flight/scenarios/` are demos of the `.dec` scenario format (decor). AMD FSR (optional): `engine/vk/fsr.h` is ours, AMD's libraries are fetched by `tools/fsr/fetch.sh` and carry their own licence (`tools/fsr/NOTICE.md`).

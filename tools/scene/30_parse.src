@@ -13,7 +13,7 @@ func bad(why) { if len(g_perr) == 0 { g_perr = "line " + str(g_line) + ": " + wh
 
 func is_key(t) (ok) {
     ok = false
-    for _, k := range split("at size turn color color2 heading pitch shift look eye lens exposure sill power face round style top light frame fill seed on scale level gloss emit tilt", " ") {
+    for _, k := range split("at size turn color color2 heading pitch shift look eye lens exposure sill power face round style top light frame fill seed on scale level gloss emit tilt width side rise fall mouth bend rough rock height from to cliffs cover near patch", " ") {
         if k == t { ok = true }
     }
 }
@@ -295,6 +295,10 @@ func camera_line(sc) (out) {
     e := numbers(words("eye"))
     if len(e) != 3 { bad("camera wants 'eye X Y Z'") return }
     cam := Camera{e[0], e[1], e[2], 0.0, 0.0, 0.0, 28.0, 0.0}
+    if given("on") {
+        if word("on", "") != "ground" { bad("a camera can only be 'on ground' (its eye height is then above the ground or water below it)") return }
+        cam.y = cam.y + surface_h(cam.x, cam.z)
+    }
     cam.lens = positive("lens", 28.0)
     cam.stops = one("exposure", 0.0)
     level := given("level")
@@ -330,11 +334,27 @@ func mesh_line(scenedir) {
     if len(g_perr) > 0 { return }
     path := g_pos[0]
     if path[0:1] != "/" && len(scenedir) > 0 { path = scenedir + "/" + path }
-    text := read_file(path)
-    if len(text) == 0 { bad("cannot read " + g_pos[0]) return }
     p := at_key(0.0)
+    if given("on") {
+        if word("on", "") != "ground" { bad("a mesh can only be 'on ground'") return }
+        p[1] = p[1] + ground_h(p[0], p[2])
+    }
     k := positive("scale", 1.0)
     place(p[0], p[1], p[2], one("turn", 0.0))
+    if has_suffix(path, ".glb") {
+        m, err := read_glb(path)
+        if len(err) > 0 { bad(g_pos[0] + ": " + err) return }
+        // its own vertex colours unless a colour is given; the front, +z, turns to face -z
+        own := !given("color")
+        flags := 0
+        if own { flags = 8 }
+        col := []float{1.0, 1.0, 1.0}
+        if !own { col = colour_key("color", "grey") }
+        put_mesh(m, p[0], p[1], p[2], k, 0.0 - cos(rad(g_turn)), 0.0, sin(rad(g_turn)), 0.0, 1.0, 0.0, 0.0 - sin(rad(g_turn)), 0.0, 0.0 - cos(rad(g_turn)), paint(col, one("gloss", 0.2), 9), flags, []float{})
+        return
+    }
+    text := read_file(path)
+    if len(text) == 0 { bad("cannot read " + g_pos[0]) return }
     mat := paint(colour_key("color", "grey"), one("gloss", 0.2), 9)
     lines := split(text, "\n")
     nv := 0
@@ -405,12 +425,15 @@ func part_line(sc, k) {
     }
     dy := 0.0
     if k.name == "lamp" && (style == "ceiling" || style == "pendant") { dy = sc.room_h }
-    if given("on") {
+    grounded := given("on") && word("on", "") == "ground"
+    if given("on") && !grounded {
         o := word("on", "")
         if !has(g_tops, o) { bad("'on " + o + "': no " + o + " above this line") return }
         dy = g_tops[o]
     }
+    if grounded { dy = 0.0 }
     p := at_key(dy)
+    if grounded { p[1] = p[1] + ground_h(p[0], p[2]) }
     def := k.color
     if k.name == "lamp" { def = "warm" }
     c := colour_key("color", def)
@@ -445,6 +468,94 @@ func part_line(sc, k) {
     g_tops[k.name] = p[1] + s[1]
 }
 
+// splits a line into g_pos (without its first word) and keys; the first word, "" for an empty line
+func line_name(line) (name) {
+    name = ""
+    split_line(line)
+    if len(g_perr) > 0 || (len(g_pos) == 0 && len(g_keys) == 0) { return }
+    if len(g_pos) == 0 { bad("a line starts with what it is") return }
+    name = g_pos[0]
+    rest := []string{}
+    i := 0
+    while (i + 1) < len(g_pos) {
+        i = i + 1
+        rest = append(rest, g_pos[i])
+    }
+    g_pos = rest
+}
+
+func is_land_line(name) (ok) { ok = name == "land" || name == "ridge" || name == "mountain" || name == "water" || name == "grass" || name == "clouds" || name == "haze" }
+
+// the ground, or the water where it lies higher
+func surface_h(x, z) (y) {
+    y = 0.0
+    if g_built {
+        y = ground_h(x, z)
+        if g_land.water { y = fmax(y, g_land.level) }
+    }
+}
+
+// the lines the ground is made of come first, wherever they stand in the file, so that everything else can stand on it
+func land_pass(sc, lines) (out) {
+    out = sc
+    land_reset()
+    first := ""          // the first line that needs a land
+    first_at := 0
+    cam_line := ""
+    cam_at := 0
+    g_line = 0
+    for _, line := range lines {
+        g_line = g_line + 1
+        name := line_name(line)
+        if len(g_perr) > 0 { return }
+        if name == "camera" {
+            cam_line = line
+            cam_at = g_line
+        }
+        if !is_land_line(name) { continue }
+        if first == "" && name != "land" {
+            first = name
+            first_at = g_line
+        }
+        if name == "land" { land_line() }
+        else if name == "ridge" { ridge_line() }
+        else if name == "mountain" { mount_line() }
+        else if name == "water" { water_line() }
+        else if name == "grass" { grass_line() }
+        else if name == "clouds" { clouds_line() }
+        else { haze_line() }
+        unused_check(name)
+        if len(g_perr) > 0 { return }
+    }
+    if g_land.kind == "" {
+        if first != "" {
+            g_line = first_at
+            bad("'" + first + "' needs a 'land' line (land valley|hills|flat)")
+        }
+        return
+    }
+    g_outdoor = true
+    // the grids lie around the camera: where it is first, then, on the built ground, its height
+    out.cam.y = 2.0
+    out.cam.z = 0.0
+    if cam_line != "" {
+        g_line = cam_at
+        n := line_name(cam_line)
+        out = camera_line(out)
+        if len(g_perr) > 0 { return }
+    }
+    land_build(out.cam.x, out.cam.z, out.cam.heading)
+    if cam_line == "" {
+        out.cam.y = surface_h(0.0, 0.0) + 2.0
+        out.has_cam = true
+    } else {
+        g_line = cam_at
+        n2 := line_name(cam_line)
+        out = camera_line(out)
+        unused_check("camera")
+    }
+}
+
 func parse_scene(text, scenedir) (sc, err) {
     model_reset()
     g_perr = ""
@@ -454,21 +565,22 @@ func parse_scene(text, scenedir) (sc, err) {
     wall := paint([]float{0.89, 0.87, 0.83}, 0.0, 9)
     sc = Scene{0.0, 0.0, 0.0, []int{wall, wall, wall, wall}, paint([]float{0.6, 0.45, 0.3}, 0.45, 1), paint([]float{0.95, 0.94, 0.93}, 0.0, 9), Camera{0.0, 1.5, 0.0 - 2.0, 0.0, 0.0, 0.0, 28.0, 0.0}, false, false, []float{0.0, 1.0, 0.0}, []float{0.0, 0.0, 0.0}, []float{2.2, 3.0, 4.6}, []float{4.6, 4.7, 4.9}, []float{0.9, 0.85, 0.72}}
     ks := kinds()
-    for _, line := range split(text, "\n") {
-        g_line = g_line + 1
-        split_line(line)
+    lines := split(text, "\n")
+    sc = land_pass(sc, lines)
+    sky_given := false
+    sun_given := false
+    g_line = 0
+    for _, line := range lines {
         if len(g_perr) > 0 { break }
-        if len(g_pos) == 0 && len(g_keys) == 0 { continue }
-        if len(g_pos) == 0 { bad("a line starts with what it is") break }
-        name := g_pos[0]
-        rest := []string{}
-        i := 0
-        while (i + 1) < len(g_pos) {
-            i = i + 1
-            rest = append(rest, g_pos[i])
-        }
-        g_pos = rest
-        if name == "room" {
+        g_line = g_line + 1
+        name := line_name(line)
+        if len(g_perr) > 0 { break }
+        if name == "" || is_land_line(name) || (name == "camera" && g_outdoor) { continue }
+        if g_outdoor && (name == "room" || name == "wall" || name == "floor" || name == "ceiling" || name == "window" || name == "light") { bad("'" + name + "' is for a room or an indoor scene, not one with 'land'") break }
+        if name == "scatter" {
+            if !g_outdoor { bad("'scatter' needs a 'land' line") break }
+            scatter_line(sc.cam)
+        } else if name == "room" {
             positionals("room", 3, 3)
             if len(g_perr) == 0 {
                 sc.room_w = number(g_pos[0])
@@ -496,10 +608,12 @@ func parse_scene(text, scenedir) (sc, err) {
                 sc.sun_dir = []float{sin(rad(az)) * cos(rad(el)), sin(rad(el)), cos(rad(az)) * cos(rad(el))}
                 sc.sun_col = []float{lin(col[0]) * k, lin(col[1]) * k, lin(col[2]) * k}
                 sc.sun_on = true
+                sun_given = true
             }
         } else if name == "sky" {
             positionals("sky", 1, 2)
             if len(g_perr) == 0 {
+                sky_given = true
                 col2 := colour(g_pos[0])
                 k2 := 4.0
                 if len(g_pos) > 1 { k2 = number(g_pos[1]) }
@@ -523,6 +637,24 @@ func parse_scene(text, scenedir) (sc, err) {
         unused_check(name)
         if len(g_perr) > 0 { break }
         if g_nprims > 300000 { bad("too many things") break }
+    }
+    if len(g_perr) == 0 && g_outdoor {
+        if !sun_given {
+            // from the south-west, mid-afternoon
+            sc.sun_dir = []float{sin(rad(235.0)) * cos(rad(32.0)), sin(rad(32.0)), cos(rad(235.0)) * cos(rad(32.0))}
+            sc.sun_col = []float{5.0, 4.3, 3.4}
+            sc.sun_on = true
+        }
+        // the sky out of doors is in the sun's units, not a window's
+        k := 1.0
+        col := []float{0.13, 0.27, 0.58}
+        hor := []float{0.45, 0.57, 0.76}
+        if sky_given {
+            col = []float{sc.sky[0] * 0.25, sc.sky[1] * 0.25, sc.sky[2] * 0.25}
+            hor = []float{(col[0] + 0.7) * 0.5, (col[1] + 0.7) * 0.5, (col[2] + 0.75) * 0.5}
+        }
+        sc.sky = col
+        sc.hor = hor
     }
     if len(g_perr) == 0 && !sc.has_cam {
         z := 0.0 - 2.0

@@ -1,0 +1,322 @@
+// scene: the outdoor land (docs/SCENE.md). The land lines become two height grids, a fine one around the camera and a
+// coarse one out to the horizon. The grids are the one source of the ground: the shader marches them, and 'on
+// ground', scatter and the camera read the same numbers. A cell is one word: height in the high 20 bits
+// (1/128 m, from -2000 m), how rocky in the low 12.
+
+type Ridge struct {
+    ax float
+    az float
+    bx float
+    bz float
+    height float
+    width float
+    rock float
+    seed int
+}
+
+type Mount struct {
+    x float
+    z float
+    long float
+    deep float
+    height float
+    turn float
+    cliffs float
+    seed int
+}
+
+type Land struct {
+    kind string       // "" = no land: valley hills flat
+    width float       // floor of a valley, size of a hill
+    side float        // slope of a valley's sides, degrees
+    rise float        // how high the sides or hills get
+    fall float        // metres the floor drops per 100 m northwards
+    mouth float       // z where the valley's sides run out
+    bend float        // how far the floor wanders east and west
+    rough float
+    rock float        // share of outcrops, 0..1
+    seed int
+    water bool
+    level float
+    water_col []float
+    grass_a []float
+    grass_b []float
+    grass_c []float
+    patch float
+    cloud_cover float
+    cloud_height float
+    cloud_size float
+    cloud_seed int
+    haze float
+    haze_col []float
+}
+
+var g_land = Land{}
+var g_ridges = []Ridge{}
+var g_mounts = []Mount{}
+
+// the grids: 0 near, 1 far
+var g_gn = 1024
+var g_near = 0
+var g_far = 0
+var g_nx0 = 0.0
+var g_nz0 = 0.0
+var g_ncell = 1.25
+var g_fx0 = 0.0
+var g_fz0 = 0.0
+var g_fcell = 12.0
+var g_hmax = 0.0
+var g_built = false
+
+func land_reset() {
+    if g_built {
+        free(g_near)
+        free(g_far)
+    }
+    g_built = false
+    g_hmax = 0.0
+    g_ridges = []Ridge{}
+    g_mounts = []Mount{}
+    g_land = Land{"", 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 1, false, 0.0, []float{0.02, 0.045, 0.065}, []float{0.058, 0.064, 0.023}, []float{0.175, 0.14, 0.06}, []float{0.092, 0.050, 0.027}, 0.5, 0.45, 900.0, 600.0, 1, 11000.0, []float{0.27, 0.39, 0.62}}
+}
+
+// ---------- noise: the same numbers on every machine ----------
+func nhash(ix, iy, seed) (v) {
+    h := ((ix * 374761393) + (iy * 668265263) + (seed * 1442695041)) & 4294967295
+    h = ((h ^ (h >> 13)) * 1274126177) & 4294967295
+    v = float((h ^ (h >> 16)) & 16777215) / 16777216.0
+}
+
+// smooth value noise, 0..1
+func vnz(x, y, seed) (v) {
+    fx := floor(x)
+    fy := floor(y)
+    ix := int(fx)
+    iy := int(fy)
+    tx := x - fx
+    ty := y - fy
+    tx = tx * tx * (3.0 - 2.0 * tx)
+    ty = ty * ty * (3.0 - 2.0 * ty)
+    a := nhash(ix, iy, seed)
+    b := nhash(ix + 1, iy, seed)
+    c := nhash(ix, iy + 1, seed)
+    d := nhash(ix + 1, iy + 1, seed)
+    p := a + (b - a) * tx
+    v = p + (c + (d - c) * tx - p) * ty
+}
+
+// noise around 0 (-0.5..0.5) at a wavelength; left out where the grid is too coarse to hold it
+func wave(x, z, len_, seed, cell) (v) {
+    v = 0.0
+    if len_ > cell * 2.5 { v = vnz(x / len_ + 17.3, z / len_ + 5.1, seed) - 0.5 }
+}
+
+func sstep(a, b, x) (t) {
+    t = (x - a) / (b - a)
+    if t < 0.0 { t = 0.0 }
+    if t > 1.0 { t = 1.0 }
+    t = t * t * (3.0 - 2.0 * t)
+}
+
+func smin(a, b, k) (v) {
+    h := fmax(k - absf(a - b), 0.0) / k
+    v = fmin(a, b) - h * h * k * 0.25
+}
+
+func smax(a, b, k) (v) { v = 0.0 - smin(0.0 - a, 0.0 - b, k) }
+
+// ---------- the land at a point: height and rockiness ----------
+func floor_at(z) (y) { y = 0.0 - g_land.fall * z / 100.0 }
+
+func land_at(x, z, cell) (h, rock) {
+    l := g_land
+    s := l.seed * 31
+    base := floor_at(z)
+    h = base
+    rock = 0.0
+    up := 0.0        // height above the floor
+    top := 1.0
+    d := 100.0       // distance from the floor's edge
+    stream := 100.0
+    if l.kind == "valley" {
+        ax := l.bend * 2.0 * wave(z, 0.0, 420.0, s + 1, 0.0) + 40.0 * wave(z, 9.0, 140.0, s + 11, 0.0)
+        ax = ax - l.bend * 2.0 * wave(0.0, 0.0, 420.0, s + 1, 0.0) - 40.0 * wave(0.0, 9.0, 140.0, s + 11, 0.0)
+        side := 1
+        if x > ax { side = 2 }
+        d = absf(x - ax) - l.width * 0.5
+        slope := sin(rad(l.side)) / cos(rad(l.side))
+        slope = slope * (1.0 + 0.45 * wave(z, float(side) * 977.0, 260.0, s + 2, 0.0))
+        fade := 1.0 - sstep(l.mouth - 450.0, l.mouth + 100.0, z + 180.0 * wave(z, float(side) * 700.0, 300.0, s + 8, 0.0))
+        top = l.rise * (1.0 + 0.5 * wave(z, float(side) * 311.0, 340.0, s + 3, 0.0) + 0.16 * wave(z, x, 120.0, s + 9, cell)) * fade
+        dd := (d + sqrt(d * d + 900.0)) * 0.5
+        up = slope * dd - slope * 4.0
+        if up < 0.0 { up = 0.0 }
+        up = smin(up, top + up * 0.04, top * 0.35 + 0.5)
+        h = base + up
+        // ribs and gullies down the sides
+        on_side := sstep(0.0, 90.0, d) * fmin(top / 60.0, 1.0)
+        warp := 1.6 * wave(x, z, 90.0, s + 4, cell)
+        rib := 1.0 - absf(2.0 * vnz(z / 70.0 + warp, d / 260.0, s + 5) - 1.0)
+        h = h - rib * rib * rib * 9.0 * on_side * l.rough
+        fine := 1.0 - absf(2.0 * vnz(z / 23.0 + warp * 2.0, d / 90.0, s + 6) - 1.0)
+        if cell < 5.0 { h = h - fine * fine * fine * 1.8 * on_side * l.rough }
+        stream = absf(x - ax - 16.0 * wave(z, 3.0, 55.0, s + 12, 0.0) - 6.0 * wave(z, 7.0, 17.0, s + 13, 0.0))
+        h = h - 2.2 * (1.0 - sstep(1.0, 7.0, stream))
+    } else if l.kind == "hills" {
+        n := 0.5 + wave(x, z, l.width, s + 2, cell) + 0.45 * wave(x, z, l.width * 0.43, s + 3, cell) + 0.2 * wave(x, z, l.width * 0.17, s + 4, cell)
+        up = l.rise * fmax(n, 0.0)
+        top = l.rise
+        h = base + up - l.rise * 0.5 * fmax(0.0, 0.5 + wave(0.0, 0.0, l.width, s + 2, cell))
+        stream = 100.0
+    }
+    // the small shape of the ground
+    calm := 0.14 + 0.86 * sstep(0.0, 70.0, d)
+    h = h + l.rough * calm * (13.0 * wave(x, z, 190.0, s + 20, cell) + 6.0 * wave(x, z, 61.0, s + 21, cell) + 2.2 * wave(x, z, 19.0, s + 22, cell) + 0.7 * wave(x, z, 6.5, s + 23, cell))
+    // outcrops: bands that run down across the slopes, more of them high up
+    if l.rock > 0.0 && d > 3.0 {
+        lean := up - 0.22 * z + 26.0 * wave(x, z, 75.0, s + 30, 0.0)
+        band := vnz(lean / 17.0, z / 210.0 + x / 530.0, s + 31)
+        clump := vnz(x / 47.0, z / 47.0, s + 32)
+        score := band * 0.55 + clump * 0.36 + 0.17 * vnz(x / 13.0, z / 13.0, s + 33) + 0.2 * sstep(0.55, 0.95, up / fmax(top, 1.0))
+        thr := 0.82 - l.rock * 0.45
+        mk := sstep(thr, thr + 0.09, score) * sstep(4.0, 35.0, d)
+        rock = mk
+        h = h + mk * (2.6 + 5.0 * wave(x, z, 11.0, s + 34, cell) + 2.0 * wave(x, z, 4.0, s + 35, cell))
+    }
+    if stream < 6.0 { rock = fmax(rock, 0.75 * (1.0 - sstep(1.5, 6.0, stream)) * sstep(0.35, 0.6, vnz(x / 3.0, z / 3.0, s + 40))) }
+    for _, r := range g_ridges {
+        ex := r.bx - r.ax
+        ez := r.bz - r.az
+        t := fmin(fmax(((x - r.ax) * ex + (z - r.az) * ez) / fmax(ex * ex + ez * ez, 1.0), 0.0), 1.0)
+        qx := x - r.ax - ex * t + 40.0 * wave(x, z, 110.0, r.seed + 1, cell)
+        qz := z - r.az - ez * t + 40.0 * wave(x, z, 110.0, r.seed + 2, cell)
+        k := 1.0 - sqrt(qx * qx + qz * qz) / r.width
+        if k <= 0.0 { continue }
+        prof := k * k * (3.0 - 2.0 * k)
+        hr := base + r.height * prof * (1.0 + 0.5 * wave(x, z, 150.0, r.seed + 3, cell)) + prof * (9.0 * wave(x, z, 45.0, r.seed + 4, cell) + 3.0 * wave(x, z, 13.0, r.seed + 5, cell))
+        if hr > h {
+            score := vnz((hr - 0.2 * z) / 14.0, x / 190.0, r.seed + 6) * 0.6 + vnz(x / 29.0, z / 29.0, r.seed + 7) * 0.4 + 0.2 * sstep(0.6, 0.95, prof)
+            thr := 0.86 - r.rock * 0.42
+            rock = fmax(rock, sstep(thr, thr + 0.09, score))
+        }
+        h = smax(h, hr, 6.0)
+    }
+    for _, m := range g_mounts {
+        dx := x - m.x
+        dz := z - m.z
+        ct := cos(rad(m.turn))
+        st := sin(rad(m.turn))
+        u := dx * ct - dz * st
+        v := dx * st + dz * ct
+        half := m.deep * 0.5
+        if absf(u) > m.long * 0.75 || absf(v) > m.deep * 0.8 { continue }
+        inner := smin(half - absf(v), (m.long * 0.5 - absf(u)) * 0.75, half * 0.5)
+        warp := 3.2 * wave(u, v, 420.0, m.seed + 1, cell) + 1.1 * wave(u, v, 110.0, m.seed + 11, cell)
+        r1 := absf(2.0 * vnz(u / 150.0 + warp, v / 900.0, m.seed + 2) - 1.0)
+        r2 := absf(2.0 * vnz(u / 48.0 + warp * 2.0, v / 400.0, m.seed + 3) - 1.0)
+        k := inner / half + (r1 - 0.5) * 0.2 + (r2 - 0.5) * 0.07 + 0.34 * wave(u, v, 520.0, m.seed + 4, cell) + 0.12 * wave(u, v, 170.0, m.seed + 12, cell)
+        if k <= 0.0 { continue }
+        k = fmin(k, 1.0)
+        c := m.cliffs
+        foot := floor_at(m.z)
+        if g_land.water { foot = g_land.level - 6.0 }
+        // a talus slope, the face, then the cap
+        p := 0.4 * sstep(0.0, 0.6, k) * 0.5 + 0.2 * fmin(k / 0.45, 1.0) + 0.5 * sstep(0.34 + 0.08 * c, 0.86 - 0.24 * c, k) + 0.1 * sstep(0.6, 1.0, k)
+        crest := m.height * (1.0 + 0.42 * wave(u, 0.0, m.long * 0.3, m.seed + 5, cell) + 0.14 * wave(u, v, 170.0, m.seed + 6, cell))
+        y := foot + crest * p + fmin(k * 4.0, 1.0) * (22.0 * wave(u, v, 90.0, m.seed + 7, cell) + 9.0 * wave(u, v, 34.0, m.seed + 8, cell))
+        if y > h {
+            face := sstep(0.36, 0.5, k) * (1.0 - sstep(0.74, 0.92, k))
+            streak := 0.15 + 1.1 * vnz(u / 90.0 + warp * 2.0, (y + u * 0.2) / 70.0, m.seed + 9) + 0.6 * vnz(u / 30.0 + warp * 3.0, y / 200.0, m.seed + 13)
+            rock = fmin(1.0, c * face * streak + 0.25 * c * sstep(0.6, 0.85, vnz((y + u * 0.12) / 21.0, u / 300.0, m.seed + 10)))
+        }
+        h = smax(h, y, 10.0)
+    }
+}
+
+// ---------- the grids ----------
+// every eighth row from j0, so that the rows are shared out evenly; the highest point met goes back on done
+func fill_rows(p, x0, z0, cell, j0, done) {
+    n := g_gn
+    top := 0.0 - 2000.0
+    j := j0
+    while j < n {
+        z := z0 + float(j) * cell
+        i := 0
+        while i < n {
+            h, rock := land_at(x0 + float(i) * cell, z, cell)
+            if h > top { top = h }
+            hi := int((fmin(fmax(h, 0.0 - 1990.0), 6000.0) + 2000.0) * 128.0)
+            poke_u32(p, (j * n + i) * 4, hi * 4096 + int(fmin(fmax(rock, 0.0), 1.0) * 4095.0))
+            i = i + 1
+        }
+        j = j + 8
+    }
+    done <- top
+}
+
+// eight goroutines: each writes its own rows and reads only the settings, so the result is the same on any machine
+func fill_grid(p, x0, z0, cell) {
+    done := make(chan float)
+    k := 0
+    while k < 8 {
+        go fill_rows(p, x0, z0, cell, k, done)
+        k = k + 1
+    }
+    k = 0
+    while k < 8 {
+        top := <-done
+        if top > g_hmax { g_hmax = top }
+        k = k + 1
+    }
+}
+
+// builds both grids around a camera at cx cz that looks along heading (degrees)
+func land_build(cx, cz, heading) {
+    fx := sin(rad(heading))
+    fz := cos(rad(heading))
+    half := float(g_gn - 1) * 0.5
+    // whole cells, so that the grid does not swim when the camera moves a little
+    g_nx0 = floor((cx + fx * 450.0) / g_ncell - half) * g_ncell
+    g_nz0 = floor((cz + fz * 450.0) / g_ncell - half) * g_ncell
+    g_fx0 = floor((cx + fx * 3500.0) / g_fcell - half) * g_fcell
+    g_fz0 = floor((cz + fz * 3500.0) / g_fcell - half) * g_fcell
+    g_near = alloc(g_gn * g_gn * 4)
+    g_far = alloc(g_gn * g_gn * 4)
+    g_hmax = 0.0 - 2000.0
+    fill_grid(g_near, g_nx0, g_nz0, g_ncell)
+    fill_grid(g_far, g_fx0, g_fz0, g_fcell)
+    g_built = true
+}
+
+func cell_h(p, i, j) (h) { h = float(peek_u32(p, (j * g_gn + i) * 4) / 4096) / 128.0 - 2000.0 }
+
+func cell_rock(p, i, j) (r) { r = float(peek_u32(p, (j * g_gn + i) * 4) & 4095) / 4095.0 }
+
+// height and rockiness of the built ground at x z, read as the shader reads it
+func ground_at(x, z) (h, rock) {
+    h = 0.0
+    rock = 0.0
+    if !g_built { return }
+    p := g_near
+    u := (x - g_nx0) / g_ncell
+    v := (z - g_nz0) / g_ncell
+    last := float(g_gn - 1)
+    if u < 0.0 || v < 0.0 || u >= last || v >= last {
+        p = g_far
+        u = fmin(fmax((x - g_fx0) / g_fcell, 0.0), last - 0.001)
+        v = fmin(fmax((z - g_fz0) / g_fcell, 0.0), last - 0.001)
+    }
+    i := int(u)
+    j := int(v)
+    tx := u - float(i)
+    tz := v - float(j)
+    a := cell_h(p, i, j) * (1.0 - tx) + cell_h(p, i + 1, j) * tx
+    b := cell_h(p, i, j + 1) * (1.0 - tx) + cell_h(p, i + 1, j + 1) * tx
+    h = a * (1.0 - tz) + b * tz
+    rock = cell_rock(p, i, j)
+}
+
+func ground_h(x, z) (y) {
+    h, r := ground_at(x, z)
+    y = h
+}

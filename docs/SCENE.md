@@ -46,6 +46,32 @@ Parts: `desk table chair monitor laptop keyboard shelf plank lamp plant sofa arm
 
 Exposure is automatic; `exposure` moves it by stops.
 
+## Outdoors
+
+A `land` line makes the file an outdoor scene: `render` only (`view` answers exit 85, `unsupported_scene`), and no `room`, `wall`, `floor`, `ceiling`, `window` or `light` lines. The example is `tools/scene/example/glen.scene`.
+
+| Line | Meaning |
+| --- | --- |
+| `land valley\|hills\|flat [width W] [side DEG] [rise H] [fall F] [mouth Z] [bend B] [rough R] [rock 0..1] [seed N]` | the ground. A valley runs north: floor `width` (30), sides at `side` degrees (30) up to `rise` m (140), the floor drops `fall` m per 100 m, the sides end near z = `mouth`, the floor wanders by `bend`. `hills`: `width` is their size (400), `rise` their height (60). `rock` is the share of outcrops (0.35) |
+| `ridge from X Z to X Z [height H] [width W] [rock 0..1] [seed N]` | a spur or a crest added to the land |
+| `mountain at X Z [size LENGTH DEPTH] [height H] [turn DEG] [cliffs 0..1] [seed N]` | a long mass with scree, a ribbed face and a top. Turn 0: long from east to west |
+| `water level Y [color C]` | a lake wherever the ground is lower. In a valley, `fall` x `mouth` / 100 should be more than -`level` |
+| `grass COLOUR [DRY] [BROWN] [patch 0..1]` | the ground's three colours. There are no grass blades |
+| `clouds [cover 0..1] [height M] [size M] [seed N]` | heaps with flat bottoms (cover 0.45; 0 = clear) |
+| `haze METRES [color C]` | how far one sees: smaller is thicker (11000) |
+| `sun`, `sky` | as indoors; the default sun is `235 32` at about 5 |
+| `camera ... on ground` | the eye height is above the ground (or water) under it; aim with `heading` and `pitch`. `check` says where the eye ended up |
+| `PART ... at X Z on ground`, `mesh FILE at X Z on ground` | stands on the same heights the picture is drawn from |
+| `scatter rocks\|stones COUNT [near X Z [RADIUS]] [size SMALLEST LARGEST] [seed N] [color C]` | without `near`, over what the camera sees; `rocks` gather on rocky ground |
+
+The land lines may stand anywhere in the file; they are read first.
+
+A `mesh` may also be a `.glb` file (indoors too): it keeps its vertex colours unless `color` is given; node transforms and textures are not read.
+
+The compiler (`32_land.src`) turns the land lines into two height grids of 1024 x 1024 cells, 1.25 m around the camera and 12 m out to the horizon, in under a second: that is why a snapshot is about 9 MB. `shaders/outdoor.comp` marches them: one sun with soft shadows, light from the sky, cloud shade, water with one reflection, haze. The light is computed rather than traced by chance, so `draft`, `good`, `best` take 4, 16 and 36 samples a point and nothing is smoothed. Exposure is fixed; `exposure` moves it.
+
+The rocks in `tools/scene/rocks` were made with [bocage](https://github.com/javimosch/bocage) (MIT) from `rocks.bg` there; `build-scene.sh` copies them beside the shaders.
+
 ## How it draws
 
 `tools/scene/*.src` compiles the file into one snapshot: boxes (with rounded edges), cones, ellipsoids and triangles under a tree of bounding boxes, materials, lights and windows. No ray query: plain Vulkan 1.0.
@@ -71,8 +97,9 @@ The first still after a new shader compiles it on the PC (13 to 31 s was seen); 
 
 ## Limits
 
-- One room, a plain box; no holes but windows, no second room. No glass, no water, no textures from files.
-- Meshes are flat shaded, one colour each.
+- Indoors: one room, a plain box; no holes but windows, no second room. No glass, no water. No textures from files anywhere.
+- Outdoors: stills only; no grass blades, no trees; no overhangs or caves (the ground is a height grid); lamps give no light.
+- Meshes are flat shaded: one colour each, or a colour a triangle from a `.glb`.
 - The window flies through walls and things: no collision. Its picture costs four times as much maximised at 1920x1080.
 - Two renders at once into one `SCENE_DIR` are not guarded against each other on the card; queue them.
 - Test: `tests/scene.sh` (software driver; not part of `tests/run.sh`).

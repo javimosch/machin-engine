@@ -9,7 +9,7 @@ extern "scene" {
   fn sc_stat(int) f64
 }
 
-func VERSION() (v) { v = "0.1.0" }
+func VERSION() (v) { v = "0.2.0" }
 
 func q(t) (s) { s = "'" + replace(t, "'", "'\\''") + "'" }
 
@@ -72,13 +72,19 @@ func parse_opts(a) (o) {
     }
 }
 
-func picture_size(o) (w, h, spp) {
+func picture_size(o, outdoor) (w, h, spp) {
     w = 1280
     h = 720
     spp = 128
     if o.quality == "draft" { w = 640 h = 360 spp = 32 }
     else if o.quality == "best" { w = 1920 h = 1080 spp = 256 }
     else if o.quality != "good" { cli_fail(85, "invalid_value", "--quality is draft, good or best, got: " + o.quality, "scene help-json") }
+    // outdoors the light is worked out, not gathered by chance: far fewer samples are enough
+    if outdoor {
+        spp = 16
+        if o.quality == "draft" { spp = 4 }
+        if o.quality == "best" { spp = 36 }
+    }
     if len(o.size) > 0 {
         wh := split(o.size, "x")
         if len(wh) != 2 { cli_fail(85, "invalid_value", "--size wants WxH, got: " + o.size, "scene help-json") }
@@ -125,7 +131,10 @@ func save_snap(path, p, size) {
     if write_file_raw(path, p, size) < 0 { cli_fail(92, "not_found", "cannot write " + path, "") }
 }
 
-func counts(sc) (s) { s = ",\"prims\":" + str(g_nprims) + ",\"lights\":" + str(len(g_lights)) + ",\"windows\":" + str(len(g_wins)) }
+func counts(sc) (s) {
+    s = ",\"prims\":" + str(g_nprims) + ",\"lights\":" + str(len(g_lights)) + ",\"windows\":" + str(len(g_wins))
+    if g_outdoor { s = s + ",\"outdoor\":true,\"eye\":[" + str(sc.cam.x) + "," + str(sc.cam.y) + "," + str(sc.cam.z) + "],\"ground_under_eye\":" + str(ground_h(sc.cam.x, sc.cam.z)) }
+}
 
 // ---------- the test PC ----------
 type Far struct {
@@ -177,9 +186,16 @@ func shader_dir() (d) {
     if len(d) == 0 { d = home_dir() + "/scene.d" }
 }
 
+// does a snapshot file hold a land? (bit 4 of its flags, word 10)
+func snap_outdoor(path) (y) {
+    p, n := mmap_file(path)
+    y = n >= 256 && (peek_u32(p, 40) & 4) != 0
+}
+
 // draws a snapshot on this machine; the result's fields, or a typed error
 func draw_here(snap, out, w, h, spp) (fields) {
     spv := shader_dir() + "/still.spv"
+    if snap_outdoor(snap) { spv = shader_dir() + "/outdoor.spv" }
     if len(read_file_bytes(spv)) == 0 { cli_fail(92, "not_found", "no shader " + spv + " (./build-scene.sh makes it)", "scene guide") }
     rc := sc_draw(snap, spv, out, w, h, spp, 92)
     if rc == 1 { cli_fail(105, "no_vulkan", "Vulkan did not start", "scene guide") }
@@ -220,10 +236,11 @@ func render(a) {
     o := parse_opts(a)
     if len(o.pos) != 1 { cli_fail(82, "missing_argument", "want one scene FILE", "scene help-json") }
     if len(o.out) == 0 { cli_fail(82, "missing_argument", "want -o OUT.jpg", "scene help-json") }
-    w, h, spp := picture_size(o)
+    w, h, spp := picture_size(o, false)
     t0 := now_ms()
     sc, p, size := load(o.pos[0])
     t1 := now_ms()
+    if g_outdoor { w, h, spp = picture_size(o, true) }
     f := far_from_env(o.local)
     reply := draw_snap(f, p, size, o.out, w, h, spp)
     println("{\"ok\":true,\"out\":" + json(o.out) + counts(sc) + ",\"compile_ms\":" + str(t1 - t0) + ",\"total_ms\":" + str(now_ms() - t0) + ",\"remote\":" + str(len(f.host) > 0) + ",\"draw\":" + reply + "}")
@@ -232,8 +249,8 @@ func render(a) {
 func draw(a) {
     o := parse_opts(a)
     if len(o.pos) != 1 || len(o.out) == 0 { cli_fail(82, "missing_argument", "want SNAPSHOT -o OUT.jpg", "scene help-json") }
-    w, h, spp := picture_size(o)
     if len(read_file_bytes(o.pos[0])) < 256 { cli_fail(92, "not_found", "no snapshot: " + o.pos[0], "scene compile") }
+    w, h, spp := picture_size(o, snap_outdoor(o.pos[0]))
     println("{\"ok\":true," + draw_here(o.pos[0], o.out, w, h, spp) + "}")
 }
 
@@ -307,6 +324,7 @@ func view(a) {
     said := ""
     if len(o.pos) == 1 {
         sc, p, size := load(o.pos[0])
+        if g_outdoor { cli_fail(85, "unsupported_scene", "view does not draw outdoor scenes yet (a scene with 'land'): use render", "scene render FILE -o a.jpg --quality draft") }
         // a small still first: the window takes its exposure and bounced light from it
         probe := draw_snap(f, p, size, f.tmp + "/probe.jpg", 128, 72, 16)
         ex := field(probe, ".exposure")
@@ -391,16 +409,19 @@ func push_cmd(a) {
     p2, n2 := pack_scene(s2)
     t0 := now_ms()
     reply := draw_snap(f, p2, n2, f.tmp + "/warm.jpg", 128, 72, 1)
+    s3, err3 := parse_scene("land flat\n", "")
+    p3, n3 := pack_scene(s3)
+    reply = draw_snap(f, p3, n3, f.tmp + "/warm.jpg", 128, 72, 1)
     println("{\"ok\":true,\"pushed\":" + json(from) + ",\"first_still_ms\":" + str(now_ms() - t0) + "}")
 }
 
 // ---------- what an agent reads ----------
 func help_json() (s) {
     s = "{\"version\":\"" + VERSION() + "\",\"tool\":\"scene\",\"output\":\"json\",\"env\":{\"SCENE_SSH\":\"Windows test PC for render and view (unset: this machine)\",\"SCENE_DIR\":\"the program's folder there\",\"SCENE_SHADERS\":\"shader folder, default scene.d beside the program\"},\"commands\":{"
-    s = s + "\"render\":{\"args\":[\"FILE\"],\"flags\":[\"-o OUT.jpg\",\"--quality draft|good|best\",\"--size WxH\",\"--spp N\",\"--local\"],\"desc\":\"the scene as a lit JPEG\"},"
-    s = s + "\"view\":{\"args\":[\"FILE?\"],\"flags\":[\"--shot OUT.png|jpg\",\"--stop\",\"--local\"],\"desc\":\"the same scene as a window to fly through; again with a changed file: the open window takes it\"},"
-    s = s + "\"check\":{\"args\":[\"FILE\"],\"flags\":[],\"desc\":\"parse only, no card\"},"
-    s = s + "\"parts\":{\"args\":[],\"flags\":[],\"desc\":\"the ready-made parts, their sizes and colours\"},"
+    s = s + "\"render\":{\"args\":[\"FILE\"],\"flags\":[\"-o OUT.jpg\",\"--quality draft|good|best\",\"--size WxH\",\"--spp N\",\"--local\"],\"desc\":\"the scene as a lit JPEG; samples a point for draft good best: 32 128 256 indoors, 4 16 36 outdoors\"},"
+    s = s + "\"view\":{\"args\":[\"FILE?\"],\"flags\":[\"--shot OUT.png|jpg\",\"--stop\",\"--local\"],\"desc\":\"the same scene as a window to fly through; again with a changed file: the open window takes it. Not for outdoor scenes (land) yet: exit 85 unsupported_scene\"},"
+    s = s + "\"check\":{\"args\":[\"FILE\"],\"flags\":[],\"desc\":\"parse only, no card; outdoors also gives the eye and the ground height under it\"},"
+    s = s + "\"parts\":{\"args\":[],\"flags\":[],\"desc\":\"the ready-made parts, their sizes and colours, and the outdoor lines\"},"
     s = s + "\"compile\":{\"args\":[\"FILE\"],\"flags\":[\"-o SNAPSHOT\"],\"desc\":\"the snapshot the shaders read\"},"
     s = s + "\"draw\":{\"args\":[\"SNAPSHOT\"],\"flags\":[\"-o OUT.jpg\",\"--quality\",\"--size WxH\",\"--spp N\"],\"desc\":\"a snapshot on this machine (what render runs on the test PC)\"},"
     s = s + "\"push\":{\"args\":[\"DIR?\"],\"flags\":[],\"desc\":\"copy the built Windows program to the test PC, once per build\"},"
@@ -421,6 +442,14 @@ func guide() {
         "PART at X Z | at X Y Z | ... on PART   [turn DEG] [size W H D] [color C] [color2 C] [style S] [seed N]",
         "mesh FILE.obj at X Y Z [scale K] [turn DEG] [color C] [gloss G]",
         "box/cylinder/sphere also take gloss G, emit E (it glows), round R and tilt DEG (box), top D (cylinder).",
+        "OUTDOORS: a 'land' line makes the file an outdoor scene (no room, wall, window or light lines). The land lines may stand anywhere in the file; everything else can stand 'on ground'.",
+        "land valley|hills|flat [width W] [side DEG] [rise H] [fall F] [mouth Z] [bend B] [rough R] [rock 0..1] [seed N]  (valley along z: floor width, slope and height of its sides, floor drops F m per 100 m north, sides end near z = mouth; hills: width = their size, rise = their height)",
+        "ridge from X Z to X Z [height H] [width W] [rock 0..1] [seed N] ; mountain at X Z [size LENGTH DEPTH] [height H] [turn DEG] [cliffs 0..1] [seed N]  (turn 0: long from east to west)",
+        "water level Y [color C] ; grass COLOUR [DRY] [BROWN] [patch 0..1] (ground colours, no blades) ; clouds [cover 0..1] [height M] [size M] [seed N] ; haze METRES [color C] (smaller = thicker, default 11000)",
+        "sun AZIMUTH ELEVATION STRENGTH [COLOUR] (default 235 32 about 5) ; sky COLOUR [STRENGTH] ; camera ... on ground (eye height above ground or water; aim with heading and pitch)",
+        "PART at X Z on ground ; mesh FILE.glb|obj at X Z on ground [scale K] (a .glb keeps its vertex colours unless color is given)",
+        "scatter rocks|stones COUNT [near X Z [RADIUS]] [size SMALLEST LARGEST] [seed N] [color C]  (without near: what the camera sees; rocks gather on rocky ground)",
+        "Water lies only where the ground is below it: in a valley, fall x mouth / 100 should be more than -level.",
         "Work: write the file, 'scene check', 'scene render f.scene -o a.jpg --quality draft', look, edit, render again."}
     parts := []string{}
     for _, x := range g { parts = append(parts, json(x)) }
@@ -439,7 +468,9 @@ func parts_cmd() {
         i = i + 2
         cols = append(cols, json(names[i]))
     }
-    println("{\"ok\":true,\"parts\":[" + join(rows, ",") + "],\"colors\":[" + join(cols, ",") + "]}")
+    lands := []string{}
+    for _, t := range []string{"land valley|hills|flat", "ridge from X Z to X Z height H width W", "mountain at X Z size L D height H cliffs C", "water level Y", "grass COLOUR DRY BROWN", "clouds cover C height M size M", "haze METRES", "scatter rocks|stones COUNT"} { lands = append(lands, json(t)) }
+    println("{\"ok\":true,\"parts\":[" + join(rows, ",") + "],\"colors\":[" + join(cols, ",") + "],\"outdoor_lines\":[" + join(lands, ",") + "]}")
 }
 
 func main() {

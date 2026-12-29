@@ -89,6 +89,8 @@ type Scene struct {
 
 var g_prims = []Prim{}
 var g_nprims = 0
+var g_tcol = 0          // raw memory, a word per primitive: a mesh triangle's own colour
+var g_outdoor = false
 var g_cap = 0
 var g_mats = []Mat{}
 var g_lights = []Light{}
@@ -103,13 +105,23 @@ func model_reset() {
     g_cap = 1024
     g_prims = make([]Prim, 0, g_cap)
     g_nprims = 0
+    if g_tcol == 0 { g_tcol = alloc(400000 * 4) }
+    g_outdoor = false
     g_mats = []Mat{}
     g_lights = []Light{}
     g_wins = []Window{}
     place(0.0, 0.0, 0.0, 0.0)
 }
 
+// a triangle with a colour of its own (flags 8)
+func push_tri(p, col) {
+    if g_nprims >= 400000 { return }
+    poke_u32(g_tcol, g_nprims * 4, col)
+    push_prim(p)
+}
+
 func push_prim(p) {
+    if g_nprims >= 400000 { return }
     if g_nprims == g_cap {
         g_cap = g_cap * 2
         more := make([]Prim, 0, g_cap)

@@ -1,0 +1,14 @@
+# the rocks 'scatter' uses. Made with bocage (https://github.com/javimosch/bocage):
+#   bocage make rocks.bg --out . --variants 2   (only the _1 shapes are kept: the repo stays small)
+rock crag
+  preset boulder
+  color 0.45 0.44 0.41
+rock ledge
+  preset slab
+  color 0.43 0.42 0.40
+rock stone
+  preset pebble
+  color 0.47 0.45 0.42
+rock menhir
+  preset spire
+  color 0.46 0.44 0.40

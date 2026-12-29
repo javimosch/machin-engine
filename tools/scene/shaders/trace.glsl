@@ -13,6 +13,7 @@ struct Hit {
     int flags;       // of the primitive
     vec3 local;      // where on the primitive, in its own axes (room surfaces: world)
     vec3 half_;      // its half sizes
+    uint rgb;        // a mesh triangle's own colour (flags 8): the square root of each, a byte each
 };
 
 struct Surface {
@@ -141,7 +142,7 @@ bool prim(uint p, vec3 ro, vec3 rd, float tmin, inout Hit h) {
         if (t < tmin || t > h.t) return false;
         n = normalize(cross(e1, e2));
         if (dot(n, rd) > 0.0) n = -n;
-        h.t = t; h.n = n; h.mat = int(w >> 16); h.flags = int((w >> 8) & 255u); h.local = ro + rd * t; h.half_ = vec3(1.0);
+        h.t = t; h.n = n; h.mat = int(w >> 16); h.flags = int((w >> 8) & 255u); h.local = ro + rd * t; h.half_ = vec3(1.0); h.rgb = s[p + 1u];
         return true;
     }
     float cy = F(p + 2u), sy = F(p + 3u), ct = F(p + 7u), st = F(p + 11u);
@@ -301,6 +302,10 @@ Surface surface(Hit h, vec3 p) {
     uint m = s[7] + uint(h.mat) * 8u;
     Surface o;
     o.albedo = V(m);
+    if ((h.flags & 8) != 0) {
+        vec3 c = vec3(uvec3(h.rgb, h.rgb >> 8u, h.rgb >> 16u) & 255u) / 255.0;
+        o.albedo = c * c;
+    }
     o.gloss = F(m + 3u);
     o.emit = V(m + 4u);
     uint pat = s[m + 7u];

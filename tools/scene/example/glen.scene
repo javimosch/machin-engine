@@ -1,0 +1,23 @@
+# outdoors: a ring of old stones on the floor of a glen that opens onto a loch, early light from the east
+#   scene render tools/scene/example/glen.scene -o glen.jpg --quality draft
+land valley width 100 side 25 rise 150 fall 3.5 mouth 600 bend 34 rock 0.5 seed 11
+ridge from 230 300 to 70 470 height 46 width 110 rock 0.3 seed 2
+water level -10
+mountain at 520 2100 size 1500 800 turn -28 height 360 cliffs 0.85 seed 5
+mountain at -700 3300 size 2600 1200 turn 14 height 430 cliffs 0.4 seed 9
+clouds cover 0.45 height 1100 size 620 seed 6
+haze 7500
+sun 112 27 6.5
+
+camera eye -22 7 -6 heading 11 pitch -4 lens 27 on ground
+
+# the ring: bocage's standing stones and one that has fallen
+mesh ../rocks/menhir_1.glb at -33.5 33 on ground scale 1.7 turn 20
+mesh ../rocks/menhir_1.glb at -28.5 37 on ground scale 1.3 turn 140
+mesh ../rocks/menhir_1.glb at -22.5 35.5 on ground scale 1.45 turn 250
+mesh ../rocks/menhir_1.glb at -21.5 29.5 on ground scale 1.05 turn 80
+mesh ../rocks/menhir_1.glb at -26 25.5 on ground scale 1.25 turn 310
+box at -32 27 on ground size 2.6 0.55 0.9 round 0.26 turn 30 color #6d6a63
+
+scatter rocks 600 seed 2
+scatter stones 260 seed 5

@@ -43,6 +43,26 @@ line 'bloom threshold x' 'not a number'
 line 'bloom radius 99' "'radius' is from"
 line 'bloom color red' "bloom does not take 'color'"
 printf 'room 4 4 2.6\nbloom\nbloom\n' > "$T/bad.scene"; o=$("$S" check "$T/bad.scene"); echo "$o" | grep -q "line 3: one 'bloom' line" || fail "two bloom lines: $o"
+# shapes: kept once, copies are one small record each; errors name their line
+printf 'room 6 6 3\ndefine stool\n  cylinder at 0 0 size 0.34 0.04 color red\n  box at 0 0 size 0.05 0.45 0.05\nend\nplace stool at 0 0\nmug on stool at 0 0\nplace stool at 1 1 turn 30 scale 1.5\n' > "$T/d.scene"
+o=$("$S" check "$T/d.scene") || fail "shapes: $o"
+echo "$o" | grep -q '"copies":2,"shapes":1' || fail "shapes: $o"
+sline(){ printf 'room 4 4 2.6\n%b\n' "$1" > "$T/bad.scene"; o=$("$S" check "$T/bad.scene"); [ $? -eq 85 ] && echo "$o" | grep -q "line $2: $3" || fail "shape line: $1 -> $o"; }
+sline 'place oak at 0 0' 2 "no shape 'oak'"
+sline 'end' 2 "'end' without 'define'"
+sline 'define a\nbox at 0 0' 2 "'define a' has no 'end'"
+sline 'define a\nend' 3 "'define a' has nothing in it"
+sline 'define box\nend' 2 "'box' cannot name a shape"
+sline 'define a\nbox at 0 0\nend\ndefine a' 5 "'a' is defined twice"
+sline 'define a\nsun 0 30 3' 3 "'sun' cannot stand inside 'define'"
+sline 'define a\nbox at 0 0 on ground' 3 "'on ground' is for"
+sline 'define a\nbox at 0 0\nend\nplace a at 0 0 scale 0' 5 "'scale' is from"
+{ echo 'land flat'; echo 'define heap'; echo 'box at 0 0'; echo end; i=0; while [ $i -lt 26 ]; do echo 'scatter heap 4000 near 0 60 50'; i=$((i+1)); done; } > "$T/many.scene"
+o=$("$S" check "$T/many.scene"); [ $? -eq 85 ] && echo "$o" | grep -q 'line 30: too many copies' || fail "the limit of copies: $o"
+# the same tree twice is kept once; many trees stay far under the limit of pieces
+printf 'land flat\nscatter pines 300 near 0 60 80 seed 2\ncamera eye 0 3 0 on ground\n' > "$T/f.scene"
+o=$("$S" check "$T/f.scene") || fail "a wood: $o"
+[ "$(echo "$o" | sed 's/.*"prims":\([0-9]*\).*/\1/')" -lt 100000 ] || fail "a wood of 300 pines is not shared: $o"
 # outdoors
 O=tools/scene/example/glen.scene
 o=$("$S" check $O) || fail "outdoor check: $o"
@@ -78,6 +98,7 @@ printf 'v -1 0 -1\nv 1 0 -1\nv 1 0 1\nv -1 0 1\nv 0 1 0\nf 1 2 5\nf 2 3 5\nf 3/1
 o=$("$S" check "$T/all.scene") || fail "all parts: $o"
 o=$("$S" check "$T/h.scene") || fail "things on the ground: $o"
 # stills: a JPEG, and the same one twice
+o=$("$S" render "$T/d.scene" -o "$T/d.jpg" --size 128x72 --spp 1) || fail "render shapes: $o"
 o=$("$S" render "$T/all.scene" -o "$T/all.jpg" --size 128x72 --spp 1) || fail "render all parts: $o"
 o=$("$S" render "$E" -o "$T/a.jpg" --size 160x90 --spp 2) || fail "render: $o"
 echo "$o" | grep -q '"remote":false' || fail "render: $o"

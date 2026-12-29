@@ -301,6 +301,68 @@ func put_mesh(m, x, y, z, k, rx, ry, rz, ux, uy, uz, fx, fy, fz, mat, flags, tin
     }
 }
 
+// scatter NAME COUNT [near X Z [RADIUS]] [scale SMALLEST LARGEST] [seed N]: copies of a defined shape on the ground,
+// each turned its own way; not in water, on bare rock, on a face or on top of the camera
+func scatter_shape(cam, id, name) {
+    n := int(num_in("the count", number(g_pos[1]), 1.0, 4000.0))
+    lo := 0.85
+    hi := 1.15
+    if given("scale") {
+        of := numbers(words("scale"))
+        if len(of) != 2 || of[0] < 0.01 || of[1] < of[0] || of[1] > 100.0 { bad("scatter " + name + ": scale SMALLEST LARGEST, from 0.01 to 100") return }
+        lo = of[0]
+        hi = of[1]
+    }
+    near := false
+    cx := cam.x
+    cz := cam.z
+    radius := 420.0
+    if given("near") {
+        v := numbers(words("near"))
+        if len(v) < 2 || len(v) > 3 { bad("'near' wants X Z [RADIUS]") return }
+        near = true
+        cx = v[0]
+        cz = v[1]
+        radius = 30.0
+        if len(v) == 3 { radius = num_in("'near' radius", v[2], 1.0, 3000.0) }
+    }
+    seed := int(one("seed", float(g_line)))
+    if len(g_perr) > 0 { return }
+    sh := g_shapes[id]
+    wide := fmax(fmax(sh.hi[0], 0.0 - sh.lo[0]), fmax(sh.hi[2], 0.0 - sh.lo[2]))
+    placed := 0
+    a := 0
+    while placed < n && a < n * 80 {
+        a = a + 1
+        r := radius * sqrt(nhash(a, 1, seed))
+        ang := nhash(a, 2, seed) * 6.2831853
+        if !near { ang = rad(cam.heading) + (nhash(a, 2, seed) - 0.5) * 2.0 * atan2(22.0, cam.lens) }
+        x := cx + r * sin(ang)
+        z := cz + r * cos(ang)
+        h, rocky := ground_at(x, z)
+        if g_land.water && h < g_land.level + 0.1 { continue }
+        if rocky > 0.35 { continue }
+        if absf(ground_h(x - 2.0, z) - ground_h(x + 2.0, z)) + absf(ground_h(x, z - 2.0) - ground_h(x, z + 2.0)) > 4.4 { continue }
+        k := lo + (hi - lo) * nhash(a, 3, seed)
+        dx := x - cam.x
+        dz := z - cam.z
+        if sqrt(dx * dx + dz * dz) < wide * k + 1.0 { continue }
+        stand(id, []float{x, h, z}, nhash(a, 6, seed) * 360.0, k)
+        placed = placed + 1
+        if pieces() > 380000 { bad("too many things (scatter less)") return }
+    }
+}
+
+// a mesh as a shape in its own coordinates, made once for each key
+func mesh_shape(key, m, mat, flags, tint) (id) {
+    if !has(g_shape_key, key) {
+        begin_shape()
+        put_mesh(m, 0.0, 0.0, 0.0, 1.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, mat, flags, tint)
+        g_shape_key[key] = end_shape()
+    }
+    id = g_shape_key[key]
+}
+
 // ---------- scatter ----------
 var g_rocks = []TriMesh{}    // 3 kinds of shape x 3 levels of detail: crag, ledge, stone
 
@@ -326,9 +388,13 @@ func scatter_line(cam) {
     positionals("scatter", 2, 2)
     if len(g_perr) > 0 { return }
     what := g_pos[0]
+    if has(g_defined, what) {
+        scatter_shape(cam, g_defined[what], what)
+        return
+    }
     if what == "grass" { bad("no grass blades yet: the ground's colours are the 'grass' line; scatter is rocks or stones") return }
     woody := tree_kind(what) >= 0 && has_suffix(what, "s")
-    if what != "rocks" && what != "stones" && !woody { bad("scatter is rocks, stones, pines, birches or bushes") return }
+    if what != "rocks" && what != "stones" && !woody { bad("scatter is rocks, stones, pines, birches, bushes or a shape defined above") return }
     n := int(num_in("the count", number(g_pos[1]), 1.0, 4000.0))
     stones := what == "stones"
     lo := 0.6
@@ -458,8 +524,10 @@ func scatter_line(cam) {
         fy := rz * ux - rx * uz
         fz := rx * uy - ry * ux
         sink := 0.28 + 0.2 * nhash(a, 9, seed)
-        put_mesh(m, x, h - m.tall * k * sink, z, k, rx, ry, rz, ux, uy, uz, fx, fy, fz, mat, 8, tint)
+        key := "rock " + str(kind * 3 + lod) + " " + str(mat)
+        for _, tone := range tint { key = key + " " + str(tone) }
+        put_copy(mesh_shape(key, m, mat, 8, tint), []float{x, h - m.tall * k * sink, z}, []float{rx, ry, rz}, []float{ux, uy, uz}, []float{fx, fy, fz}, []float{k, k, k})
         placed = placed + 1
-        if g_nprims > 380000 { bad("too many things (scatter less)") return }
+        if pieces() > 380000 { bad("too many things (scatter less)") return }
     }
 }

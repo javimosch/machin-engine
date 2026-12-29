@@ -8,6 +8,7 @@ var g_keys = []string{}
 var g_vals = []string{}    // one string per key, its words separated by spaces
 var g_used = []bool{}
 var g_tops = make(map[string]float)
+var g_defined = make(map[string]int)    // the shapes of the file's 'define' blocks
 
 func bad(why) { if len(g_perr) == 0 { g_perr = "line " + str(g_line) + ": " + why } }
 
@@ -366,15 +367,28 @@ func mesh_line(scenedir) {
     k := positive("scale", 1.0)
     place(p[0], p[1], p[2], one("turn", 0.0))
     if has_suffix(path, ".glb") {
-        m, err := read_glb(path)
-        if len(err) > 0 { bad(g_pos[0] + ": " + err) return }
         // its own vertex colours unless a colour is given; the front, +z, turns to face -z
         own := !given("color")
         flags := 0
         if own { flags = 8 }
         col := []float{1.0, 1.0, 1.0}
         if !own { col = finish_key("color", "grey") }
-        put_mesh(m, p[0], p[1], p[2], k, 0.0 - cos(rad(g_turn)), 0.0, sin(rad(g_turn)), 0.0, 1.0, 0.0, 0.0 - sin(rad(g_turn)), 0.0, 0.0 - cos(rad(g_turn)), paint(col, one("gloss", 0.2), 9), flags, []float{})
+        mat := paint(col, one("gloss", 0.2), 9)
+        cs := cos(rad(g_turn))
+        sn := sin(rad(g_turn))
+        // the file is read and its triangles kept once, however often it stands
+        key := "mesh " + str(mat) + " " + str(flags) + " " + path
+        m := TriMesh{[]float{}, []int{}, 0.0, 0.0}
+        if g_recording || !has(g_shape_key, key) {
+            m2, err := read_glb(path)
+            if len(err) > 0 { bad(g_pos[0] + ": " + err) return }
+            m = m2
+        }
+        if g_recording {
+            put_mesh(m, p[0], p[1], p[2], k, 0.0 - cs, 0.0, sn, 0.0, 1.0, 0.0, 0.0 - sn, 0.0, 0.0 - cs, mat, flags, []float{})
+        } else {
+            put_copy(mesh_shape(key, m, mat, flags, []float{}), p, []float{0.0 - cs, 0.0, sn}, []float{0.0, 1.0, 0.0}, []float{0.0 - sn, 0.0, 0.0 - cs}, []float{k, k, k})
+        }
         return
     }
     text := read_file(path)
@@ -502,6 +516,70 @@ func part_line(sc, k) {
     g_tops[k.name] = p[1] + s[1]
 }
 
+func is_part(ks, name) (ok) {
+    ok = false
+    for _, k := range ks { if k.name == name { ok = true } }
+}
+
+// define NAME: what follows, up to 'end', is one shape around its own 0 0 0, for 'place' and 'scatter'
+func define_line(ks) (name, tops) {
+    name = ""
+    tops = g_tops
+    positionals("define", 1, 1)
+    if len(g_perr) > 0 { return }
+    name = g_pos[0]
+    for _, w := range split("room wall floor ceiling window sun sky light camera bloom mesh scatter place define end material rocks stones grass pines birches bushes ground", " ") {
+        if w == name { bad("'" + name + "' cannot name a shape") return }
+    }
+    if is_part(ks, name) || is_land_line(name) || is_key(name) || tree_kind(name) >= 0 { bad("'" + name + "' cannot name a shape") return }
+    if has(g_defined, name) { bad("'" + name + "' is defined twice") return }
+    g_tops = make(map[string]float)
+    g_tops["floor"] = 0.0
+    begin_shape()
+}
+
+// a copy of a defined shape, its own 0 0 0 at p, turned and scaled
+func stand(id, p, turn, k) {
+    cs := cos(rad(turn))
+    sn := sin(rad(turn))
+    r := []float{cs, 0.0, 0.0 - sn}
+    f := []float{sn, 0.0, cs}
+    put_copy(id, p, r, []float{0.0, 1.0, 0.0}, f, []float{k, k, k})
+    // its lamps come with it
+    for _, l := range g_shapes[id].lights {
+        x := p[0] + (r[0] * l.x + f[0] * l.z) * k
+        z := p[2] + (r[2] * l.x + f[2] * l.z) * k
+        g_lights = append(g_lights, Light{l.kind, l.r, l.g, l.b, x, p[1] + l.y * k, z, l.rad * k,
+            (r[0] * l.ux + f[0] * l.uz) * k, l.uy * k, (r[2] * l.ux + f[2] * l.uz) * k,
+            (r[0] * l.vx + f[0] * l.vz) * k, l.vy * k, (r[2] * l.vx + f[2] * l.vz) * k})
+    }
+}
+
+// place NAME at X Z | at X Y Z [on ground|PART] [turn DEG] [scale S]
+func place_line() {
+    positionals("place", 1, 1)
+    if len(g_perr) > 0 { return }
+    name := g_pos[0]
+    if !has(g_defined, name) { bad("no shape '" + name + "' defined above this line") return }
+    dy := 0.0
+    grounded := false
+    if given("on") {
+        o := word("on", "")
+        if o == "ground" { grounded = true }
+        else if has(g_tops, o) { dy = g_tops[o] }
+        else { bad("'on " + o + "': no " + o + " above this line") return }
+    }
+    p := at_key(dy)
+    if grounded { p[1] = p[1] + ground_h(p[0], p[2]) }
+    turn := one("turn", 0.0)
+    k := one("scale", 1.0)
+    if k < 0.01 || k > 100.0 { bad("'scale' is from 0.01 to 100") return }
+    if len(g_perr) > 0 { return }
+    id := g_defined[name]
+    stand(id, p, turn, k)
+    g_tops[name] = p[1] + g_shapes[id].hi[1] * k
+}
+
 // splits a line into g_pos (without its first word) and keys; the first word, "" for an empty line
 func line_name(line) (name) {
     name = ""
@@ -599,6 +677,10 @@ func parse_scene(text, scenedir) (sc, err) {
     g_line = 0
     g_tops = make(map[string]float)
     g_tops["floor"] = 0.0
+    g_defined = make(map[string]int)
+    def_name := ""
+    def_line := 0
+    def_tops := make(map[string]float)
     wall := paint([]float{0.89, 0.87, 0.83}, 0.0, 9)
     sc = Scene{0.0, 0.0, 0.0, []int{wall, wall, wall, wall}, paint([]float{0.6, 0.45, 0.3}, 0.45, 1), paint([]float{0.95, 0.94, 0.93}, 0.0, 9), Camera{0.0, 1.5, 0.0 - 2.0, 0.0, 0.0, 0.0, 28.0, 0.0}, false, false, []float{0.0, 1.0, 0.0}, []float{0.0, 0.0, 0.0}, []float{2.2, 3.0, 4.6}, []float{4.6, 4.7, 4.9}, []float{0.9, 0.85, 0.72}}
     ks := kinds()
@@ -621,9 +703,27 @@ func parse_scene(text, scenedir) (sc, err) {
         g_line = g_line + 1
         name := line_name(line)
         if len(g_perr) > 0 { break }
+        if g_recording && name != "" && name != "material" && name != "end" && name != "mesh" && !is_part(ks, name) {
+            bad("'" + name + "' cannot stand inside 'define': parts and meshes only, then 'end'")
+            break
+        }
+        if g_recording && given("on") && len(g_vals) > 0 && word("on", "") == "ground" { bad("'on ground' is for 'place' and 'scatter', not inside 'define'") break }
+        if g_recording && name == "tower" { bad("a tower stands on its own ground: not inside 'define'") break }
         if name == "" || name == "material" || is_land_line(name) || (name == "camera" && g_outdoor) { continue }
         if g_outdoor && (name == "room" || name == "wall" || name == "floor" || name == "ceiling" || name == "window" || name == "light") { bad("'" + name + "' is for a room or an indoor scene, not one with 'land'") break }
-        if name == "scatter" {
+        if name == "define" {
+            def_name, def_tops = define_line(ks)
+            def_line = g_line
+        } else if name == "end" {
+            positionals("end", 0, 0)
+            if !g_recording { bad("'end' without 'define'") break }
+            if len(g_perr) > 0 { break }
+            if g_nprims == 0 { bad("'define " + def_name + "' has nothing in it") break }
+            g_defined[def_name] = end_shape()
+            g_tops = def_tops
+        } else if name == "place" {
+            place_line()
+        } else if name == "scatter" {
             if !g_outdoor { bad("'scatter' needs a 'land' line") break }
             scatter_line(sc.cam)
         } else if name == "room" {
@@ -686,7 +786,13 @@ func parse_scene(text, scenedir) (sc, err) {
         }
         unused_check(name)
         if len(g_perr) > 0 { break }
-        if g_nprims > 300000 { bad("too many things") break }
+        if pieces() > 300000 { bad("too many things (at most 300000 pieces; a shape placed again is one more piece)") break }
+        if len(g_inst) > 100000 { bad("too many copies (at most 100000)") break }
+        if len(g_shapes) > 1000 { bad("too many shapes (at most 1000)") break }
+    }
+    if len(g_perr) == 0 && g_recording {
+        g_line = def_line
+        bad("'define " + def_name + "' has no 'end'")
     }
     if len(g_perr) == 0 && g_outdoor {
         if !sun_given {

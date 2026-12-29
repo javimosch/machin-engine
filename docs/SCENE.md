@@ -47,6 +47,31 @@ Parts: `desk table chair monitor laptop keyboard shelf plank lamp plant sofa arm
 
 Exposure is automatic; `exposure` moves it by stops.
 
+## Shapes and copies
+
+```
+define stool
+  cylinder at 0 0 size 0.34 0.04 color oak
+  box at 0 0 size 0.05 0.45 0.05 color charcoal
+end
+place stool at -1 0.5
+place stool at 0.6 0.5 turn 60 scale 1.2
+mug on stool at 0.6 0.5
+```
+
+`define NAME`, part and `mesh` lines around the shape's own 0 0 0 (`on desk` works among them), `end`. Then:
+
+| Line | Meaning |
+| --- | --- |
+| `place NAME at X Z \| at X Y Z [on ground\|PART] [turn DEG] [scale S]` | a copy; `S` from 0.01 to 100 |
+| `scatter NAME COUNT [near X Z [RADIUS]] [scale SMALLEST LARGEST] [seed N]` | outdoors: copies on the ground, each turned its own way (`scale 0.85 1.15`); not in water, on bare rock or on a face |
+
+A shape is defined above the lines that place it. `place`, `scatter`, `light`, `window`, `tower`, `on ground` and another `define` cannot stand inside; a shape's lamps come with every copy, and a `tree` inside one is built into it. Materials, patterns and shadows are those of the same parts written out by hand; wood grain turns with the copy.
+
+A room with no copy in it is drawn by the same walk as before; one with copies by a second build of the shaders. A shape is kept once, with its own tree of boxes, and a copy is one record of 64 bytes among the other things of the world (the ray is turned into the shape's coordinates and walks its tree). The same is done, without asking, for repeated `.glb` meshes (one shape a file and colour), scattered rocks (one a mesh, stone and tint), and trees: three ready shapes a kind, detail and tint (more for a tree several times taller or shorter than usual), scaled to each tree's height. Two trees of a scatter may therefore share their leaves; their places, heights, widths and turns are their own.
+
+The limits, each named with its line when a file passes it: **300,000 pieces** (a part's box, a mesh triangle, a copy; a shape's own pieces count once however often it stands), **100,000 copies**, **1000 shapes**. A `scatter` line places at most 4000.
+
 ## Materials
 
 ```
@@ -107,7 +132,7 @@ The land lines may stand anywhere in the file; they are read first.
 
 A `mesh` may also be a `.glb` file (indoors too): it keeps its vertex colours unless `color` is given; node transforms and textures are not read.
 
-The compiler (`32_land.src`) turns the land lines into two height grids of 1024 x 1024 cells, 1.25 m around the camera and 12 m out to the horizon, in under a second: that is why a snapshot is about 9 MB. `shaders/outdoor.comp` marches them: one sun with soft shadows, light from the sky, cloud shade, water with one reflection, haze. That is `shaders/outdoor.glsl`, shared with the window. Grass blades are not stored: each cell of ground a ray crosses makes its tuft from its place. Trees and the tower are triangles in the tree of boxes; a tree near the camera has small leaves strewn over the model's crown (a few thousand triangles each, at most 380000 in a scene). The light is computed rather than traced by chance, so `draft`, `good`, `best` take 4, 16 and 36 samples a point and nothing is smoothed. Exposure is fixed; `exposure` moves it.
+The compiler (`32_land.src`) turns the land lines into two height grids of 1024 x 1024 cells, 1.25 m around the camera and 12 m out to the horizon, in under a second: that is why a snapshot is about 9 MB. `shaders/outdoor.comp` marches them: one sun with soft shadows, light from the sky, cloud shade, water with one reflection, haze. That is `shaders/outdoor.glsl`, shared with the window. Grass blades are not stored: each cell of ground a ray crosses makes its tuft from its place. Trees and the tower are triangles in the tree of boxes; a tree near the camera has small leaves strewn over the model's crown (a few thousand triangles in each ready shape; see [Shapes and copies](#shapes-and-copies)). The light is computed rather than traced by chance, so `draft`, `good`, `best` take 4, 16 and 36 samples a point and nothing is smoothed. Exposure is fixed; `exposure` moves it.
 
 The window (`view`) draws an outdoor scene with the same shading, one ray a point, shorter walks for shadows and clouds, and blades to 0.8 of `range`: it is grainier than the still. It flies at 12 m/s. The ground is detailed only around where the file's camera stands (1.25 m cells over 1.3 km, 12 m beyond), and trees keep the level of detail chosen for that camera.
 

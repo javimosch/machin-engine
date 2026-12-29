@@ -45,6 +45,9 @@ spv tools/scene/shaders/outdoor.comp "$DIR/scene.d/outdoor.spv"
 # the same two with materials: scenes without any keep the plain ones
 spv tools/scene/shaders/still.comp "$DIR/scene.d/still_tex.spv" -DTEXTURED
 spv tools/scene/shaders/outdoor.comp "$DIR/scene.d/outdoor_tex.spv" -DTEXTURED
+# rooms in which something stands as a copy of a shape ('define', a mesh used in a room)
+spv tools/scene/shaders/still.comp "$DIR/scene.d/still_copies.spv" -DCOPIES
+spv tools/scene/shaders/still.comp "$DIR/scene.d/still_tex_copies.spv" -DTEXTURED -DCOPIES
 # the 'bloom' line's passes, and the window's uniforms to which 'scene view' adds it
 spv engine/vk/bloom.comp "$DIR/scene.d/bloom.spv"
 cp tools/scene/view/uniforms.txt "$DIR/scene.d/view.uniforms"
@@ -61,12 +64,16 @@ build "$T/sceneview.mfl" "$DIR/scene.view/sceneview$EXE" "-lgdi32"
 spv tools/scene/shaders/view.vert "$DIR/scene.view/shaders/trace.vert.spv"
 spv tools/scene/shaders/view.frag "$DIR/scene.view/shaders/plain.frag.spv"
 spv tools/scene/shaders/view.frag "$DIR/scene.view/shaders/tex.frag.spv" -DTEXTURED
+spv tools/scene/shaders/view.frag "$DIR/scene.view/shaders/plain_copies.frag.spv" -DCOPIES
+spv tools/scene/shaders/view.frag "$DIR/scene.view/shaders/tex_copies.frag.spv" -DTEXTURED -DCOPIES
 # and the window on outdoor scenes
 spv tools/scene/shaders/view_out.frag "$DIR/scene.view/shaders/out.frag.spv"
 spv tools/scene/shaders/view_out.frag "$DIR/scene.view/shaders/out_tex.frag.spv" -DTEXTURED
 # the same four giving linear light, for scenes with a 'bloom' line
 spv tools/scene/shaders/view.frag "$DIR/scene.view/shaders/bloom_plain.frag.spv" -DLINEAR
 spv tools/scene/shaders/view.frag "$DIR/scene.view/shaders/bloom_tex.frag.spv" -DLINEAR -DTEXTURED
+spv tools/scene/shaders/view.frag "$DIR/scene.view/shaders/bloom_plain_copies.frag.spv" -DLINEAR -DCOPIES
+spv tools/scene/shaders/view.frag "$DIR/scene.view/shaders/bloom_tex_copies.frag.spv" -DLINEAR -DTEXTURED -DCOPIES
 spv tools/scene/shaders/view_out.frag "$DIR/scene.view/shaders/bloom_out.frag.spv" -DLINEAR
 spv tools/scene/shaders/view_out.frag "$DIR/scene.view/shaders/bloom_out_tex.frag.spv" -DLINEAR -DTEXTURED
 spv engine/vk/bloom.comp "$DIR/scene.view/shaders/bloom.comp.spv"

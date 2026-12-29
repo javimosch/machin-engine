@@ -7,6 +7,7 @@ layout(location = 0) out vec4 colour;
 layout(std140, set = 0, binding = 0) uniform U { vec3 eye, cf, cr, cu, fov; } u;     // fov: tx, ty, shift
 #define SNAP 8
 #define TEXB 9
+#define COPIES             // trees and rocks stand as copies of a few shapes
 #include "trace.glsl"
 #define SHADOW_STEPS 48
 #define CLOUD_STEPS 14

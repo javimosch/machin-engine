@@ -6,6 +6,7 @@ layout(local_size_x = 8, local_size_y = 8) in;
 layout(std430, binding = 0) buffer Out { uint px[]; };
 #define SNAP 1
 #define TEXB 3
+#define COPIES             // trees and rocks stand as copies of a few shapes
 #include "trace.glsl"
 layout(std430, binding = 2) buffer Work { vec4 wk[]; };
 layout(push_constant) uniform Push { int w, h, tx, ty, base, spp, pass, step_; float exposure; int src; } pc;

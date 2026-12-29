@@ -2,12 +2,12 @@
 // Pure: no window, no graphics. Lengths are metres, y up, heading 0 looks along +z and grows to the right.
 
 // kind: 0 box (rounded by rnd), 1 capped cone or cylinder (b = bottom radius, half height, top radius),
-// 2 ellipsoid (b = radii), 3 triangle (a = corner, b and c = edges)
+// 2 ellipsoid (b = radii), 3 triangle (a = corner, b and c = edges), 4 a copy of a shape (mat = which of g_inst)
 type Prim struct {
     kind int
     flags int         // 1 casts no shadow, 2 its glow is already in the light list, 4 metal
     mat int
-    rnd float
+    rnd float         // a mesh triangle with a colour of its own (flags 8): that colour, packed
     yaw float
     tilt float
     ax float
@@ -87,9 +87,34 @@ type Scene struct {
     gnd []float       // the ground seen outside
 }
 
-var g_prims = []Prim{}
+// a shape is kept once, in its own coordinates, with its own tree of boxes; a copy of it is one small record
+type Shape struct {
+    prims []Prim
+    lights []Light    // what a defined shape's lamps give: added again at every copy
+    lo []float        // its bounds
+    hi []float
+}
+
+// a copy: which shape, the world into the shape's coordinates (three rows of four), and its bounds in the world
+type Inst struct {
+    shape int
+    inv []float
+    lo []float
+    hi []float
+}
+
+var g_prims = []Prim{}   // what stands in the world; while a shape is being made, what is in it
 var g_nprims = 0
-var g_tcol = 0          // raw memory, a word per primitive: a mesh triangle's own colour
+var g_shapes = []Shape{}
+var g_shape_key = make(map[string]int)     // the ready shapes made so far, by what they were made from
+var g_inst = []Inst{}
+var g_in_shapes = 0      // pieces held in shapes
+var g_recording = false
+var g_kept = []Prim{}    // the world's pieces while a shape is being made
+var g_kept_n = 0
+var g_kept_cap = 0
+var g_kept_lights = 0
+var g_kept_place = []float{}
 var g_outdoor = false
 var g_bloom = 0.0       // strength of the 'bloom' line; 0 = none
 var g_bloom_at = 1.5    // its threshold, in exposed light (1 is near white)
@@ -108,7 +133,11 @@ func model_reset() {
     g_cap = 1024
     g_prims = make([]Prim, 0, g_cap)
     g_nprims = 0
-    if g_tcol == 0 { g_tcol = alloc(400000 * 4) }
+    g_shapes = []Shape{}
+    g_shape_key = make(map[string]int)
+    g_inst = []Inst{}
+    g_in_shapes = 0
+    g_recording = false
     g_outdoor = false
     g_bloom = 0.0
     g_mats = []Mat{}
@@ -117,15 +146,21 @@ func model_reset() {
     place(0.0, 0.0, 0.0, 0.0)
 }
 
+// pieces held in all: in the world and in the shapes, each shape counted once however often it stands
+func pieces() (n) {
+    n = g_nprims + g_in_shapes
+    if g_recording { n = n + g_kept_n }
+}
+
 // a triangle with a colour of its own (flags 8)
 func push_tri(p, col) {
-    if g_nprims >= 400000 { return }
-    poke_u32(g_tcol, g_nprims * 4, col)
-    push_prim(p)
+    q := p
+    q.rnd = float(col)
+    push_prim(q)
 }
 
 func push_prim(p) {
-    if g_nprims >= 400000 { return }
+    if pieces() >= 400000 { return }
     if g_nprims == g_cap {
         g_cap = g_cap * 2
         more := make([]Prim, 0, g_cap)
@@ -134,6 +169,82 @@ func push_prim(p) {
     }
     g_prims = append(g_prims, p)
     g_nprims = g_nprims + 1
+}
+
+// ---------- shapes ----------
+// from here what is built goes into a new shape, around its own 0 0 0, until end_shape
+func begin_shape() {
+    g_kept = g_prims
+    g_kept_n = g_nprims
+    g_kept_cap = g_cap
+    g_kept_lights = len(g_lights)
+    g_kept_place = []float{g_ox, g_oy, g_oz, g_turn}
+    g_cap = 64
+    g_prims = make([]Prim, 0, g_cap)
+    g_nprims = 0
+    g_recording = true
+    place(0.0, 0.0, 0.0, 0.0)
+}
+
+func end_shape() (id) {
+    lo, hi := empty_box()
+    for _, q := range g_prims {
+        a, b := prim_bounds(q)
+        k := 0
+        while k < 3 {
+            if a[k] < lo[k] { lo[k] = a[k] }
+            if b[k] > hi[k] { hi[k] = b[k] }
+            k = k + 1
+        }
+    }
+    lamps := []Light{}
+    if len(g_lights) > g_kept_lights {
+        lamps = g_lights[g_kept_lights:len(g_lights)]
+        g_lights = g_lights[0:g_kept_lights]
+    }
+    id = len(g_shapes)
+    g_shapes = append(g_shapes, Shape{g_prims, lamps, lo, hi})
+    g_in_shapes = g_in_shapes + g_nprims
+    g_prims = g_kept
+    g_nprims = g_kept_n
+    g_cap = g_kept_cap
+    g_recording = false
+    place(g_kept_place[0], g_kept_place[1], g_kept_place[2], g_kept_place[3])
+}
+
+// a copy of a shape at pos: r, u, f say where the shape's x, y and z axes point (unit, at right angles), sc how long
+// each is. A point of the shape lands at pos + r*sc[0]*x + u*sc[1]*y + f*sc[2]*z
+func put_copy(id, pos, r, u, f, sc) {
+    sh := g_shapes[id]
+    lo, hi := empty_box()
+    c := 0
+    while c < 8 {
+        x := sh.lo[0]
+        y := sh.lo[1]
+        z := sh.lo[2]
+        if (c & 1) != 0 { x = sh.hi[0] }
+        if (c & 2) != 0 { y = sh.hi[1] }
+        if (c & 4) != 0 { z = sh.hi[2] }
+        k := 0
+        while k < 3 {
+            w := pos[k] + r[k] * sc[0] * x + u[k] * sc[1] * y + f[k] * sc[2] * z
+            if w < lo[k] { lo[k] = w }
+            if w > hi[k] { hi[k] = w }
+            k = k + 1
+        }
+        c = c + 1
+    }
+    inv := []float{}
+    k := 0
+    for _, axis := range [][]float{r, u, f} {
+        inv = append(inv, axis[0] / sc[k])
+        inv = append(inv, axis[1] / sc[k])
+        inv = append(inv, axis[2] / sc[k])
+        inv = append(inv, 0.0 - (axis[0] * pos[0] + axis[1] * pos[1] + axis[2] * pos[2]) / sc[k])
+        k = k + 1
+    }
+    g_inst = append(g_inst, Inst{id, inv, lo, hi})
+    push_prim(Prim{4, 0, len(g_inst) - 1, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0})
 }
 
 func rad(d) (r) { r = d * 0.017453292519943295 }

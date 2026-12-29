@@ -16,6 +16,7 @@ struct Hit {
     uint rgb;        // a mesh triangle's own colour (flags 8): the square root of each, a byte each
 #ifdef TEXTURED
     uint prim;       // where the primitive is in s[]; 0 = a room's surface
+    uint inst;       // and the copy of a shape it belongs to; 0 = it stands in the world itself
 #endif
 };
 
@@ -162,7 +163,7 @@ bool prim(uint p, vec3 ro, vec3 rd, float tmin, inout Hit h) {
         if (dot(n, rd) > 0.0) n = -n;
         h.t = t; h.n = n; h.mat = int(w >> 16); h.flags = int((w >> 8) & 255u); h.local = ro + rd * t; h.half_ = vec3(1.0); h.rgb = s[p + 1u];
 #ifdef TEXTURED
-        h.prim = 0u;
+        h.prim = 0u; h.inst = 0u;
 #endif
         return true;
     }
@@ -191,7 +192,7 @@ bool prim(uint p, vec3 ro, vec3 rd, float tmin, inout Hit h) {
     h.mat = int(w >> 16);
     h.flags = int((w >> 8) & 255u);
 #ifdef TEXTURED
-    h.prim = p;
+    h.prim = p; h.inst = 0u;
 #endif
     return true;
 }
@@ -203,6 +204,85 @@ float nodeT(uint at, vec3 ro, vec3 inv, float tmax) {
     return tn <= tf ? tn : 1e30;
 }
 
+#ifdef COPIES
+// walk the trees. any: stop at the first thing that casts a shadow.
+// The build gives this to the outdoor shaders and to the ones for rooms that have copies (-DCOPIES); a room without
+// any is walked by the plain loop below, which costs less.
+// A copy of a shape (kind 4) is one primitive of the first tree: its record turns the world into the shape's own
+// coordinates (words 4..15, three rows of four) and names the root of the shape's tree (word 1). The ray is turned
+// there, walks that tree on the same stack, and what it hit is turned back
+bool walk(vec3 ro, vec3 rd, float tmin, inout Hit h, bool any) {
+    if (s[1] == 0u) return false;
+    uint nodes = s[5], prims = s[6];
+    vec3 o = ro, d = rd, inv = 1.0 / rd;
+    float tm = tmin, len = 1.0, keep = 0.0;
+    uint rec = 0u, hitp = 0u;            // the copy walked now, and what was hit in it
+    int base = 0;                        // where its part of the stack begins
+    uint stack[48];              // the builder keeps both trees shallow enough (40_pack.src)
+    int sp = 0;
+    uint at = nodes;
+    bool found = false;
+    if (nodeT(at, o, inv, h.t) > 1e29) return false;
+    while (true) {
+        uint count = s[at + 7u], first = s[at + 3u];
+        if (count > 0u) {
+            for (uint i = 0u; i < count; i++) {
+                uint p = prims + (first + i) * 16u;
+                uint w = s[p];
+                if (any && (w & 256u) != 0u) continue;        // casts no shadow
+                if ((w & 255u) == 4u) { if (sp < 26) stack[sp++] = p | 0x80000000u; continue; }
+                if (prim(p, o, d, tm, h)) { found = true; hitp = p; if (any) return true; }
+            }
+        } else {
+            uint l = nodes + first * 8u, r = l + 8u;
+            float tl = nodeT(l, o, inv, h.t), tr = nodeT(r, o, inv, h.t);
+            if (tl < 1e29 && tr < 1e29) {
+                if (tr < tl) { uint x = l; l = r; r = x; }
+                if (sp < 48) stack[sp++] = r;
+                at = l;
+                continue;
+            }
+            if (tl < 1e29) { at = l; continue; }
+            if (tr < 1e29) { at = r; continue; }
+        }
+        bool next = false;
+        while (!next) {
+            if (rec != 0u && sp == base) {                    // out of the copy
+                if (hitp == 0u) h.t = keep;
+                else {
+                    vec3 a = V(rec + 4u), b = V(rec + 8u), c = V(rec + 12u);
+                    h.t /= len;
+                    h.n = normalize(a * h.n.x + b * h.n.y + c * h.n.z);
+                    if ((s[hitp] & 255u) == 3u) h.local = ro + rd * h.t;
+                    else { float size = 1.0 / length(a); h.local *= size; h.half_ *= size; }
+#ifdef TEXTURED
+                    if (h.prim != 0u) h.inst = rec;
+#endif
+                }
+                rec = 0u; o = ro; d = rd; inv = 1.0 / rd; tm = tmin;
+            }
+            if (sp == 0) break;
+            uint e = stack[--sp];
+            if ((e & 0x80000000u) == 0u) { at = e; next = true; }
+            else {                                            // into a copy
+                rec = e & 0x7fffffffu;
+                vec3 a = V(rec + 4u), b = V(rec + 8u), c = V(rec + 12u);
+                o = vec3(dot(a, ro) + F(rec + 7u), dot(b, ro) + F(rec + 11u), dot(c, ro) + F(rec + 15u));
+                d = vec3(dot(a, rd), dot(b, rd), dot(c, rd));
+                len = length(d);
+                d /= len;
+                inv = 1.0 / d;
+                keep = h.t; h.t *= len; tm = tmin * len;
+                base = sp; hitp = 0u;
+                at = nodes + (s[rec + 1u] & 0xffffu) * 8u;
+                next = nodeT(at, o, inv, h.t) < 1e29;
+            }
+        }
+        if (!next) break;
+    }
+    return found;
+}
+#else
 // walk the tree. any: stop at the first thing that casts a shadow
 bool walk(vec3 ro, vec3 rd, float tmin, inout Hit h, bool any) {
     if (s[1] == 0u) return false;
@@ -238,6 +318,7 @@ bool walk(vec3 ro, vec3 rd, float tmin, inout Hit h, bool any) {
     }
     return found;
 }
+#endif
 
 // is (u, y) inside a window of this wall?
 bool in_window(uint wall, float u, float y) {
@@ -258,7 +339,7 @@ bool room(vec3 ro, vec3 rd, float tmin, inout Hit h) {
             float t = -ro.y / rd.y;
             if (t > tmin && t < h.t) { h.t = t; h.n = vec3(0.0, 1.0, 0.0); h.mat = int(s[27]); h.flags = 0; h.local = ro + rd * t; h.half_ = vec3(1.0);
 #ifdef TEXTURED
-                h.prim = 0u;
+                h.prim = 0u; h.inst = 0u;
 #endif
                 return true; }
         }
@@ -284,7 +365,7 @@ bool room(vec3 ro, vec3 rd, float tmin, inout Hit h) {
         }
         h.t = t; h.mat = mat; h.flags = 0; h.local = p; h.half_ = vec3(1.0);
 #ifdef TEXTURED
-        h.prim = 0u;
+        h.prim = 0u; h.inst = 0u;
 #endif
         h.n = vec3(0.0); h.n[a] = up ? -1.0 : 1.0;
         found = true;
@@ -354,13 +435,21 @@ Surface surface(Hit h, vec3 p) {
         float cy = 1.0, sy = 0.0, ct = 1.0, st = 0.0;
         if (h.prim != 0u) {
             cy = F(h.prim + 2u); sy = F(h.prim + 3u); ct = F(h.prim + 7u); st = F(h.prim + 11u);
+            vec3 mid = vec3(F(h.prim + 4u), F(h.prim + 5u), F(h.prim + 6u));
+            if (h.inst != 0u) {                       // the copy's own turn on top of the part's
+                vec3 row = V(h.inst + 4u);
+                vec2 k = normalize(vec2(row.x, -row.z));
+                vec2 both = vec2(cy * k.x - sy * k.y, sy * k.x + cy * k.y);
+                cy = both.x; sy = both.y;
+                mid += vec3(F(h.inst + 7u), F(h.inst + 11u), F(h.inst + 15u));
+            }
             if (wood || cy < 0.9999 || ct < 0.9999) {
                 at_ = h.local;
                 half_ = h.half_;
                 n = vec3(n.x * cy - n.z * sy, n.y, n.x * sy + n.z * cy);
                 n = vec3(n.x, n.y * ct + n.z * st, -n.y * st + n.z * ct);
                 // two boards of one size are not cut from one place
-                if (wood) at_ += vec3(F(h.prim + 4u), F(h.prim + 5u), F(h.prim + 6u)) * vec3(3.7, 5.3, 2.9);
+                if (wood) at_ += mid * vec3(3.7, 5.3, 2.9);
             } else { cy = 1.0; sy = 0.0; ct = 1.0; st = 0.0; }
         }
         Mapped mp = tx_project(tex, tile, at_, n, g_foot, wood, half_);

@@ -36,7 +36,7 @@ The goal: any codebase that builds on ME reuses its features, and the line betwe
 How a game adopts it: at the start of a new piece of work, never in the middle of one; by ME commit, with a one-line way back; with no change to recorded runs or reference pictures and no worse frame time or memory. Every module has a prefix of its own (machin has no modules: all names are global), a headless test, and the example as its first user. `engine/` names no game.
 
 ## Next for ME's own games
-1. **Build speed:** the full build is the loop bottleneck (per-file or incremental builds; `eng` skipping unchanged steps; version stamps in builds). Much of it was a quadratic step in machin's type check ([machin#975](https://github.com/javimosch/machin/pull/975), merged; in machin releases after v0.154.0): `machin encode` of ME goes from about 19 s to 4 s on v0.154.0.
+1. **Build speed:** the full build is the loop bottleneck (per-file or incremental builds; `eng` skipping unchanged steps; version stamps in builds). Much of it was a quadratic step in machin's type check ([machin#975](https://github.com/javimosch/machin/pull/975), released in machin v0.154.1): `machin encode` of ME goes from about 19 s to 4 s on v0.154.0.
 2. **Enemy patrols and line of sight** (soldiers walk routes from scenario data; vision cone + occlusion by terrain/structures).
 3. Wire scenario `hear_walk/run/shot` keys into the AI (currently reported as unused).
 4. More enemies per scenario; LOD for skinned figures (4,340 tris each today).

@@ -34,33 +34,13 @@ func mast0(s) (v) {
 func world_hash(s) (h) {
     h = ship_hash(s)
     h = hh(h, hh(s.c4n + 7, hh(s.c4s + 7, hh(s.bm + 7, hh(s.c4x + 1000000, s.c4z + 1000000)))))
-    k0 := 0
-    while k0 < len(s.fx) {
-        h = hh(h, s.fx[k0] + 1000000)
-        k0 = k0 + 1
-    }
+    h = jn_fold(h, s.fx, 1000000)
     h = hh(h, hh(s.ej + 7, hh(s.ph + 7, hh(s.am + 7, hh(s.thit + 7, s.shots + 7)))))
     h = hh(h, hh(s.ex + 1000000, hh(s.ey + 1000000, hh(s.ez + 1000000, hh(s.eyw + 100000, s.hp + 100000)))))
-    k := 0
-    while k < len(s.en) {
-        h = hh(h, s.en[k] + 1000000)
-        k = k + 1
-    }
-    k = 0
-    while k < len(s.tk) {
-        h = hh(h, s.tk[k] + 1000000)
-        k = k + 1
-    }
-    k = 0
-    while k < len(s.st) {
-        h = hh(h, s.st[k] + 1000000)
-        k = k + 1
-    }
-    k = 0
-    while k < len(s.db) {
-        h = hh(h, s.db[k] + 1000000)
-        k = k + 1
-    }
+    h = jn_fold(h, s.en, 1000000)
+    h = jn_fold(h, s.tk, 1000000)
+    h = jn_fold(h, s.st, 1000000)
+    h = jn_fold(h, s.db, 1000000)
 }
 
 func ship0(s) (v) {

@@ -53,7 +53,7 @@ func rr_write(ctx, decp, plan, bits, every, botn, out) (ok) {
     f := fb_new(352, 192)
     mir := fb_new(352, 192)
     cs := cam_start(ctx.al)
-    txt := "eng-replay 1\nscene " + text_hash(read_file(decp)) + "\nplan " + text_hash(read_file(plan + "/plan.json")) + "\nticks " + str(len(bits)) + "\nevery " + str(every) + "\nbot " + botn + "\n"
+    txt := "eng-replay 1\nscene " + jn_text_hash(read_file(decp)) + "\nplan " + jn_text_hash(read_file(plan + "/plan.json")) + "\nticks " + str(len(bits)) + "\nevery " + str(every) + "\nbot " + botn + "\n"
     cks := ""
     t := 0
     while t < len(bits) {
@@ -63,7 +63,7 @@ func rr_write(ctx, decp, plan, bits, every, botn, out) (ok) {
         }
         t = t + 1
     }
-    ok = write_file(out, txt + "inputs " + rle_of(bits) + "\n" + cks)
+    ok = write_file(out, txt + "inputs " + jn_rle(bits) + "\n" + cks)
 }
 
 // child: seeds A..B sequentially, one JSON line per seed; saves failing seeds into --out

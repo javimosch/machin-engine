@@ -197,37 +197,6 @@ func camhash(s) (h) {
     h = hh(hh(s.x, s.y), hh(s.z, hh(s.yaw, s.pit + 100000)))
 }
 
-func text_hash(s) (h) {
-    b := bytes(s)
-    n := len(b)
-    p := alloc(n + 1)
-    poke_bytes(p, 0, b)
-    h1 := 2166136261
-    h2 := 84696351
-    i := 0
-    while i < n {
-        v := peek_u8(p, i)
-        h1 = ((h1 ^ v) * 16777619) % 4294967296
-        h2 = ((h2 ^ (v + i % 251)) * 40503) % 4294967296
-        i = i + 1
-    }
-    free(p)
-    h = hex8(h1) + hex8(h2)
-}
-
-func rle_of(bits) (s) {
-    s = ""
-    i := 0
-    n := len(bits)
-    while i < n {
-        j := i
-        while j < n && bits[j] == bits[i] { j = j + 1 }
-        if len(s) > 0 { s = s + " " }
-        s = s + str(bits[i]) + ":" + str(j - i)
-        i = j
-    }
-}
-
 type RunOut struct {
     cam int
     frame string
@@ -266,24 +235,17 @@ func record_cmd(a) {
     }
     f := fb_new(352, 192)
     mir := fb_new(352, 192)
-    bits := []int{}
     cs := cam_start(ctx.al)
-    lines := "eng-replay 1\nscene " + text_hash(read_file(decp)) + "\nplan " + text_hash(read_file(plan + "/plan.json")) + "\nticks " + str(ticks) + "\nevery " + str(every) + "\nbot " + botn + "\n"
-    checks := ""
-    t := 0
     last := ""
-    while t < ticks {
-        b := bot_named(botn, t)
-        bits = append(bits, b)
-        cs = step_ev(ctx.al, cs, b, t).s
-        if t % every == 0 || t == ticks - 1 {
-            last = frame_at(ctx, cs, t, f, mir)
-            checks = checks + "check " + str(t) + " " + hex8(camhash(cs)) + " " + last + "\n"
-        }
-        t = t + 1
-    }
-    lines = lines + "inputs " + rle_of(bits) + "\n" + checks
-    if write_file(out, lines) < 0 {
+    heads := []string{"scene " + jn_text_hash(read_file(decp)), "plan " + jn_text_hash(read_file(plan + "/plan.json")), "ticks " + str(ticks), "every " + str(every), "bot " + botn}
+    bot := func(t) { return bot_named(botn, t) }
+    step := func(b, t) { cs = step_ev(ctx.al, cs, b, t).s }
+    cols := []func{func(t) { return hex8(camhash(cs)) }, func(t) {
+        last = frame_at(ctx, cs, t, f, mir)
+        return last
+    }}
+    bits, cks := jn_record(ticks, every, bot, step, cols)
+    if write_file(out, jn_text(heads, bits, cks)) < 0 {
         cli_fail(92, "not_writable", "cannot write " + out, "")
     }
     println("{\"recorded\":" + json(out) + ",\"ticks\":" + str(ticks) + ",\"checkpoints\":" + str(ticks / every + 1) + ",\"final_frame\":\"" + last + "\"}")
@@ -291,64 +253,37 @@ func record_cmd(a) {
 
 func verify_cmd(a) {
     if len(a) < 5 { replay_cli([]string{"x", "help"}) }
-    txt := read_file(a[2])
+    rr := jn_load(a[2])
     decp := a[3]
     plan := a[4]
-    if len(txt) == 0 {
-        cli_fail(92, "not_found", "cannot read " + a[2], "")
+    if len(rr.err) > 0 {
+        cli_fail(92, "not_found", rr.err, "")
     }
-    lines := split(txt, "\n")
-    scenehash := ""
-    planhash := ""
-    bits := []int{}
-    cks := []string{}
-    k := 0
-    while k < len(lines) {
-        p := split(trim(lines[k]), " ")
-        if len(p) >= 2 && p[0] == "scene" { scenehash = p[1] }
-        if len(p) >= 2 && p[0] == "plan" { planhash = p[1] }
-        if len(p) >= 1 && p[0] == "inputs" { bits = rle_parse(trim(lines[k])[7:len(trim(lines[k]))]) }
-        if len(p) >= 4 && p[0] == "check" { cks = append(cks, trim(lines[k])) }
-        k = k + 1
-    }
+    scenehash := jn_head(rr, "scene")
+    planhash := jn_head(rr, "plan")
     ctx := ctx_load(decp, plan)
     if len(ctx.err) > 0 {
         cli_fail(85, "bad_input", ctx.err, "")
     }
-    if text_hash(read_file(decp)) != scenehash {
+    if jn_text_hash(read_file(decp)) != scenehash {
         println("{" + check_failed("diverged", "recording no longer matches the scene") + "\"verified\":false,\"reason\":\"scene source changed\",\"expected\":\"" + scenehash + "\"}")
         exit(90)
     }
-    if text_hash(read_file(plan + "/plan.json")) != planhash {
+    if jn_text_hash(read_file(plan + "/plan.json")) != planhash {
         println("{" + check_failed("diverged", "recording no longer matches the scene") + "\"verified\":false,\"reason\":\"plan changed\",\"expected\":\"" + planhash + "\"}")
         exit(90)
     }
     f := fb_new(352, 192)
     mir := fb_new(352, 192)
     cs := cam_start(ctx.al)
-    ci := 0
-    bad := 0 - 1
-    badwhat := ""
-    t := 0
-    while t < len(bits) && ci < len(cks) && bad < 0 {
-        cs = step_ev(ctx.al, cs, bits[t], t).s
-        q := split(cks[ci], " ")
-        if parse_int(q[1]) == t {
-            if hex8(camhash(cs)) != q[2] { bad = t
-                badwhat = "camera state" } else {
-                fh := frame_at(ctx, cs, t, f, mir)
-                if fh != q[3] { bad = t
-                    badwhat = "frame" }
-            }
-            ci = ci + 1
-        }
-        t = t + 1
-    }
+    step := func(b, t) { cs = step_ev(ctx.al, cs, b, t).s }
+    cols := []func{func(t) { return hex8(camhash(cs)) }, func(t) { return frame_at(ctx, cs, t, f, mir) }}
+    bad, what, seen := jn_verify(rr, step, cols, []string{"camera state", "frame"})
     if bad >= 0 {
-        println("{" + check_failed("diverged", "replay diverged") + "\"verified\":false,\"first_divergent_tick\":" + str(bad) + ",\"what\":\"" + badwhat + "\"}")
+        println("{" + check_failed("diverged", "replay diverged") + "\"verified\":false,\"first_divergent_tick\":" + str(bad) + ",\"what\":\"" + what + "\"}")
         exit(90)
     }
-    println("{\"verified\":true,\"ticks\":" + str(len(bits)) + ",\"checkpoints\":" + str(ci) + "}")
+    println("{\"verified\":true,\"ticks\":" + str(len(rr.bits)) + ",\"checkpoints\":" + str(seen) + "}")
 }
 
 func golden_ticks() (ts) { ts = []int{0, 150, 300, 450, 599} }

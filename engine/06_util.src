@@ -60,25 +60,6 @@ func kv3(parts, key, i, d) (v) {
 func absf(v) (r) { r = v
     if v < 0.0 { r = 0.0 - v } }
 
-func rle_parse(s) (bits) {
-    bits = []int{}
-    toks := split(trim(s), " ")
-    k := 0
-    while k < len(toks) {
-        pr := split(toks[k], ":")
-        if len(pr) == 2 {
-            b := parse_int(pr[0])
-            c := parse_int(pr[1])
-            j := 0
-            while j < c {
-                bits = append(bits, b)
-                j = j + 1
-            }
-        }
-        k = k + 1
-    }
-}
-
 func opt(a, name, d) (v) {
     v = d
     k := 0

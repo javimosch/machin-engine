@@ -2,6 +2,7 @@
 app/10_catalog.src
 engine/05_cli.src
 engine/06_util.src
+engine/07_journal.src
 engine/120_fx.src
 engine/world/100_terrain.src
 games/flight/105_flight.src

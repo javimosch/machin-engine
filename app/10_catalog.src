@@ -167,7 +167,7 @@ func check_recording(path) {
     k := 0
     while k < len(lines) {
         p := split(trim(lines[k]), " ")
-        if p[0] == "inputs" && len(p) >= 2 && len(rle_parse(trim(lines[k])[7:len(trim(lines[k]))])) > 0 { inputs = inputs + 1 }
+        if p[0] == "inputs" && len(p) >= 2 && len(jn_unrle(trim(lines[k])[7:len(trim(lines[k]))])) > 0 { inputs = inputs + 1 }
         if p[0] == "inputs" && len(p) < 2 { cli_fail(85, "bad_recording", "empty inputs line in " + path, "") }
         if p[0] == "check" && len(p) != 4 { cli_fail(85, "bad_recording", "malformed check line in " + path, "") }
         k = k + 1

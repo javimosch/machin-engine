@@ -70,7 +70,7 @@ func fly_shot_cmd(a) {
 }
 
 // ---- journal: record / verify / golden for flights (same text format family as the alley recordings)
-func fly_scene_hash() (h) { h = text_hash("flight-terrain-0 clipmap7x40 sun0.30,0.17,0.94") }
+func fly_scene_hash() (h) { h = jn_text_hash("flight-terrain-0 clipmap7x40 sun0.30,0.17,0.94") }
 
 func fly_record_cmd(a) {
     out := opt(a, "-o", "fly.rr")
@@ -78,76 +78,45 @@ func fly_record_cmd(a) {
     every := parse_int(opt(a, "--every", "150"))
     rig := flrig_new()
     s := ship_start()
-    bits := []int{}
-    cks := ""
-    t := 0
     last := ""
-    while t < ticks {
-        b := bot_pick(a, s, t)
-        bits = append(bits, b)
-        s = ship_step(s, b, t)
-        if t % every == 0 || t == ticks - 1 {
-            arena {
-                render_fly(rig, s, t)
-            }
-            last = fl_hash_frame(rig.f)
-            cks = cks + "check " + str(t) + " " + hex8(ship_hash(s)) + " " + last + "\n"
+    bot := func(t) { return bot_pick(a, s, t) }
+    step := func(b, t) { s = ship_step(s, b, t) }
+    cols := []func{func(t) { return hex8(ship_hash(s)) }, func(t) {
+        arena {
+            render_fly(rig, s, t)
         }
-        t = t + 1
-    }
-    txt := "eng-replay 1\nkind flight\nscene " + fly_scene_hash() + "\nticks " + str(ticks) + "\nevery " + str(every) + "\nbot terrain-follow\ninputs " + rle_of(bits) + "\n" + cks
-    write_file(out, txt)
+        last = fl_hash_frame(rig.f)
+        return last
+    }}
+    bits, cks := jn_record(ticks, every, bot, step, cols)
+    write_file(out, jn_text([]string{"kind flight", "scene " + fly_scene_hash(), "ticks " + str(ticks), "every " + str(every), "bot terrain-follow"}, bits, cks))
     println("{\"recorded\":" + json(out) + ",\"ticks\":" + str(ticks) + ",\"crashes\":" + str(s.crashes) + ",\"final_frame\":\"" + last + "\"}")
 }
 
 func fly_verify_cmd(a) {
-    rr := rr_load(a[2])
+    rr := jn_load(a[2])
     if len(rr.err) > 0 {
         cli_fail(85, "bad_input", rr.err, "")
     }
-    lines := split(read_file(a[2]), "\n")
-    sh := ""
-    k := 0
-    while k < len(lines) {
-        p := split(trim(lines[k]), " ")
-        if len(p) >= 2 && p[0] == "scene" { sh = p[1] }
-        k = k + 1
-    }
-    if sh != fly_scene_hash() {
+    if jn_head(rr, "scene") != fly_scene_hash() {
         println("{" + check_failed("diverged", "recording no longer matches the scene") + "\"verified\":false,\"reason\":\"terrain or sun parameters changed\"}")
         exit(90)
     }
     rig := flrig_new()
     s := ship_start()
-    ci := 0
-    bad := 0 - 1
-    what := ""
-    t := 0
-    while t < len(rr.bits) && ci < len(rr.cks) && bad < 0 {
-        s = ship_step(s, rr.bits[t], t)
-        q := split(rr.cks[ci], " ")
-        if parse_int(q[1]) == t {
-            if hex8(ship_hash(s)) != q[2] {
-                bad = t
-                what = "ship state"
-            } else {
-                arena {
-                    render_fly(rig, s, t)
-                }
-                if fl_hash_frame(rig.f) != q[3] {
-                    bad = t
-                    what = "frame"
-                }
-            }
-            ci = ci + 1
+    step := func(b, t) { s = ship_step(s, b, t) }
+    cols := []func{func(t) { return hex8(ship_hash(s)) }, func(t) {
+        arena {
+            render_fly(rig, s, t)
         }
-        t = t + 1
-    }
+        return fl_hash_frame(rig.f)
+    }}
+    bad, what, seen := jn_verify(rr, step, cols, []string{"ship state", "frame"})
     if bad >= 0 {
         println("{" + check_failed("diverged", "replay diverged") + "\"verified\":false,\"first_divergent_tick\":" + str(bad) + ",\"what\":\"" + what + "\"}")
         exit(90)
     }
-    println("{\"verified\":true,\"ticks\":" + str(len(rr.bits)) + ",\"checkpoints\":" + str(ci) + "}")
+    println("{\"verified\":true,\"ticks\":" + str(len(rr.bits)) + ",\"checkpoints\":" + str(seen) + "}")
 }
 
 func fly_golden_cmd(a) {

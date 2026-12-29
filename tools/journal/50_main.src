@@ -1,0 +1,37 @@
+// journal: the example of engine/07_journal.src, a game of one dot on a line. `record` writes a run,
+// `verify` replays it against its checkpoints. ./build-journal.sh builds it.
+func gpos(bits, pos) (p) {
+    p = pos
+    if (bits & 1) != 0 { p = p + 1 }
+    if (bits & 2) != 0 { p = p - 1 }
+}
+
+func run(a) {
+    verb := a[1]
+    path := a[2]
+    pos := 0
+    step := func(b, t) { pos = gpos(b, pos) }
+    cols := []func{func(t) { return str(pos) }, func(t) { return hex8(hh(pos + 1000000, t)) }}
+    if verb == "record" {
+        bot := func(t) {
+            if t % 30 < 20 { return 1 }
+            return 2
+        }
+        bits, cks := jn_record(120, 25, bot, step, cols)
+        if write_file(path, jn_text([]string{"game dot"}, bits, cks)) < 0 { cli_fail(92, "not_writable", "cannot write " + path, "") }
+        println("{\"ok\":true,\"ticks\":" + str(len(bits)) + ",\"checkpoints\":" + str(len(cks)) + ",\"position\":" + str(pos) + "}")
+    } else {
+        j := jn_load(path)
+        if len(j.err) > 0 { cli_fail(92, "not_found", j.err, "") }
+        if jn_head(j, "game") != "dot" { cli_fail(85, "bad_input", "not a recording of this game", "") }
+        bad, what, seen := jn_verify(j, step, cols, []string{"position", "state hash"})
+        if bad >= 0 { cli_fail(90, "diverged", what + " at tick " + str(bad), "") }
+        println("{\"ok\":true,\"verified\":true,\"checkpoints\":" + str(seen) + "}")
+    }
+}
+
+func main() {
+    a := args()
+    if len(a) != 3 || (a[1] != "record" && a[1] != "verify") { cli_fail(80, "invalid_argument", "want: journal record|verify FILE", "") }
+    run(a)
+}

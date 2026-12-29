@@ -1,27 +1,5 @@
 // explain: introspection over a recorded run (the Argus-style queries). Everything is derived by
 // re-simulating the journal (cheap: camera state is integers; frames render only when asked).
-type RR struct {
-    bits []int
-    cks []string
-    err string
-}
-func rr_load(path) (r) {
-    r = RR{[]int{}, []string{}, ""}
-    txt := read_file(path)
-    if len(txt) == 0 {
-        r.err = "cannot read " + path
-        return r
-    }
-    lines := split(txt, "\n")
-    k := 0
-    while k < len(lines) {
-        ln := trim(lines[k])
-        if len(ln) > 7 && ln[0:7] == "inputs " { r.bits = rle_parse(ln[7:len(ln)]) }
-        if len(ln) > 6 && ln[0:6] == "check " { r.cks = append(r.cks, ln) }
-        k = k + 1
-    }
-}
-
 func walker_pos(w, tick) (z) {
     z = wrapz(w.z, float(w.dir) * w.speed * float(tick) / 60.0)
 }
@@ -57,7 +35,7 @@ type SimOut struct {
 }
 
 func explain_cmd(a) {
-    rr := rr_load(a[2])
+    rr := jn_load(a[2])
     ctx := ctx_load(a[3], a[4])
     if len(rr.err) > 0 || len(ctx.err) > 0 {
         cli_fail(85, "bad_input", rr.err + ctx.err, "")
@@ -150,7 +128,7 @@ func why_input(ctx, bits, n, name) (j) {
 }
 
 func entities_diff_cmd(a) {
-    rr := rr_load(a[2])
+    rr := jn_load(a[2])
     ctx := ctx_load(a[3], a[4])
     if len(rr.err) > 0 || len(ctx.err) > 0 {
         cli_fail(85, "bad_input", rr.err + ctx.err, "")
@@ -174,7 +152,7 @@ func entities_diff_cmd(a) {
 
 // snapshot = tick + camera state (all else is a function of the tick); resume continues the journal and checks checkpoints
 func snapshot_cmd(a) {
-    rr := rr_load(a[2])
+    rr := jn_load(a[2])
     ctx := ctx_load(a[3], a[4])
     if len(rr.err) > 0 || len(ctx.err) > 0 { cli_fail(85, "bad_input", rr.err + ctx.err, "") }
     n := parse_int(opt(a, "--tick", "0"))
@@ -186,7 +164,7 @@ func snapshot_cmd(a) {
 
 func resume_cmd(a) {
     sn := split(read_file(a[2]), "\n")
-    rr := rr_load(a[3])
+    rr := jn_load(a[3])
     ctx := ctx_load(a[4], a[5])
     if len(rr.err) > 0 || len(ctx.err) > 0 || len(sn) < 3 {
         cli_fail(85, "bad_input", "bad snapshot, recording or scene: " + rr.err + ctx.err, "")
@@ -219,7 +197,7 @@ func resume_cmd(a) {
 
 // screenshot at a replay point: re-simulate to tick n, render that state
 func shotat_cmd(a) {
-    rr := rr_load(a[2])
+    rr := jn_load(a[2])
     ctx := ctx_load(a[3], a[4])
     if len(rr.err) > 0 || len(ctx.err) > 0 { cli_fail(85, "bad_input", rr.err + ctx.err, "") }
     n := parse_int(opt(a, "--tick", "0"))
@@ -245,7 +223,7 @@ func shotat_cmd(a) {
 
 // per-stage cost of one frame at tick n (ms)
 func profile_cmd(a) {
-    rr := rr_load(a[2])
+    rr := jn_load(a[2])
     ctx := ctx_load(a[3], a[4])
     if len(rr.err) > 0 || len(ctx.err) > 0 { cli_fail(85, "bad_input", rr.err + ctx.err, "") }
     n := parse_int(opt(a, "--tick", "0"))

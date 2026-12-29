@@ -109,6 +109,18 @@ The same PC and laptop, once each, 1280x720 (`good`):
 | the same, cached | under 1 s |
 | drawing on the card: office, outdoor | 7.2 s, 0.8 s |
 
+## Measured outdoors
+
+The example `glen.scene` (blades, a tower, woods: 175,000 primitives, an 18 MB snapshot) on the same kind of PC, once each:
+
+| | |
+| --- | --- |
+| drawing on the card, `good` (1280x720) | 0.8 s |
+| drawing on the card, `best` (1920x1080) | 3.6 s |
+| whole command, materials cached: `good`, `best` | 11 s, 15 s (compiling the scene 2.6 s of it) |
+| a frame of the window, 960x540 | 18 ms |
+| the card's compiler, once after a build that changes a shader: still (at `scene push`), first `view` | 50 to 100 s, 100 to 170 s |
+
 ## How it draws
 
 Scenes with materials use their own two still shaders (`still_tex`, `outdoor_tex`), so a scene without any is drawn by the same code as before. `tools/scene/*.src` compiles the file into one snapshot: boxes (with rounded edges), cones, ellipsoids and triangles under a tree of bounding boxes, materials, lights and windows. No ray query: plain Vulkan 1.0.

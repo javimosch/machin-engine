@@ -419,7 +419,11 @@ func view(a) {
                 poke_f32(p, (45 + k) * 4, parse_float(field(probe, ".bounce[" + str(k) + "]")))
             }
         } else {
-            if len(f.host) > 0 { send_textures(f, probe_snap(f, p, size)) }
+            if len(f.host) > 0 {
+                probe_file := probe_snap(f, p, size)
+                send_textures(f, probe_file)
+                remove(probe_file)
+            }
         }
         snap := f.tmp + "/scene.snap"
         save_snap(snap, p, size)

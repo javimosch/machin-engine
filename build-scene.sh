@@ -5,6 +5,10 @@
 # Needs machin, the Vulkan headers, glslangValidator and, for the window on Linux, the X11 headers;
 # for Windows also zig. VKHEADERS / GLSLANG default to a sibling machin-vk checkout, then to the system's.
 set -e
+case "$1" in      # an option is not an output name
+  -h|--help) sed -n '2,/^[^#]/s/^# \{0,1\}//p' "$0"; exit 0 ;;
+  -*) echo "unknown option: $1 (see $0 --help)" >&2; exit 80 ;;
+esac
 cd "$(dirname "$0")"
 ROOT=$(pwd)
 VKINC=${VKHEADERS:-$ROOT/../machin-vk/third_party/Vulkan-Headers/include}

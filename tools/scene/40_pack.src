@@ -222,6 +222,9 @@ func pack_scene(sc) (p, size) {
     ot := words
     ntex := len(g_materials)
     words = words + ntex * 8
+    // the bloom line's numbers, only when there is one
+    ob := words
+    if g_bloom > 0.0 { words = words + 4 }
     size = words * 4
     p = alloc(size + 16)
     put_word(p, 0, 827212627)
@@ -307,6 +310,11 @@ func pack_scene(sc) (p, size) {
         j = j + 8
     }
     free(g_node)
+    if g_bloom > 0.0 {
+        put_word(p, 63, ob)
+        put3(p, ob, g_bloom, g_bloom_at, g_bloom_r)
+        put_word(p, ob + 3, 0)
+    }
     if g_outdoor { pack_land(p, og) }
     if ntex > 0 {
         put_word(p, 59, ntex)

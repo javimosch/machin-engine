@@ -82,5 +82,9 @@ void main() {
     }
     c *= F(23);
     c *= 1.0 - 0.07 * dot(q, q);
+#ifdef LINEAR
+    colour = vec4(c, 1.0);          // bloom: the layer blurs the linear light and runs the curve itself
+#else
     colour = vec4(tonemap(c), 1.0);
+#endif
 }

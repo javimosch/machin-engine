@@ -26,7 +26,7 @@ sed "s|@VKINC@|$VKINC|;s|@STB@||;s|@FSR@|$ROOT/engine/vk/fsr.h|;s|^//@LETTERS@\$
 sed "s|@GPH@|$T/gp.h|" engine/vk/view.src.in > "$T/view.src"
 sed "s|@GPH@|$T/gp.h|" tools/scene/view/50_view.src > "$T/sceneview.src"
 
-spv() { "$G" -V --target-env vulkan1.0 -I"$ROOT/tools/scene/shaders" $3 "$1" -o "$2" > "$T/glsl.log" || { cat "$T/glsl.log" >&2; exit 1; }; }
+spv() { "$G" -V --target-env vulkan1.0 -I"$ROOT/tools/scene/shaders" $3 $4 "$1" -o "$2" > "$T/glsl.log" || { cat "$T/glsl.log" >&2; exit 1; }; }
 
 if [ "$TARGET" = windows ]; then
   DIR=${1:-scene.win}; mkdir -p "$DIR"; EXE=.exe; MAIN=$DIR/scene.exe
@@ -45,6 +45,9 @@ spv tools/scene/shaders/outdoor.comp "$DIR/scene.d/outdoor.spv"
 # the same two with materials: scenes without any keep the plain ones
 spv tools/scene/shaders/still.comp "$DIR/scene.d/still_tex.spv" -DTEXTURED
 spv tools/scene/shaders/outdoor.comp "$DIR/scene.d/outdoor_tex.spv" -DTEXTURED
+# the 'bloom' line's passes, and the window's uniforms to which 'scene view' adds it
+spv engine/vk/bloom.comp "$DIR/scene.d/bloom.spv"
+cp tools/scene/view/uniforms.txt "$DIR/scene.d/view.uniforms"
 rm -f "$DIR/scene.d/"*.spv.cache
 # trees and bushes
 mkdir -p "$DIR/scene.d/trees" && cp tools/scene/trees/*.glb "$DIR/scene.d/trees/"
@@ -61,6 +64,12 @@ spv tools/scene/shaders/view.frag "$DIR/scene.view/shaders/tex.frag.spv" -DTEXTU
 # and the window on outdoor scenes
 spv tools/scene/shaders/view_out.frag "$DIR/scene.view/shaders/out.frag.spv"
 spv tools/scene/shaders/view_out.frag "$DIR/scene.view/shaders/out_tex.frag.spv" -DTEXTURED
+# the same four giving linear light, for scenes with a 'bloom' line
+spv tools/scene/shaders/view.frag "$DIR/scene.view/shaders/bloom_plain.frag.spv" -DLINEAR
+spv tools/scene/shaders/view.frag "$DIR/scene.view/shaders/bloom_tex.frag.spv" -DLINEAR -DTEXTURED
+spv tools/scene/shaders/view_out.frag "$DIR/scene.view/shaders/bloom_out.frag.spv" -DLINEAR
+spv tools/scene/shaders/view_out.frag "$DIR/scene.view/shaders/bloom_out_tex.frag.spv" -DLINEAR -DTEXTURED
+spv engine/vk/bloom.comp "$DIR/scene.view/shaders/bloom.comp.spv"
 cp "$DIR/scene.view/shaders/plain.frag.spv" "$DIR/scene.view/shaders/trace.frag.spv"      # 'scene view' puts in the one the scene wants
 cp tools/scene/view/uniforms.txt "$DIR/scene.view/shaders/uniforms.txt"
 head -c 16 /dev/zero > "$DIR/scene.view/shaders/tex.bin"      # no textures: 'scene view' writes the scene's own

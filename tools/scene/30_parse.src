@@ -13,7 +13,7 @@ func bad(why) { if len(g_perr) == 0 { g_perr = "line " + str(g_line) + ": " + wh
 
 func is_key(t) (ok) {
     ok = false
-    for _, k := range split("at size tile set turn color color2 heading pitch shift look eye lens exposure sill power face round style top light frame fill seed on scale level gloss emit tilt width side rise fall mouth bend rough rock height from to cliffs cover near patch depth fill density tussock range ruin clouds", " ") {
+    for _, k := range split("at size tile set turn color color2 heading pitch shift look eye lens exposure sill power face round style top light frame fill seed on scale level gloss emit tilt width side rise fall mouth bend rough rock height from to cliffs cover near patch depth fill density tussock range ruin clouds threshold radius", " ") {
         if k == t { ok = true }
     }
 }
@@ -295,6 +295,22 @@ func light_line(sc) (out) {
     hz := absf(u[2]) * a + absf(v[2]) * b + absf(n[2]) * 0.004
     m := mat_of(Mat{1.0, 1.0, 1.0, 0.0, cr, cg, cb, 0})
     push_prim(Prim{0, 3, m, 0.0, 0.0, 0.0, p[0] - n[0] * 0.008, p[1] - n[1] * 0.008, p[2] - n[2] * 0.008, hx, hy, hz, 0.0, 0.0, 0.0})
+}
+
+// bloom [STRENGTH] [threshold N] [radius N]
+func bloom_line() {
+    positionals("bloom", 0, 1)
+    if len(g_perr) > 0 { return }
+    k := 0.25
+    if len(g_pos) == 1 { k = number(g_pos[0]) }
+    if k < 0.0 || k > 4.0 { bad("bloom's strength is from 0 to 4") return }
+    at := one("threshold", 1.5)
+    if at < 0.0 || at > 100.0 { bad("'threshold' is from 0 to 100") return }
+    r := one("radius", 2.0)
+    if r < 0.2 || r > 15.0 { bad("'radius' is from 0.2 to 15 (percent of the picture's height)") return }
+    g_bloom = k
+    g_bloom_at = at
+    g_bloom_r = r
 }
 
 func camera_line(sc) (out) {
@@ -598,6 +614,7 @@ func parse_scene(text, scenedir) (sc, err) {
     if len(g_perr) == 0 { sc = land_pass(sc, lines) }
     sky_given := false
     sun_given := false
+    bloom_given := false
     g_line = 0
     for _, line := range lines {
         if len(g_perr) > 0 { break }
@@ -651,6 +668,10 @@ func parse_scene(text, scenedir) (sc, err) {
             }
         } else if name == "camera" {
             sc = camera_line(sc)
+        } else if name == "bloom" {
+            if bloom_given { bad("one 'bloom' line") break }
+            bloom_given = true
+            bloom_line()
         } else if name == "mesh" {
             mesh_line(scenedir)
         } else {

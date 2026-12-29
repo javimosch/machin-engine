@@ -34,7 +34,14 @@ if [ "$TARGET" = windows ]; then machin build raster.mfl --target windows --ldfl
 G=${GLSLANG:-$ROOT/../machin-vk/third_party/glslang/bin/glslangValidator}
 [ -x "$G" ] || G=$(command -v glslangValidator) || { echo "glslangValidator not found: set GLSLANG" >&2; exit 1; }
 D=$OUT.d; rm -rf "$D/shaders"; mkdir -p "$D/shaders"
-spv() { "$G" -V --target-env vulkan1.0 "$1" -o "$D/shaders/$2.spv" > "$T/glsl.log" || { cat "$T/glsl.log" >&2; exit 1; }; }      # FILE NAME
+spv() { "$G" -V --target-env vulkan1.0 $3 "$1" -o "$D/shaders/$2.spv" > "$T/glsl.log" || { cat "$T/glsl.log" >&2; exit 1; }; }      # FILE NAME
 for f in tools/raster/example/*.vert tools/raster/example/*.frag engine/vk/text.vert engine/vk/text.frag; do spv "$f" "$(basename "$f")"; done
 cp tools/raster/example/uniforms.txt "$D/shaders/uniforms.txt"
 if [ -n "$LETTERS" ] && [ -n "$FONT" ]; then mkdir -p "$D/font"; cp "$FONT" "$D/font/letters.ttf"; echo "font font/letters.ttf" >> "$D/shaders/uniforms.txt"; fi
+# the same scene with bloom (raster shot|draw ... --bloom): shaders that give linear light, and the "bloom" line
+rm -rf "$D/bloom/shaders"; mkdir -p "$D/bloom/shaders"
+for f in tools/raster/example/*.vert tools/raster/example/*.frag engine/vk/text.vert engine/vk/text.frag engine/vk/bloom.comp; do
+  "$G" -V --target-env vulkan1.0 -DLINEAR "$f" -o "$D/bloom/shaders/$(basename "$f").spv" > "$T/glsl.log" || { cat "$T/glsl.log" >&2; exit 1; }
+done
+cp "$D/shaders/uniforms.txt" "$D/bloom/shaders/uniforms.txt"; echo "bloom 0.25 1.0 2.0 gamma" >> "$D/bloom/shaders/uniforms.txt"
+if [ -d "$D/font" ]; then cp -r "$D/font" "$D/bloom/"; fi

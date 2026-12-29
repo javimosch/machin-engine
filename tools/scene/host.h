@@ -14,7 +14,7 @@
 SC_FNS(SC_DECL)
 
 typedef struct { int w, h, tx, ty, base, spp, pass, step; float exposure; int src; } sc_push;
-static struct { double stat[8]; VkBuffer work; VkDeviceMemory mem; VkBuffer tex; VkDeviceMemory texm; } sc;
+static struct { double stat[8], bloom_ms; VkBuffer work; VkDeviceMemory mem; VkBuffer tex; VkDeviceMemory texm; } sc;
 
 static double sc_now(void) {
 #ifdef _WIN32
@@ -33,7 +33,7 @@ static unsigned char *sc_slurp(const char *path, long *n) {
 }
 
 /* one submit: a barrier against the one before, one dispatch */
-static int sc_dispatch(const sc_push *p, uint32_t gx, uint32_t gy) {
+static int sc_submit(const void *push, uint32_t push_size, uint32_t gx, uint32_t gy) {
   ST_CK(st_vkResetCommandBuffer(st.cb, 0));
   VkCommandBufferBeginInfo cbi = { VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO };
   ST_CK(st_vkBeginCommandBuffer(st.cb, &cbi));
@@ -41,7 +41,7 @@ static int sc_dispatch(const sc_push *p, uint32_t gx, uint32_t gy) {
   st_vkCmdPipelineBarrier(st.cb, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 1, &a, 0, NULL, 0, NULL);
   st_vkCmdBindPipeline(st.cb, VK_PIPELINE_BIND_POINT_COMPUTE, st.pipe);
   st_vkCmdBindDescriptorSets(st.cb, VK_PIPELINE_BIND_POINT_COMPUTE, st.pl, 0, 1, &st.ds, 0, NULL);
-  st_vkCmdPushConstants(st.cb, st.pl, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof *p, p);
+  st_vkCmdPushConstants(st.cb, st.pl, VK_SHADER_STAGE_COMPUTE_BIT, 0, push_size, push);
   st_vkCmdDispatch(st.cb, gx, gy, 1);
   VkMemoryBarrier b = { VK_STRUCTURE_TYPE_MEMORY_BARRIER }; b.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT; b.dstAccessMask = VK_ACCESS_HOST_READ_BIT;
   st_vkCmdPipelineBarrier(st.cb, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_HOST_BIT, 0, 1, &b, 0, NULL, 0, NULL);
@@ -51,6 +51,7 @@ static int sc_dispatch(const sc_push *p, uint32_t gx, uint32_t gy) {
   ST_CK(st_vkQueueWaitIdle(st.q));
   return 0;
 }
+static int sc_dispatch(const sc_push *p, uint32_t gx, uint32_t gy) { return sc_submit(p, sizeof *p, gx, gy); }
 
 #define SC_TILE 128
 static int sc_every(sc_push *p) {
@@ -126,7 +127,7 @@ static int sc_upload(const void *data, VkDeviceSize n) {
 }
 
 /* binds: 3, or 4 with the textures */
-static int sc_pipeline(const char *spv, int binds) {
+static int sc_pipeline(const char *spv, int binds, uint32_t push_size) {
   long cs; unsigned char *code = sc_slurp(spv, &cs); if (!code) { fprintf(stderr, "scene: cannot read %s\n", spv); return -1; }
   VkShaderModuleCreateInfo smi = { VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO }; smi.codeSize = (size_t)cs; smi.pCode = (uint32_t *)code;
   VkShaderModule sm; ST_CK(st_vkCreateShaderModule(st.dev, &smi, NULL, &sm)); free(code);
@@ -134,7 +135,7 @@ static int sc_pipeline(const char *spv, int binds) {
   for (int i = 0; i < binds; i++) { b[i].binding = (uint32_t)i; b[i].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER; b[i].descriptorCount = 1; b[i].stageFlags = VK_SHADER_STAGE_COMPUTE_BIT; }
   VkDescriptorSetLayoutCreateInfo dli = { VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO }; dli.bindingCount = (uint32_t)binds; dli.pBindings = b;
   ST_CK(st_vkCreateDescriptorSetLayout(st.dev, &dli, NULL, &st.dsl));
-  VkPushConstantRange pr = { VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(sc_push) };
+  VkPushConstantRange pr = { VK_SHADER_STAGE_COMPUTE_BIT, 0, push_size };
   VkPipelineLayoutCreateInfo pli = { VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO }; pli.setLayoutCount = 1; pli.pSetLayouts = &st.dsl; pli.pushConstantRangeCount = 1; pli.pPushConstantRanges = &pr;
   ST_CK(st_vkCreatePipelineLayout(st.dev, &pli, NULL, &st.pl));
   /* the compiled card code is kept beside the shader, so only the first still after a new shader waits for it */
@@ -152,6 +153,44 @@ static int sc_pipeline(const char *spv, int binds) {
     free(d);
   }
   free(old);
+  return 0;
+}
+
+/* ---------- bloom (engine/vk/bloom.comp, beside the still shader as bloom.spv): takes the place of the last pass, so a
+ * still without it is drawn by the same code as ever. b: strength, threshold, radius in percent of the height ---------- */
+typedef struct { int w, h, sw, sh, tx, ty, pass, mode, src, f, curve; float exposure, strength, threshold, sigma, vignette; } sc_bloom_push;
+static int sc_bloom(const char *still_spv, const float *b, int w, int h, int mode, int src, float exposure) {
+  double t0 = sc_now();
+  char spv[900]; snprintf(spv, sizeof spv, "%s", still_spv);
+  char *cut = strrchr(spv, '/'), *back = strrchr(spv, '\\'); if (back > cut) cut = back; cut = cut ? cut + 1 : spv;
+  snprintf(cut, sizeof spv - (size_t)(cut - spv), "bloom.spv");
+  float sigma = b[2] * 0.01f * (float)h;
+  sc_bloom_push p; memset(&p, 0, sizeof p); p.w = w; p.h = h; p.mode = mode; p.src = src; p.exposure = exposure; p.strength = b[0]; p.threshold = b[1]; p.vignette = 0.28f;
+  p.f = (int)ceilf(sigma / 4.0f); if (p.f < 2) p.f = 2; p.sw = (w + p.f - 1) / p.f; p.sh = (h + p.f - 1) / p.f; p.sigma = sigma / (float)p.f; if (p.sigma < 0.5f) p.sigma = 0.5f;
+  VkBuffer small; VkDeviceMemory smallm;
+  VkBufferCreateInfo bci = { VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO }; bci.size = (VkDeviceSize)p.sw * p.sh * 48; bci.usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
+  ST_CK(st_vkCreateBuffer(st.dev, &bci, NULL, &small));
+  VkMemoryRequirements mr; st_vkGetBufferMemoryRequirements(st.dev, small, &mr);
+  int mt = st_memtype(mr.memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT); if (mt < 0) mt = st_memtype(mr.memoryTypeBits, 0);
+  VkMemoryAllocateInfo mai = { VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO }; mai.allocationSize = mr.size; mai.memoryTypeIndex = (uint32_t)mt;
+  ST_CK(st_vkAllocateMemory(st.dev, &mai, NULL, &smallm)); ST_CK(st_vkBindBufferMemory(st.dev, small, smallm, 0));
+  if (sc_pipeline(spv, 3, sizeof p)) return -1;
+  VkDescriptorPoolSize ps = { VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 3 };
+  VkDescriptorPoolCreateInfo dpi = { VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO }; dpi.maxSets = 1; dpi.poolSizeCount = 1; dpi.pPoolSizes = &ps;
+  VkDescriptorPool dp; ST_CK(st_vkCreateDescriptorPool(st.dev, &dpi, NULL, &dp));
+  VkDescriptorSetAllocateInfo dai = { VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO }; dai.descriptorPool = dp; dai.descriptorSetCount = 1; dai.pSetLayouts = &st.dsl;
+  ST_CK(st_vkAllocateDescriptorSets(st.dev, &dai, &st.ds));
+  VkBuffer bufs[3] = { st.buf[0], sc.work, small }; VkDescriptorBufferInfo bi[3]; VkWriteDescriptorSet wr[3]; memset(wr, 0, sizeof wr);
+  for (int i = 0; i < 3; i++) { bi[i].buffer = bufs[i]; bi[i].offset = 0; bi[i].range = VK_WHOLE_SIZE;
+    wr[i].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET; wr[i].dstSet = st.ds; wr[i].dstBinding = (uint32_t)i; wr[i].descriptorCount = 1; wr[i].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER; wr[i].pBufferInfo = &bi[i]; }
+  st_vkUpdateDescriptorSets(st.dev, 3, wr, 0, NULL);
+  for (p.pass = 0; p.pass <= 5; p.pass++) {
+    int pw = p.pass < 5 ? p.sw : w, ph = p.pass < 5 ? p.sh : h;
+    for (p.ty = 0; p.ty < ph; p.ty += SC_TILE)
+      for (p.tx = 0; p.tx < pw; p.tx += SC_TILE)
+        if (sc_submit(&p, sizeof p, SC_TILE / 8, SC_TILE / 8)) return -1;
+  }
+  sc.bloom_ms = sc_now() - t0;
   return 0;
 }
 
@@ -243,6 +282,9 @@ static int64_t sc_draw(const char *snap, const char *spv, const char *out, int64
   memcpy(st.map[1], bytes, (size_t)sz);
   float stops; memcpy(&stops, bytes + 60, 4);
   int outdoor = (bytes[40] & 4) != 0;
+  /* word 63: where the bloom line's three numbers are; 0 in a scene without one */
+  float bloom[3] = { 0, 0, 0 }; uint32_t at_bloom; memcpy(&at_bloom, bytes + 63 * 4, 4);
+  int blooms = at_bloom != 0 && ((long)at_bloom + 3) * 4 <= sz; if (blooms) memcpy(bloom, bytes + (size_t)at_bloom * 4, 12);
   uint32_t ntex; memcpy(&ntex, bytes + 59 * 4, 4);
   if (ntex) {
     long words = 0; uint32_t *t = sc_textures(bytes, sz, texdir, &words); if (!t) return 6;
@@ -258,7 +300,7 @@ static int64_t sc_draw(const char *snap, const char *spv, const char *out, int64
   int mt = st_memtype(mr.memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT); if (mt < 0) mt = st_memtype(mr.memoryTypeBits, 0);
   VkMemoryAllocateInfo mai = { VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO }; mai.allocationSize = mr.size; mai.memoryTypeIndex = (uint32_t)mt;
   if (st_vkAllocateMemory(st.dev, &mai, NULL, &sc.mem) || st_vkBindBufferMemory(st.dev, sc.work, sc.mem, 0)) return 2;
-  if (sc_pipeline(spv, binds)) return 2;
+  if (sc_pipeline(spv, binds, sizeof(sc_push))) return 2;
   double t2 = sc_now();
   VkDescriptorPoolSize ps = { VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, (uint32_t)binds };
   VkDescriptorPoolCreateInfo dpi = { VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO }; dpi.maxSets = 1; dpi.poolSizeCount = 1; dpi.pPoolSizes = &ps;
@@ -286,7 +328,8 @@ static int64_t sc_draw(const char *snap, const char *spv, const char *out, int64
   double t3 = sc_now();
   if (outdoor) {
     /* the light is already worked out: nothing to smooth, and a fixed exposure that the file moves by stops */
-    p.base = 0; p.pass = 4; p.exposure = stops; if (sc_every(&p)) return 3;
+    p.base = 0; p.pass = 4; p.exposure = stops;
+    if (blooms ? sc_bloom(spv, bloom, p.w, p.h, 1, 0, stops) : sc_every(&p)) return 3;
     double a = sc_now();
     if (sc_jpeg(out, (int)w, (int)h, (const unsigned char *)st.map[0], (int)quality)) return 4;
     sc.stat[0] = t2 - t0; sc.stat[1] = t3 - t2; sc.stat[2] = a - t3; sc.stat[3] = sc_now() - a; sc.stat[4] = stops; sc.stat[5] = sc.stat[6] = sc.stat[7] = 0;
@@ -304,12 +347,13 @@ static int64_t sc_draw(const char *snap, const char *spv, const char *out, int64
   double mean = 0; int lo = 64 * 36 / 20, hi = 64 * 36 * 90 / 100;
   for (int i = lo; i < hi; i++) mean += lg[i] / (hi - lo);
   float ex = (float)(0.24 / (exp(mean) + 1e-4)); if (ex > 60.0f) ex = 60.0f; if (ex < 0.01f) ex = 0.01f;
-  p.pass = 4; p.exposure = ex * stops; if (sc_every(&p)) return 3;
+  p.pass = 4; p.exposure = ex * stops;
+  if (blooms ? sc_bloom(spv, bloom, p.w, p.h, 0, p.src, p.exposure) : sc_every(&p)) return 3;
   double t4 = sc_now();
   if (sc_jpeg(out, (int)w, (int)h, (const unsigned char *)st.map[0], (int)quality)) return 4;
   double t5 = sc_now();
   sc.stat[0] = t2 - t0; sc.stat[1] = t3 - t2; sc.stat[2] = t4 - t3; sc.stat[3] = t5 - t4; sc.stat[4] = ex; sc.stat[5] = br[0]; sc.stat[6] = br[1]; sc.stat[7] = br[2];
   return 0;
 }
-static double sc_stat(int64_t i) { return sc.stat[i & 7]; }
+static double sc_stat(int64_t i) { return i == 8 ? sc.bloom_ms : sc.stat[i & 7]; }
 #endif

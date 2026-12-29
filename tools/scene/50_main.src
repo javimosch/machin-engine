@@ -197,6 +197,12 @@ func snap_outdoor(path) (y) {
     y = n >= 256 && (peek_u32(p, 40) & 4) != 0
 }
 
+// does a snapshot file have a bloom line? (word 63: where its numbers are)
+func snap_bloom(path) (y) {
+    p, n := mmap_file(path)
+    y = n >= 256 && peek_u32(p, 63 * 4) != 0
+}
+
 // the texture names a snapshot file holds (words 59 and 60)
 func snap_textures(snap) (names) {
     names = []string{}
@@ -235,6 +241,9 @@ func draw_here(snap, out, w, h, spp, tex) (fields) {
     }
     spv := shader_dir() + "/" + name + ".spv"
     if len(read_file_bytes(spv)) == 0 { cli_fail(92, "not_found", "no shader " + spv + " (./build-scene.sh makes it)", "scene guide") }
+    blooms := snap_bloom(snap)
+    bloom_spv := shader_dir() + "/bloom.spv"
+    if blooms && len(read_file_bytes(bloom_spv)) == 0 { cli_fail(92, "not_found", "no shader " + bloom_spv + " (./build-scene.sh makes it)", "scene guide") }
     rc := sc_draw(snap, spv, out, w, h, spp, 92, texdir)
     if rc == 1 { cli_fail(105, "no_vulkan", "Vulkan did not start", "scene guide") }
     if rc == 2 { cli_fail(105, "setup_failed", "the card's memory or the pipeline could not be set up", "try a smaller --size") }
@@ -242,6 +251,7 @@ func draw_here(snap, out, w, h, spp, tex) (fields) {
     if rc == 6 { cli_fail(92, "not_found", "a texture the snapshot names is not in " + texdir, "compile the scene again on the machine that has texgen; 'render' sends textures itself") }
     if rc != 0 { cli_fail(92, "not_found", "cannot write " + out, "") }
     fields = "\"device\":" + json(st_device_name()) + ",\"w\":" + str(w) + ",\"h\":" + str(h) + ",\"spp\":" + str(spp) + ",\"setup_ms\":" + str(int(sc_stat(0))) + ",\"trace_ms\":" + str(int(sc_stat(1))) + ",\"post_ms\":" + str(int(sc_stat(2))) + ",\"write_ms\":" + str(int(sc_stat(3))) + ",\"exposure\":" + str(sc_stat(4)) + ",\"bounce\":[" + str(sc_stat(5)) + "," + str(sc_stat(6)) + "," + str(sc_stat(7)) + "]"
+    if blooms { fields = fields + ",\"bloom_ms\":" + str(int(sc_stat(8))) }
 }
 
 // copies the textures the test PC has not yet (tex/HASH.tex), each under another name first so that a broken copy is
@@ -390,6 +400,19 @@ func camera_path(sc) (t) {
     t = "tilt " + tilt + "\nspeed " + speed + "\nkey 0 " + str(c.x) + " " + str(c.y) + " " + str(c.z) + " " + str(c.heading) + " " + str(c.shift) + " " + str(18.0 / c.lens * 9.0 / 16.0) + " " + str(c.pitch) + "\n"
 }
 
+// the window's uniforms.txt, with the layer's bloom line for a scene that asks for it (docs/RASTER.md)
+func view_uniforms(f, vdir) {
+    base := read_file(shader_dir() + "/view.uniforms")
+    if len(base) == 0 {
+        if g_bloom > 0.0 { cli_fail(92, "not_found", "no " + shader_dir() + "/view.uniforms", "./build-scene.sh") }
+        return
+    }
+    if g_bloom > 0.0 { base = base + "bloom " + str(g_bloom) + " " + str(g_bloom_at) + " " + str(g_bloom_r) + " film\n" }
+    from := f.tmp + "/view.uniforms"
+    write_file(from, base)
+    if !far_put(f, from, vdir + "/shaders/uniforms.txt") { cli_fail(92, "not_found", "cannot copy into " + vdir, "scene push") }
+}
+
 func view(a) {
     o := parse_opts(a)
     f := far_from_env(o.local)
@@ -437,6 +460,9 @@ func view(a) {
             kind = "out"
             if textured { kind = "out_tex" }
         }
+        // with bloom the shaders give linear light, and the layer blurs it before the curve
+        if g_bloom > 0.0 { kind = "bloom_" + kind }
+        view_uniforms(f, vdir)
         if len(f.host) == 0 {
             c3, o3, e3 := exec("cp " + q(vdir + "/shaders/" + kind + ".frag.spv") + " " + q(vdir + "/shaders/trace.frag.spv"))
             if c3 != 0 { cli_fail(92, "not_found", "no window shader in " + vdir + "/shaders", "./build-scene.sh") }
@@ -459,6 +485,13 @@ func view(a) {
         if running {
             said = ask(f, vdir, "reload", wait)
             if len(said) == 0 { cli_fail(92, "not_found", "the window did not answer the reload", "scene view --stop") }
+            // bloom was added or taken away: the window has to start again
+            if index(said, "restart_needed") >= 0 {
+                said = ask(f, vdir, "stop", 5)
+                sleep(1500)
+                start_window(f, vdir, wait)
+                said = "restarted"
+            }
         } else {
             start_window(f, vdir, wait)
             said = "started"
@@ -564,6 +597,7 @@ func guide() {
         "sun AZIMUTH ELEVATION STRENGTH [COLOUR] (enters through windows; azimuth = heading towards the sun) ; sky COLOUR [STRENGTH]",
         "light area at X Y Z size W H [face down|up|north|south|east|west] [power P] [color C] ; light point at X Y Z [power P] [color C]",
         "camera eye X Y Z look X Y Z [level] [lens MM] [exposure STOPS]  (or heading H pitch P; level keeps verticals upright)",
+        "bloom [STRENGTH 0..4] [threshold N] [radius N]  (off unless the line is there: what is brighter than threshold bleeds softly, before the tone curve; defaults: strength 0.25, threshold 1.5 (exposed light; 1 = near white), radius 2 = percent of the picture's height; in stills and the window, indoors and out)",
         "PART at X Z | at X Y Z | ... on PART   [turn DEG] [size W H D] [color C] [color2 C] [style S] [seed N]",
         "mesh FILE.obj at X Y Z [scale K] [turn DEG] [color C] [gloss G]",
         "MATERIALS: material NAME FILE.mat [seed N] [tile M] [size 64..2048] [set k=v ...] ; then NAME goes where a colour goes: floor NAME, wall NAME north, ceiling NAME, color NAME, color2 NAME, top NAME (desk, table).",
@@ -603,7 +637,7 @@ func parts_cmd() {
     for _, t := range []string{"land valley|hills|flat", "ridge from X Z to X Z height H width W", "mountain at X Z size L D height H cliffs C", "water level Y", "grass COLOUR|MATERIAL DRY BROWN", "rock MATERIAL", "clouds cover C height M size M", "haze METRES", "scatter rocks|stones|pines|birches|bushes COUNT", "shade depth D fill F clouds C", "blades height H density D tussock T range M"} { lands = append(lands, json(t)) }
     mats := []string{}
     for _, t := range []string{"planks.mat", "brick.mat", "rock.mat", "turf.mat"} { mats = append(mats, json(t)) }
-    println("{\"ok\":true,\"materials\":[" + join(mats, ",") + "],\"parts\":[" + join(rows, ",") + "],\"colors\":[" + join(cols, ",") + "],\"outdoor_lines\":[" + join(lands, ",") + "]}")
+    println("{\"ok\":true,\"picture_lines\":[\"bloom STRENGTH threshold N radius N\"],\"materials\":[" + join(mats, ",") + "],\"parts\":[" + join(rows, ",") + "],\"colors\":[" + join(cols, ",") + "],\"outdoor_lines\":[" + join(lands, ",") + "]}")
 }
 
 func main() {

@@ -255,12 +255,15 @@ func picture(sc, out) (rc) {
 func shot(a) {
     size := "960x540"
     second := false
+    bloom := false
     pos := []string{}
     i := 2
     while i < len(a) {
         t := a[i]
         if t == "--second" {
             second = true
+        } else if t == "--bloom" {
+            bloom = true
         } else if t == "--json" || t == "--yes" || t == "-y" || t == "--no-interactive" {
         } else if t == "--size" {
             if i + 1 >= len(a) { cli_fail(82, "missing_argument", "missing value for " + t, "raster help-json") }
@@ -279,7 +282,9 @@ func shot(a) {
     if len(wh) != 2 { cli_fail(85, "invalid_value", "--size wants WxH, got: " + size, "raster help-json") }
     w := num("width", wh[0], 160, 4096)
     h := num("height", wh[1], 90, 4096)
-    sc := scene(pos[0], w, h, second, "")
+    dir := pos[0]
+    if bloom { dir = dir + "/bloom" }
+    sc := scene(dir, w, h, second, "")
     cam := start_view()
     cam.aspect = float(w) / float(h)
     look(sc, cam)
@@ -297,10 +302,13 @@ func draw(a) {
     idle := 300
     dir := ""
     window := false
+    bloom := false
     i := 2
     while i < len(a) {
         t := a[i]
-        if t == "--window" {
+        if t == "--bloom" {
+            bloom = true
+        } else if t == "--window" {
             window = true
         } else if t == "--json" || t == "--yes" || t == "-y" || t == "--no-interactive" {
         } else if t == "--seconds" || t == "--idle" {
@@ -318,6 +326,7 @@ func draw(a) {
     if len(dir) == 0 { cli_fail(82, "missing_argument", "want DIR", "raster help-json") }
     title := ""
     if window { title = "raster: draw loop" }
+    if bloom { dir = dir + "/bloom" }
     sc := scene(dir, 960, 540, false, title)
     why := view_run(dir, window, seconds, idle, start_view(), func(v, out) {
         look(sc, v)
@@ -330,8 +339,8 @@ func draw(a) {
 
 func help_json() (s) {
     s = "{\"version\":\"" + VERSION() + "\",\"tool\":\"raster\",\"output\":\"json\",\"commands\":{"
-    s = s + "\"shot\":{\"args\":[\"DIR\",\"OUT.png\"],\"flags\":[\"--size WxH\",\"--second\"],\"auth\":false,\"desc\":\"one still of the example scene, no window; DIR holds shaders/ (build-raster.sh example)\"},"
-    s = s + "\"draw\":{\"args\":[\"DIR\"],\"flags\":[\"--seconds N\",\"--idle N\",\"--window\"],\"auth\":false,\"desc\":\"stay running: fly-in along DIR/fly.txt, fly by hand, take requests from DIR/draw (docs/DRAW.md)\"},"
+    s = s + "\"shot\":{\"args\":[\"DIR\",\"OUT.png\"],\"flags\":[\"--size WxH\",\"--second\",\"--bloom\"],\"auth\":false,\"desc\":\"one still of the example scene, no window; DIR holds shaders/ (build-raster.sh example)\"},"
+    s = s + "\"draw\":{\"args\":[\"DIR\"],\"flags\":[\"--seconds N\",\"--idle N\",\"--window\",\"--bloom\"],\"auth\":false,\"desc\":\"stay running: fly-in along DIR/fly.txt, fly by hand, take requests from DIR/draw (docs/DRAW.md)\"},"
     s = s + "\"guide\":{\"args\":[],\"flags\":[],\"auth\":false,\"desc\":\"what the layer expects\"},"
     s = s + "\"help-json\":{\"args\":[],\"flags\":[],\"auth\":false,\"desc\":\"this catalog\"},"
     s = s + "\"version\":{\"args\":[],\"flags\":[],\"auth\":false,\"desc\":\"tool version\"}},"
@@ -339,7 +348,7 @@ func help_json() (s) {
 }
 
 func guide() {
-    g := []string{"DIR holds shaders/NAME.{vert,frag,comp}.spv, shaders/uniforms.txt (programs, their kinds and numbers), mesh/ and whatever uniforms.txt names.", "The layer's contract is docs/RASTER.md. shot writes its own small shapes into DIR, then draws one PNG.", "A picture is view only: nothing of it enters a sim."}
+    g := []string{"DIR holds shaders/NAME.{vert,frag,comp}.spv, shaders/uniforms.txt (programs, their kinds and numbers), mesh/ and whatever uniforms.txt names.", "The layer's contract is docs/RASTER.md. shot writes its own small shapes into DIR, then draws one PNG.", "--bloom: the example from DIR/bloom, whose uniforms.txt has the 'bloom' line and whose shaders give linear light (docs/RASTER.md).", "A picture is view only: nothing of it enters a sim."}
     parts := []string{}
     for _, x := range g { parts = append(parts, json(x)) }
     println("{\"ok\":true,\"version\":\"" + VERSION() + "\",\"tool\":\"raster\",\"guide\":[" + join(parts, ",") + "]}")

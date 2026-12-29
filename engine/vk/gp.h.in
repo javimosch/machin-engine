@@ -72,6 +72,7 @@ static struct {
   gp_img font; VkBuffer tv[2]; float *tmap[2], tq[GP_ROWS * 16]; int tn, ngl; struct { int cp; float u0, v0, u1, v1, x, y, w, h, adv; } gl[160]; float asc; int npr; gp_mesh_t me[96]; int nme; VkBuffer gv, gi; int gni; char dir[512];
   char fontfile[96], surffile[96], datafile[96], morefile[96]; int layers, gx, gy;
   VkBuffer data; VkDeviceMemory datam; int64_t datan; VkBuffer more; VkDeviceMemory morem; int64_t moren;
+  int bloom; float blv[4]; VkFormat cf; gp_img hdr; VkBuffer bbuf[3]; VkDeviceMemory bmem[3]; int64_t bsize[3]; VkDescriptorSetLayout bdsl; VkPipelineLayout bpl; VkDescriptorSet bds; VkPipeline bpipe;      /* the "bloom" line; blv: strength, threshold, radius, curve */
   unsigned char key[512]; int mx, my, quit, grab, wheel, btn; double t0;
 #ifdef _WIN32
   HWND win; int cap;
@@ -164,10 +165,11 @@ static int gp_pipe(gp_prog *g, int m1) {
   VkPipelineVertexInputStateCreateInfo vi = { VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO }; if (!bare) { vi.vertexBindingDescriptionCount = 1; vi.pVertexBindingDescriptions = &vb; vi.vertexAttributeDescriptionCount = k == 2 ? 1 : k == 7 ? 4 : rows ? 2 : 5; vi.pVertexAttributeDescriptions = k == 2 ? ag : rows ? ap : am; }
   VkPipelineInputAssemblyStateCreateInfo ia = { VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO }; ia.topology = k == 6 ? VK_PRIMITIVE_TOPOLOGY_POINT_LIST : k == 3 || k == 5 || k == 7 ? VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP : VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
   VkPipelineViewportStateCreateInfo vp = { VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO }; vp.viewportCount = vp.scissorCount = 1; VkPipelineRasterizationStateCreateInfo rs = { VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO }; rs.lineWidth = 1; rs.cullMode = (g->flags & GP_F_CULL) ? VK_CULL_MODE_BACK_BIT : VK_CULL_MODE_NONE; rs.frontFace = VK_FRONT_FACE_CLOCKWISE;
-  VkPipelineMultisampleStateCreateInfo ms = { VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO }; ms.rasterizationSamples = (VkSampleCountFlagBits)(deep || bake || m1 ? 1 : gp.samples); VkPipelineDepthStencilStateCreateInfo dss = { VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO }; dss.depthTestEnable = !bake && !(m1 && k == 7); dss.depthWriteEnable = !bake && !glow; dss.depthCompareOp = VK_COMPARE_OP_LESS_OR_EQUAL;
+  VkPipelineMultisampleStateCreateInfo ms = { VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO }; int words = gp.bloom && k == GP_TEXT;      /* with bloom the letters go over the finished picture */
+  ms.rasterizationSamples = (VkSampleCountFlagBits)(deep || bake || m1 || words ? 1 : gp.samples); VkPipelineDepthStencilStateCreateInfo dss = { VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO }; dss.depthTestEnable = !bake && !((m1 || words) && k == 7); dss.depthWriteEnable = !bake && !glow; dss.depthCompareOp = VK_COMPARE_OP_LESS_OR_EQUAL;
   VkPipelineColorBlendAttachmentState at[2]; memset(at, 0, sizeof at); at[0].colorWriteMask = (g->flags & GP_F_NOCOLOR) ? 0 : 15; at[1].colorWriteMask = g->mo ? 3 : 0; if (glow) { at[0].blendEnable = 1; at[0].srcColorBlendFactor = at[0].srcAlphaBlendFactor = VK_BLEND_FACTOR_ONE; at[0].dstColorBlendFactor = at[0].dstAlphaBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA; } VkPipelineColorBlendStateCreateInfo cb = { VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO }; cb.attachmentCount = deep ? 0 : m1 && k != 7 ? 2 : 1; cb.pAttachments = at;
   VkDynamicState dy[2] = { VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR }; VkPipelineDynamicStateCreateInfo ds = { VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO, NULL, 0, 2, dy };
-  VkGraphicsPipelineCreateInfo c = { VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO }; c.stageCount = 2; c.pStages = st; c.pVertexInputState = &vi; c.pInputAssemblyState = &ia; c.pViewportState = &vp; c.pRasterizationState = &rs; c.pMultisampleState = &ms; c.pDepthStencilState = &dss; c.pColorBlendState = &cb; c.pDynamicState = &ds; c.layout = gp.pl; c.renderPass = deep ? gp.rps : bake ? gp.rpsky : m1 ? (k == 7 ? gp.rpt : gp.rpm1) : gp.rpm;
+  VkGraphicsPipelineCreateInfo c = { VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO }; c.stageCount = 2; c.pStages = st; c.pVertexInputState = &vi; c.pInputAssemblyState = &ia; c.pViewportState = &vp; c.pRasterizationState = &rs; c.pMultisampleState = &ms; c.pDepthStencilState = &dss; c.pColorBlendState = &cb; c.pDynamicState = &ds; c.layout = gp.pl; c.renderPass = deep ? gp.rps : bake ? gp.rpsky : m1 ? (k == 7 ? gp.rpt : gp.rpm1) : words ? gp.rpt : gp.rpm;
   GP_CK(p_vkCreateGraphicsPipelines(gp.dev, VK_NULL_HANDLE, 1, &c, NULL, m1 ? &g->pipe1 : &g->pipe)); p_vkDestroyShaderModule(gp.dev, v, NULL); p_vkDestroyShaderModule(gp.dev, f, NULL); return 0; }
 /* one word after "program NAME SIZE N MO": a kind (full grid dust boxes strip points text), a flag (depth bake glow cull nocolor atopen) or w=N, its build time against the others */
 static int gp_word(gp_prog *g, const char *w) {
@@ -181,14 +183,24 @@ static int gp_fits(int at, const char *t, int count, int size) {
   static const char *const types[] = { "float", "vec2", "vec3", "vec4", "mat3", "mat4" }; static const int one[] = { 4, 8, 12, 16, 48, 64 };
   for (int i = 0; i < 6; i++) if (!strcmp(t, types[i])) { if (at < 0 || count < 0 || count > GP_BLOCK) return 0; int64_t n = count > 1 ? (int64_t)count * (one[i] > 16 ? one[i] : 16) : one[i]; return at + n <= size; }
   return 0; }
-/* shaders/uniforms.txt: programs and their numbers, and these single lines: font FILE, surfaces FILE LAYERS, grid X Y, data FILE, more FILE */
+/* bloom [STRENGTH [THRESHOLD [RADIUS]]] [film|gamma], the rest of its line */
+static int gp_bloom_line(char *l) {
+  float v[3] = { 0.25f, 1.5f, 2.0f }; int n = 0, curve = 0;
+  for (char *w = strtok(l, " \r\t"); w; w = strtok(NULL, " \r\t")) {
+    char *end; float x = strtof(w, &end);
+    if (end != w && !*end) { if (n == 3) return -1; v[n++] = x; }
+    else if (!strcmp(w, "film")) curve = 0; else if (!strcmp(w, "gamma")) curve = 1; else return -1; }
+  if (!(v[0] >= 0 && v[0] <= 4 && v[1] >= 0 && v[1] <= 100 && v[2] >= 0.2f && v[2] <= 15)) return -1;
+  gp.bloom = 1; memcpy(gp.blv, v, sizeof v); gp.blv[3] = (float)curve; return 0; }
+/* shaders/uniforms.txt: programs and their numbers, and these single lines: font FILE, surfaces FILE LAYERS, grid X Y, data FILE, more FILE, bloom ... */
 static int gp_table_read(void) {
-  long n; char *b = (char *)gp_read("shaders/uniforms.txt", &n); if (!b) return -1; gp_prog *g = NULL; int bad = 0; gp.layers = 1; gp.gx = 150; gp.gy = 190;
+  long n; char *b = (char *)gp_read("shaders/uniforms.txt", &n); if (!b) return -1; gp_prog *g = NULL; int bad = 0; gp.layers = 1; gp.gx = 150; gp.gy = 190; gp.bloom = 0;
   for (char *l = b, *next; l && *l && !bad; l = next) { next = strchr(l, '\n'); if (next) *next++ = 0; char a[96], t[16]; int x, y, mo = 0, used = 0;
     if (sscanf(l, " %95s", a) != 1 || a[0] == '#') continue;      /* nothing else is passed over in silence */
     int program = !strcmp(a, "program"); if (program && sscanf(l, " program %95s", a) != 1) a[0] = 0;
     if ((program || g) && strlen(a) > 15) { fprintf(stderr, "gp: shaders/uniforms.txt: a name has at most 15 letters: %s\n", a); bad = 1; }
     else if (sscanf(l, "program %15s %d %d %d%n", a, &x, &y, &mo, &used) >= 3) { if (gp.npr == 32 || x <= 0 || x > GP_BLOCK) bad = 1; else { g = &gp.pr[gp.npr++]; strcpy(g->n, a); g->mo = mo; g->size = x; g->weight = 1; if (used) for (char *w = strtok(l + used, " \r"); w; w = strtok(NULL, " \r")) if (gp_word(g, w)) bad = 1; } }
+    else if (!strcmp(a, "bloom")) { if (gp.bloom || gp_bloom_line(strstr(l, "bloom") + 5)) { fprintf(stderr, "gp: shaders/uniforms.txt: bloom [0..4 [0..100 [0.2..15]]] [film|gamma], once\n"); bad = 1; } }
     else if (sscanf(l, "font %95s", a) == 1) strcpy(gp.fontfile, a);
     else if (sscanf(l, "surfaces %95s %d", a, &x) == 2 && x > 0 && x <= 16) { strcpy(gp.surffile, a); gp.layers = x; }
     else if (sscanf(l, "data %95s", a) == 1) strcpy(gp.datafile, a);
@@ -209,8 +221,23 @@ static int gp_words(const char *file, VkBuffer *buf, VkDeviceMemory *mem, int64_
   VkDescriptorBufferInfo bi = { *buf, 0, VK_WHOLE_SIZE }; for (int i = 0; i < 2; i++) { VkWriteDescriptorSet w = { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET }; w.dstSet = gp.ds[i]; w.dstBinding = binding; w.descriptorCount = 1; w.descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER; w.pBufferInfo = &bi; p_vkUpdateDescriptorSets(gp.dev, 1, &w, 0, NULL); }
   return 0; }
 static int gp_data(void) { return gp_words(gp.datafile, &gp.data, &gp.datam, &gp.datan, 8) || gp_words(gp.morefile, &gp.more, &gp.morem, &gp.moren, 9) ? -1 : 0; }
+/* ---------- bloom (engine/vk/bloom.comp, the program's shaders/bloom.comp.spv): the programs draw linear light into a half
+ * float picture; compute passes blur what is over the threshold, add it and run the curve; the words go on top ---------- */
+typedef struct { int w, h, sw, sh, tx, ty, pass, mode, src, f, curve; float exposure, strength, threshold, sigma, vignette; } gp_bloom_push;
+static int gp_shader(const char *n, const char *x, VkShaderModule *m);
+static int gp_bloom_pipe(VkPipeline *out) {
+  VkShaderModule m; if (gp_shader("bloom", "comp", &m)) return -1;
+  VkComputePipelineCreateInfo c = { VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO }; c.stage.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO; c.stage.stage = VK_SHADER_STAGE_COMPUTE_BIT; c.stage.module = m; c.stage.pName = "main"; c.layout = gp.bpl;
+  VkResult r = p_vkCreateComputePipelines(gp.dev, VK_NULL_HANDLE, 1, &c, NULL, out); p_vkDestroyShaderModule(gp.dev, m, NULL); return r ? -1 : 0; }
+static int gp_bloom_make(void) {
+  VkDescriptorSetLayoutBinding b[3]; memset(b, 0, sizeof b); for (int i = 0; i < 3; i++) { b[i].binding = (uint32_t)i; b[i].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER; b[i].descriptorCount = 1; b[i].stageFlags = VK_SHADER_STAGE_COMPUTE_BIT; }
+  VkDescriptorSetLayoutCreateInfo dl = { VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO, NULL, 0, 3, b }; GP_CK(p_vkCreateDescriptorSetLayout(gp.dev, &dl, NULL, &gp.bdsl));
+  VkPushConstantRange pr = { VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(gp_bloom_push) }; VkPipelineLayoutCreateInfo pi = { VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO }; pi.setLayoutCount = 1; pi.pSetLayouts = &gp.bdsl; pi.pushConstantRangeCount = 1; pi.pPushConstantRanges = &pr; GP_CK(p_vkCreatePipelineLayout(gp.dev, &pi, NULL, &gp.bpl));
+  VkDescriptorPoolSize ps = { VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 3 }; VkDescriptorPoolCreateInfo dp = { VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO, NULL, 0, 1, 1, &ps }; VkDescriptorPool po; GP_CK(p_vkCreateDescriptorPool(gp.dev, &dp, NULL, &po));
+  VkDescriptorSetAllocateInfo da = { VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO, NULL, po, 1, &gp.bdsl }; GP_CK(p_vkAllocateDescriptorSets(gp.dev, &da, &gp.bds));
+  return gp_bloom_pipe(&gp.bpipe); }
 static int gp_of_kind(int k) { for (int i = 0; i < gp.npr; i++) if (gp.pr[i].kind == k) return i; return -1; }
-static int gp_letters_pipe(void) { int i = gp_of_kind(GP_TEXT); return i < 0 ? 0 : gp_pipe(&gp.pr[i], 0); }      /* the letters first, so that the rest can be waited for on a drawn screen: gp_build */
+static int gp_letters_pipe(void) { if (gp.bloom && gp_bloom_make()) return -1; int i = gp_of_kind(GP_TEXT); return i < 0 ? 0 : gp_pipe(&gp.pr[i], 0); }      /* the letters first, so that the rest can be waited for on a drawn screen: gp_build */
 /* ---------- the driver turns shaders into the card's own code, seconds for the large ones the first time: every core takes one, the slowest first ---------- */
 typedef struct { int (*f)(void *); void *a; const char *n; int w; } gp_job;      /* w: how long it takes against the others, about tenths of a second on a good card */
 static struct { gp_job *j; int n, next, done, sum, bad; } gp_work;
@@ -254,13 +281,30 @@ static int64_t gp_set(int64_t p, const char *n, int64_t ptr, int64_t cnt) {
   gp_prog *g = &gp.pr[p]; const float *s = (const float *)(intptr_t)ptr; float px[2]; if (gp.smooth && cnt == 2 && g->kind != GP_TEXT && !strcmp(n, "px")) { px[0] = s[0] * (float)gp.rw / (float)gp.w; px[1] = s[1] * (float)gp.rh / (float)gp.h; s = px; } for (int i = 0; i < g->nu; i++) if (!strcmp(g->u[i].n, n)) { gp_uni *u = &g->u[i]; float *d = (float *)(g->cpu + u->at); if (u->type == 9) { for (int c = 0; c < 3; c++) memcpy(d + 4 * c, s + 3 * c, 12); return 0; } int64_t max = u->cnt > 1 ? u->cnt * (u->type == 16 ? 16 : 4) : u->type; memcpy(d, s, (size_t)(cnt < max ? cnt : max) * 4); return 0; } return 0; }
 
 /* ---------- pictures ---------- */
+/* the small picture's size: f times smaller each way, so that the blur's reach in it is about four points */
+static void gp_bloom_size(int w, int h, float radius, gp_bloom_push *p) {
+  float sigma = radius * 0.01f * (float)h; p->f = (int)ceilf(sigma / 4.0f); if (p->f < 2) p->f = 2; p->sw = (w + p->f - 1) / p->f; p->sh = (h + p->f - 1) / p->f; p->sigma = sigma / (float)p->f; if (p->sigma < 0.5f) p->sigma = 0.5f; }
+static int gp_bloom_targets(int w, int h) {
+  if (gp_image(&gp.col, w, h, gp.cf, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSIENT_ATTACHMENT_BIT, gp.samples, VK_IMAGE_ASPECT_COLOR_BIT) || gp_image(&gp.dep, w, h, VK_FORMAT_D32_SFLOAT, VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSIENT_ATTACHMENT_BIT, gp.samples, VK_IMAGE_ASPECT_DEPTH_BIT) || gp_image(&gp.hdr, w, h, gp.cf, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT, 1, VK_IMAGE_ASPECT_COLOR_BIT) || gp_image(&gp.fin, w, h, VK_FORMAT_R8G8B8A8_UNORM, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT, 1, VK_IMAGE_ASPECT_COLOR_BIT)) return -1;
+  VkImageView v[3] = { gp.col.v, gp.dep.v, gp.hdr.v }; VkFramebufferCreateInfo f = { VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO }; f.renderPass = gp.rpm; f.attachmentCount = 3; f.pAttachments = v; f.width = (uint32_t)w; f.height = (uint32_t)h; f.layers = 1; GP_CK(p_vkCreateFramebuffer(gp.dev, &f, NULL, &gp.fbm));
+  f.renderPass = gp.rpt; f.attachmentCount = 1; f.pAttachments = &gp.fin.v; GP_CK(p_vkCreateFramebuffer(gp.dev, &f, NULL, &gp.fbt));
+  /* the points as drawn, the small planes (the smallest f, 2, needs the most: any radius set later fits), the finished points */
+  int64_t n = (int64_t)w * h, need[3] = { n * 8, (int64_t)((w + 1) / 2) * ((h + 1) / 2) * 48, n * 4 };
+  for (int i = 0; i < 3; i++) {
+    if (gp.bbuf[i]) { VkMemoryRequirements r; p_vkGetBufferMemoryRequirements(gp.dev, gp.bbuf[i], &r); gp.vram -= (int64_t)r.size; p_vkDestroyBuffer(gp.dev, gp.bbuf[i], NULL); p_vkFreeMemory(gp.dev, gp.bmem[i], NULL); gp.bbuf[i] = VK_NULL_HANDLE; }
+    VkBufferUsageFlags use = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | (i == 0 ? VK_BUFFER_USAGE_TRANSFER_DST_BIT : i == 2 ? VK_BUFFER_USAGE_TRANSFER_SRC_BIT : 0);
+    if (gp_buf(&gp.bbuf[i], &gp.bmem[i], need[i], use, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, NULL)) return -1; }
+  VkDescriptorBufferInfo bi[3]; VkWriteDescriptorSet wr[3]; memset(wr, 0, sizeof wr); VkBuffer order[3] = { gp.bbuf[2], gp.bbuf[0], gp.bbuf[1] };      /* out, in, small */
+  for (int i = 0; i < 3; i++) { bi[i].buffer = order[i]; bi[i].offset = 0; bi[i].range = VK_WHOLE_SIZE; wr[i].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET; wr[i].dstSet = gp.bds; wr[i].dstBinding = (uint32_t)i; wr[i].descriptorCount = 1; wr[i].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER; wr[i].pBufferInfo = &bi[i]; }
+  p_vkUpdateDescriptorSets(gp.dev, 3, wr, 0, NULL); return 0; }
 static int gp_targets(int w, int h) {
-  p_vkDeviceWaitIdle(gp.dev); if (gp.fbm) p_vkDestroyFramebuffer(gp.dev, gp.fbm, NULL); if (gp.fbt) p_vkDestroyFramebuffer(gp.dev, gp.fbt, NULL); gp.fbt = VK_NULL_HANDLE; gp_drop(&gp.col); gp_drop(&gp.dep); gp_drop(&gp.fin); gp_drop(&gp.mot); gp.w = gp.rw = w; gp.h = gp.rh = h; gp.fresh = 1; if (gp.can && fsr.ctx) fsr_close();
+  p_vkDeviceWaitIdle(gp.dev); if (gp.fbm) p_vkDestroyFramebuffer(gp.dev, gp.fbm, NULL); if (gp.fbt) p_vkDestroyFramebuffer(gp.dev, gp.fbt, NULL); gp.fbt = VK_NULL_HANDLE; gp_drop(&gp.col); gp_drop(&gp.dep); gp_drop(&gp.fin); gp_drop(&gp.mot); gp_drop(&gp.hdr); gp.w = gp.rw = w; gp.h = gp.rh = h; gp.fresh = 1; if (gp.can && fsr.ctx) fsr_close();
   if (gp.smooth == 2) { gp.rw = (w * 2 + 1) / 3; gp.rh = (h * 2 + 1) / 3; }
   if (gp.smooth && fsr_open(gp.dir, gp.gipa, gp.inst, gp.pd, gp.dev, (uint32_t)gp.rw, (uint32_t)gp.rh, (uint32_t)w, (uint32_t)h, FSR_COLOUR_SRGB, getenv("GP_FSR")) && !gp.test) { gp.smooth = 0; gp.nofsr = 1; gp.rw = w; gp.rh = h; }
   if (gp.smooth) { VkImageUsageFlags u = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
     if (gp_image(&gp.col, gp.rw, gp.rh, VK_FORMAT_R8G8B8A8_UNORM, u, 1, VK_IMAGE_ASPECT_COLOR_BIT) || gp_image(&gp.mot, gp.rw, gp.rh, VK_FORMAT_R16G16_SFLOAT, u, 1, VK_IMAGE_ASPECT_COLOR_BIT) || gp_image(&gp.dep, gp.rw, gp.rh, VK_FORMAT_D32_SFLOAT, VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT, 1, VK_IMAGE_ASPECT_DEPTH_BIT) || gp_image(&gp.fin, w, h, VK_FORMAT_R8G8B8A8_UNORM, u | VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT, 1, VK_IMAGE_ASPECT_COLOR_BIT)) return -1;
     VkImageView q[3] = { gp.col.v, gp.dep.v, gp.mot.v }; VkFramebufferCreateInfo b = { VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO }; b.renderPass = gp.rpm1; b.attachmentCount = 3; b.pAttachments = q; b.width = (uint32_t)gp.rw; b.height = (uint32_t)gp.rh; b.layers = 1; GP_CK(p_vkCreateFramebuffer(gp.dev, &b, NULL, &gp.fbm)); b.renderPass = gp.rpt; b.attachmentCount = 1; b.pAttachments = &gp.fin.v; b.width = (uint32_t)w; b.height = (uint32_t)h; GP_CK(p_vkCreateFramebuffer(gp.dev, &b, NULL, &gp.fbt)); return 0; }
+  if (gp.bloom) return gp_bloom_targets(w, h);
   if (gp_image(&gp.col, w, h, VK_FORMAT_R8G8B8A8_UNORM, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSIENT_ATTACHMENT_BIT, gp.samples, VK_IMAGE_ASPECT_COLOR_BIT) || gp_image(&gp.dep, w, h, VK_FORMAT_D32_SFLOAT, VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSIENT_ATTACHMENT_BIT, gp.samples, VK_IMAGE_ASPECT_DEPTH_BIT) || gp_image(&gp.fin, w, h, VK_FORMAT_R8G8B8A8_UNORM, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT, 1, VK_IMAGE_ASPECT_COLOR_BIT)) return -1;
   VkImageView v[3] = { gp.col.v, gp.dep.v, gp.fin.v }; VkFramebufferCreateInfo f = { VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO }; f.renderPass = gp.rpm; f.attachmentCount = 3; f.pAttachments = v; f.width = (uint32_t)w; f.height = (uint32_t)h; f.layers = 1; GP_CK(p_vkCreateFramebuffer(gp.dev, &f, NULL, &gp.fbm)); return 0; }
 static int gp_swap(void) {
@@ -272,9 +316,9 @@ static int gp_swap(void) {
 static VkRenderPass gp_rp(int kind) {        /* 0 the picture, 1 a shadow map, 2 the sky, 3 a shadow map that keeps what it holds */
   VkAttachmentDescription a[3]; memset(a, 0, sizeof a); VkAttachmentReference c = { 0, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL }, d = { kind ? 0 : 1, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL }, r = { 2, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL };
   for (int i = 0; i < 3; i++) { a[i].samples = VK_SAMPLE_COUNT_1_BIT; a[i].loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR; a[i].storeOp = VK_ATTACHMENT_STORE_OP_DONT_CARE; a[i].stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE; a[i].stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE; }
-  if (kind == 0) { a[0].format = a[2].format = VK_FORMAT_R8G8B8A8_UNORM; a[1].format = VK_FORMAT_D32_SFLOAT; a[0].samples = a[1].samples = (VkSampleCountFlagBits)gp.samples; a[0].finalLayout = a[2].finalLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL; a[1].finalLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL; a[2].loadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE; a[2].storeOp = VK_ATTACHMENT_STORE_OP_STORE; a[2].finalLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL; }
+  if (kind == 0) { a[0].format = a[2].format = gp.cf; a[1].format = VK_FORMAT_D32_SFLOAT; a[0].samples = a[1].samples = (VkSampleCountFlagBits)gp.samples; a[0].finalLayout = a[2].finalLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL; a[1].finalLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL; a[2].loadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE; a[2].storeOp = VK_ATTACHMENT_STORE_OP_STORE; a[2].finalLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL; }
   if (kind == 1) { a[0].format = VK_FORMAT_D32_SFLOAT; a[0].storeOp = VK_ATTACHMENT_STORE_OP_STORE; a[0].finalLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL; }
-  if (kind == 2) { a[0].format = VK_FORMAT_R8G8B8A8_UNORM; a[0].storeOp = VK_ATTACHMENT_STORE_OP_STORE; a[0].finalLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL; }
+  if (kind == 2) { a[0].format = gp.cf; a[0].storeOp = VK_ATTACHMENT_STORE_OP_STORE; a[0].finalLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL; }
   if (kind == 3) { a[0].format = VK_FORMAT_D32_SFLOAT; a[0].loadOp = VK_ATTACHMENT_LOAD_OP_LOAD; a[0].storeOp = VK_ATTACHMENT_STORE_OP_STORE; a[0].initialLayout = a[0].finalLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL; kind = 1; }      /* a shadow map that is only drawn over in part */
   VkSubpassDescription s = { 0 }; if (kind != 1) { s.colorAttachmentCount = 1; s.pColorAttachments = &c; } if (kind != 2) s.pDepthStencilAttachment = &d; if (!kind) s.pResolveAttachments = &r;
   VkPipelineStageFlags dst = VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT, co = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
@@ -373,12 +417,13 @@ static int64_t gp_open(int64_t w, int64_t h, const char *title, const char *dir,
   gp.test = getenv("GP_SMOOTH_TEST") != NULL; if (!gp.dev) GP_CK(p_vkCreateDevice(gp.pd, &di, NULL, &gp.dev)); if (!has.independentBlend) gp.can = gp.test = 0; p_vkGetDeviceQueue(gp.dev, gp.qf, 0, &gp.q);
   VkCommandPoolCreateInfo cp = { VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO, NULL, VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT, gp.qf }; GP_CK(p_vkCreateCommandPool(gp.dev, &cp, NULL, &gp.pool)); VkCommandBufferAllocateInfo ca = { VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO, NULL, gp.pool, VK_COMMAND_BUFFER_LEVEL_PRIMARY, 2 }; GP_CK(p_vkAllocateCommandBuffers(gp.dev, &ca, gp.cb));
   VkFenceCreateInfo fi = { VK_STRUCTURE_TYPE_FENCE_CREATE_INFO, NULL, VK_FENCE_CREATE_SIGNALED_BIT }; VkSemaphoreCreateInfo se = { VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO }; for (int i = 0; i < 2; i++) { GP_CK(p_vkCreateFence(gp.dev, &fi, NULL, &gp.fence[i])); GP_CK(p_vkCreateSemaphore(gp.dev, &se, NULL, &gp.got[i])); } for (int i = 0; i < 8; i++) GP_CK(p_vkCreateSemaphore(gp.dev, &se, NULL, &gp.done[i]));
+  if (gp_table_read()) return -8;
+  gp.cf = gp.bloom ? VK_FORMAT_R16G16B16A16_SFLOAT : VK_FORMAT_R8G8B8A8_UNORM; if (gp.bloom) { if (gp.can || gp.test) fsr_no("bloom is on"); gp.can = gp.test = 0; gp.rpt = gp_rp1(1); if (!gp.rpt) return -5; }
   gp.rpm = gp_rp(0); gp.rps = gp_rp(1); gp.rpsky = gp_rp(2); if (gp.can || gp.test) { gp.rpm1 = gp_rp1(0); gp.rpt = gp_rp1(1); if (!gp.rpm1 || !gp.rpt) return -5; } if (!gp.rpm || !gp.rps || !gp.rpsky) return -5;
-  int sw = gp.props.limits.maxImageDimension2D >= 4096 ? 4096 : 2048; if (gp_image(&gp.sky, sw, 1024, VK_FORMAT_R8G8B8A8_UNORM, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT, 1, VK_IMAGE_ASPECT_COLOR_BIT) || gp_image(&gp.still, GP_BIG, GP_BIG, VK_FORMAT_D32_SFLOAT, VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT, 1, VK_IMAGE_ASPECT_DEPTH_BIT) || gp_image(&gp.move, GP_SMALL, GP_SMALL, VK_FORMAT_D32_SFLOAT, VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT, 1, VK_IMAGE_ASPECT_DEPTH_BIT)) return -6;
+  int sw = gp.props.limits.maxImageDimension2D >= 4096 ? 4096 : 2048; if (gp_image(&gp.sky, sw, 1024, gp.cf, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT, 1, VK_IMAGE_ASPECT_COLOR_BIT) || gp_image(&gp.still, GP_BIG, GP_BIG, VK_FORMAT_D32_SFLOAT, VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT, 1, VK_IMAGE_ASPECT_DEPTH_BIT) || gp_image(&gp.move, GP_SMALL, GP_SMALL, VK_FORMAT_D32_SFLOAT, VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT, 1, VK_IMAGE_ASPECT_DEPTH_BIT)) return -6;
   gp.fbsky = gp_fb(gp.rpsky, gp.sky.v, sw, 1024); gp.fbstill = gp_fb(gp.rps, gp.still.v, GP_BIG, GP_BIG); gp.fbmove = gp_fb(gp.rps, gp.move.v, GP_SMALL, GP_SMALL);
   VkFormatProperties fp; p_vkGetPhysicalDeviceFormatProperties(gp.pd, VK_FORMAT_D32_SFLOAT, &fp); VkFilter df = (fp.optimalTilingFeatures & VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT) ? VK_FILTER_LINEAR : VK_FILTER_NEAREST;
   VkSamplerCreateInfo sm = { VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO }; sm.magFilter = sm.minFilter = VK_FILTER_LINEAR; sm.addressModeV = sm.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE; sm.maxLod = 0.25f; GP_CK(p_vkCreateSampler(gp.dev, &sm, NULL, &gp.lin)); sm.addressModeU = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE; sm.magFilter = sm.minFilter = df; sm.compareEnable = 1; sm.compareOp = VK_COMPARE_OP_LESS_OR_EQUAL; GP_CK(p_vkCreateSampler(gp.dev, &sm, NULL, &gp.cmp));
-  if (gp_table_read()) return -8;
   if (gp_font()) { fprintf(stderr, "gp: no font\n"); return -13; }
   if (gp_surf()) return -14;
   VkDescriptorSetLayoutBinding lb[10]; memset(lb, 0, sizeof lb); for (int i = 0; i < 10; i++) { lb[i].binding = (uint32_t)i; lb[i].descriptorType = i >= 8 ? VK_DESCRIPTOR_TYPE_STORAGE_BUFFER : i ? VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER : VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC; lb[i].descriptorCount = 1; lb[i].stageFlags = i >= 8 ? VK_SHADER_STAGE_FRAGMENT_BIT : VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT; }
@@ -411,6 +456,7 @@ static int64_t gp_override(const char *n, int64_t ptr, int64_t cnt) {
   if (cnt == 0) { if (!n[0]) { int had = gp_novs; gp_novs = 0; return had; } if (at == gp_novs) return 0; gp_ovs[at] = gp_ovs[--gp_novs]; return 1; }
   if (cnt < 0 || cnt > 16 || !n[0] || strlen(n) > 31) return -1;
   int hits = 0; for (int p = 0; p < gp.npr; p++) for (int i = 0; i < gp.pr[p].nu; i++) hits += gp_ov_fits(&gp.pr[p], &gp.pr[p].u[i], n, (int)cnt);
+  if (gp.bloom && !strcmp(n, "bloom") && cnt <= 3) hits++;      /* set bloom STRENGTH [THRESHOLD [RADIUS]] */
   if (!hits) return 0; if (at == 64) return -1; if (at == gp_novs) gp_novs++; strcpy(gp_ovs[at].n, n); gp_ovs[at].cnt = (int)cnt; memcpy(gp_ovs[at].v, (const void *)(intptr_t)ptr, (size_t)cnt * 4); return hits; }
 /* ---------- reload: the shaders and uniforms.txt again, in the running program ---------- */
 static void gp_unbuild(gp_prog *g, int n) { for (int i = 0; i < n; i++) { if (g[i].pipe) p_vkDestroyPipeline(gp.dev, g[i].pipe, NULL); if (g[i].pipe1) p_vkDestroyPipeline(gp.dev, g[i].pipe1, NULL); g[i].pipe = g[i].pipe1 = VK_NULL_HANDLE; } }
@@ -421,15 +467,16 @@ static int gp_rebake(void) {
 /* between two pictures. 0 done; 1 the list of programs changed, which the running game cannot take (restart it); -1 uniforms.txt is wrong;
  * -2 a shader did not build. Anything but 0 leaves everything as it was. Numbers keep their values by name */
 static int64_t gp_reload(void) {
-  static gp_prog old[32], fresh[32]; int nold = gp.npr, gx = gp.gx, gy = gp.gy, layers = gp.layers; char font[96], surf[96];
+  static gp_prog old[32], fresh[32]; int nold = gp.npr, gx = gp.gx, gy = gp.gy, layers = gp.layers; char font[96], surf[96]; int bloom = gp.bloom; float blv[4]; memcpy(blv, gp.blv, sizeof blv);
   p_vkDeviceWaitIdle(gp.dev); memcpy(old, gp.pr, sizeof old); strcpy(font, gp.fontfile); strcpy(surf, gp.surffile);
   memset(gp.pr, 0, sizeof gp.pr); gp.npr = 0; int r = gp_table_read() ? -1 : 0; gp.gx = gx; gp.gy = gy; gp.layers = layers; strcpy(gp.fontfile, font); strcpy(gp.surffile, surf);      /* these three want a restart */
-  if (!r && gp.npr != nold) r = 1;
+  if (!r && (gp.npr != nold || gp.bloom != bloom)) r = 1;
   for (int i = 0; !r && i < nold; i++) if (strcmp(gp.pr[i].n, old[i].n) || gp.pr[i].kind != old[i].kind || (gp.pr[i].flags & (GP_F_DEPTH | GP_F_BAKE)) != (old[i].flags & (GP_F_DEPTH | GP_F_BAKE))) r = 1;
   if (!r) { int both = 0; for (int i = 0; i < nold; i++) if (old[i].pipe1) both = 1;
     for (int m = 0; !r && m <= both; m++) { gp_job j[32]; for (int i = 0; i < nold; i++) j[i] = (gp_job){ m ? gp_do1 : gp_do0, &gp.pr[i], gp.pr[i].n, gp.pr[i].weight }; if (gp_jobs(j, nold, 0)) r = -2; }
-    if (r) gp_unbuild(gp.pr, nold); }
-  if (r) { memcpy(gp.pr, old, sizeof old); gp.npr = nold; if (r == 1) fprintf(stderr, "gp: reload: the programs themselves changed, restart\n"); return r; }
+    VkPipeline bp = VK_NULL_HANDLE; if (!r && bloom && gp_bloom_pipe(&bp)) r = -2;
+    if (r) gp_unbuild(gp.pr, nold); else if (bloom) { p_vkDestroyPipeline(gp.dev, gp.bpipe, NULL); gp.bpipe = bp; } }
+  if (r) { memcpy(gp.pr, old, sizeof old); gp.npr = nold; gp.bloom = bloom; memcpy(gp.blv, blv, sizeof blv); if (r == 1) fprintf(stderr, "gp: reload: the programs themselves changed, restart\n"); return r; }
   for (int p = 0; p < nold; p++) for (int i = 0; i < gp.pr[p].nu; i++) for (int k = 0; k < old[p].nu; k++) { const gp_uni *u = &gp.pr[p].u[i], *w = &old[p].u[k]; if (strcmp(u->n, w->n) || u->type != w->type || u->cnt != w->cnt) continue;
       int one = u->type == 9 ? 48 : u->type == 16 ? 64 : u->type * 4; memcpy(gp.pr[p].cpu + u->at, old[p].cpu + w->at, (size_t)(u->cnt > 1 ? u->cnt * (one > 16 ? one : 16) : one)); }
   memcpy(fresh, gp.pr, sizeof fresh); gp_unbuild(old, nold); memcpy(gp.pr, fresh, sizeof gp.pr); gp.sn[0] = gp.sn[1] = 0; gp.su[0] = gp.su[1] = 0;
@@ -446,7 +493,7 @@ static void gp_second_slots(VkImageView sky, VkImageView shad) { VkDescriptorIma
  * gp_second(1, ..) makes them, gp_second(0, ..) frees them, both between two pictures. Without them the slots 4 and 5 hold the first sky and the small shadow map, so nothing reads what is not there */
 static int64_t gp_second(int64_t on, int64_t sky, int64_t shadow) {
   if (!on == !gp.csky.v) return 0; if (on && (sky < 0 || sky >= gp.npr || shadow < 0 || shadow >= gp.npr)) return -1; p_vkDeviceWaitIdle(gp.dev);
-  if (on) { if (!gp_image(&gp.csky, 2048, 512, VK_FORMAT_R8G8B8A8_UNORM, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT, 1, VK_IMAGE_ASPECT_COLOR_BIT) && !gp_image(&gp.cshad, GP_BIG, GP_BIG, VK_FORMAT_D32_SFLOAT, VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT, 1, VK_IMAGE_ASPECT_DEPTH_BIT)) {
+  if (on) { if (!gp_image(&gp.csky, 2048, 512, gp.cf, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT, 1, VK_IMAGE_ASPECT_COLOR_BIT) && !gp_image(&gp.cshad, GP_BIG, GP_BIG, VK_FORMAT_D32_SFLOAT, VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT, 1, VK_IMAGE_ASPECT_DEPTH_BIT)) {
       gp.fbcsky = gp_fb(gp.rpsky, gp.csky.v, 2048, 512); gp.fbcshad = gp_fb(gp.rps, gp.cshad.v, GP_BIG, GP_BIG); int sm = gp.smooth; gp.smooth = 0; gp.cur = gp_once(); gp.at = 0; gp.pass = -1; gp_enter(gp.cur, gp.rpsky, gp.fbcsky, 2048, 512, -1); gp_draw(sky, 0); p_vkCmdEndRenderPass(gp.cur); gp_enter(gp.cur, gp.rps, gp.fbcshad, GP_BIG, GP_BIG, 0); gp_draw(shadow, 0); p_vkCmdEndRenderPass(gp.cur); int e = gp_flush(); gp.smooth = sm; gp_second_slots(gp.csky.v, gp.cshad.v); return e; }
     fprintf(stderr, "gp: no memory for the second sky and shadows\n"); }
   gp_second_slots(gp.sky.v, gp.move.v); if (gp.fbcsky) p_vkDestroyFramebuffer(gp.dev, gp.fbcsky, NULL); if (gp.fbcshad) p_vkDestroyFramebuffer(gp.dev, gp.fbcshad, NULL); gp.fbcsky = gp.fbcshad = VK_NULL_HANDLE; if (!gp.csky.m) gp.csky.size = 0; if (!gp.cshad.m) gp.cshad.size = 0; gp_drop(&gp.csky); gp_drop(&gp.cshad); return on ? -1 : 0; }
@@ -499,6 +546,21 @@ static void gp_finish(const char *png) {        /* the drawn picture, its depth 
   if (getenv("GP_LOUD")) fprintf(stderr, "gp: %d of %d things known from the last picture%s; %s\n", gp.hit, all, q.reset ? ", started afresh" : "", fsr_says());
   if (fsr_run(c, &q)) { gp_to(c, gp.col.i, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_READ_BIT); VkImageSubresourceLayers l = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 }; VkImageBlit b = { l, { { 0, 0, 0 }, { gp.rw, gp.rh, 1 } }, l, { { 0, 0, 0 }, { gp.w, gp.h, 1 } } }; p_vkCmdBlitImage(c, gp.col.i, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, gp.fin.i, VK_IMAGE_LAYOUT_GENERAL, 1, &b, VK_FILTER_LINEAR); }
   gp.fresh = gp.jump = 0; gp.sf ^= 1; gp.sn[gp.sf] = gp.su[gp.sf] = gp.hint = gp.hit = 0; gp.pass = 5; gp_enter(c, gp.rpt, gp.fbt, gp.w, gp.h, -1); gp_letters(); (void)png; }
+static void gp_all(VkCommandBuffer c) { VkMemoryBarrier m = { VK_STRUCTURE_TYPE_MEMORY_BARRIER }; m.srcAccessMask = VK_ACCESS_MEMORY_WRITE_BIT; m.dstAccessMask = VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT; p_vkCmdPipelineBarrier(c, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0, 1, &m, 0, NULL, 0, NULL); }
+/* the drawn linear light becomes the picture shown: copied out, bloomed and curved by compute, copied back; then the words */
+static void gp_bloom_finish(void) {
+  VkCommandBuffer c = gp.cur; p_vkCmdEndRenderPass(c);
+  float v[3]; memcpy(v, gp.blv, sizeof v); for (int k = 0; k < gp_novs; k++) if (!strcmp(gp_ovs[k].n, "bloom") && gp_ovs[k].cnt <= 3) memcpy(v, gp_ovs[k].v, (size_t)gp_ovs[k].cnt * 4);
+  v[2] = v[2] < 0.2f ? 0.2f : v[2] > 15.0f ? 15.0f : v[2];
+  VkBufferImageCopy r = { 0, 0, 0, { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 }, { 0, 0, 0 }, { (uint32_t)gp.w, (uint32_t)gp.h, 1 } };
+  gp_all(c); p_vkCmdCopyImageToBuffer(c, gp.hdr.i, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, gp.bbuf[0], 1, &r);
+  gp_bloom_push p; memset(&p, 0, sizeof p); p.w = gp.w; p.h = gp.h; p.mode = 2; p.curve = (int)gp.blv[3]; p.exposure = 1.0f; p.strength = v[0] > 0 ? v[0] : 0; p.threshold = v[1] > 0 ? v[1] : 0; gp_bloom_size(gp.w, gp.h, v[2], &p);
+  p_vkCmdBindPipeline(c, VK_PIPELINE_BIND_POINT_COMPUTE, gp.bpipe); p_vkCmdBindDescriptorSets(c, VK_PIPELINE_BIND_POINT_COMPUTE, gp.bpl, 0, 1, &gp.bds, 0, NULL);
+  for (p.pass = p.strength > 0 ? 0 : 5; p.pass <= 5; p.pass++) { gp_all(c); gp.push(c, gp.bpl, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof p, &p); p_vkCmdDispatch(c, (uint32_t)((p.pass < 5 ? p.sw : p.w) + 7) / 8, (uint32_t)((p.pass < 5 ? p.sh : p.h) + 7) / 8, 1); }
+  gp_all(c); gp_to(c, gp.fin.i, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT);
+  p_vkCmdCopyBufferToImage(c, gp.bbuf[2], gp.fin.i, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &r);
+  gp_to(c, gp.fin.i, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_GENERAL, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT);
+  gp.pass = 5; gp_enter(c, gp.rpt, gp.fbt, gp.w, gp.h, -1); gp_letters(); }
 /* 0 the usual way (4 samples a pixel), 1 FSR at full size, 2 FSR from two thirds. Gives the way it is after the call: 0 where FSR cannot run, gp_smooth_says tells why */
 static int64_t gp_smooth(int64_t want) {
   if (want == gp.smooth) return gp.smooth; if (want && (gp.nofsr || !(gp.can || gp.test))) return 0; if (want && !gp.had[0]) { for (int i = 0; i < 2; i++) if (!(gp.had[i] = (unsigned char *)malloc(GP_SEEN * GP_BLOCK))) return 0; if (gp_build(1)) { gp.nofsr = 1; return 0; } }
@@ -506,7 +568,7 @@ static int64_t gp_smooth(int64_t want) {
 static const char *gp_smooth_says(void) { return fsr_says(); }
 static int64_t gp_card(void) { return gp.props.deviceType == VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU; }      /* 1 a graphics card of its own, 0 a chip in the processor */
 static int64_t gp_end(const char *png) {
-  if (gp.pass == 2 && gp.smooth) gp_finish(png); else if (gp.pass == 2) gp_letters(); if (gp.pass >= 0) p_vkCmdEndRenderPass(gp.cur); VkImageSubresourceLayers l = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 }; VkBuffer sb = VK_NULL_HANDLE; VkDeviceMemory sm; void *sp = NULL; int64_t bytes = (int64_t)gp.w * gp.h * 4;
+  if (gp.pass == 2 && gp.smooth) gp_finish(png); else if (gp.pass == 2 && gp.bloom) gp_bloom_finish(); else if (gp.pass == 2) gp_letters(); if (gp.pass >= 0) p_vkCmdEndRenderPass(gp.cur); VkImageSubresourceLayers l = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 }; VkBuffer sb = VK_NULL_HANDLE; VkDeviceMemory sm; void *sp = NULL; int64_t bytes = (int64_t)gp.w * gp.h * 4;
   if (gp.windowed) { VkImage im = gp.scim[gp.idx]; gp_to(gp.cur, im, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT); VkImageBlit b = { l, { { 0, 0, 0 }, { gp.w, gp.h, 1 } }, l, { { 0, 0, 0 }, { gp.ww, gp.wh, 1 } } }; p_vkCmdBlitImage(gp.cur, gp.fin.i, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, im, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &b, VK_FILTER_LINEAR); gp_to(gp.cur, im, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, 0); }
   if (png[0]) { if (gp_buf(&sb, &sm, bytes, VK_BUFFER_USAGE_TRANSFER_DST_BIT, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, &sp)) return -1; VkBufferImageCopy c = { 0, 0, 0, l, { 0, 0, 0 }, { (uint32_t)gp.w, (uint32_t)gp.h, 1 } }; p_vkCmdCopyImageToBuffer(gp.cur, gp.fin.i, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, sb, 1, &c); }
   VkBuffer mb = VK_NULL_HANDLE; VkDeviceMemory mm; void *mp = NULL; int64_t mn = (int64_t)gp.rw * gp.rh * 4; if (png[0] && gp.smooth && getenv("GP_MOTION")) { if (gp_buf(&mb, &mm, mn, VK_BUFFER_USAGE_TRANSFER_DST_BIT, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, &mp)) return -1; gp_to(gp.cur, gp.mot.i, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_READ_BIT); VkBufferImageCopy c = { 0, 0, 0, l, { 0, 0, 0 }, { (uint32_t)gp.rw, (uint32_t)gp.rh, 1 } }; p_vkCmdCopyImageToBuffer(gp.cur, gp.mot.i, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, mb, 1, &c); }
@@ -522,7 +584,7 @@ static double gp_wa = 0, gp_wb = 1, gp_wt = 3.5; static char gp_ww[2][96] = { "P
 static int64_t gp_span(double a, double b, double t) { gp_wa = a; gp_wb = b; gp_wt = t; return 0; }
 static int64_t gp_wait_words(const char *a, const char *b) { snprintf(gp_ww[0], sizeof gp_ww[0], "%s", a); snprintf(gp_ww[1], sizeof gp_ww[1], "%s", b); return 0; }
 static int gp_wait_draw(double p, double a, int note) {
-  float was[3]; memcpy(was, gp.clear, sizeof was); gp.clear[0] = 0.055f; gp.clear[1] = 0.040f; gp.clear[2] = 0.032f; double W = gp.w, H = gp.h, u = H / 1080.0, bw = 460 * u; int bad = 0; gp_wipe();
+  float was[3]; memcpy(was, gp.clear, sizeof was); gp.clear[0] = 0.055f; gp.clear[1] = 0.040f; gp.clear[2] = 0.032f; if (gp.bloom) for (int i = 0; i < 3; i++) gp.clear[i] = powf(gp.clear[i], 2.2f); double W = gp.w, H = gp.h, u = H / 1080.0, bw = 460 * u; int bad = 0; gp_wipe();
   if (a > 0) { gp_text(W * 0.5, H * 0.40, 76 * u, 0, gp_name, 0xE9DCC2, a, 0.05, 1, 0); gp_box(W * 0.5 - bw * 0.5, H * 0.535, bw, 5 * u, 0x4A3A2C, a, a); gp_box(W * 0.5 - bw * 0.5, H * 0.535, bw * p, 5 * u, 0xDB8F3C, a, a);
     gp_text(W * 0.5, H * 0.56, 27 * u, 0, gp_ww[0], 0xB9A88C, a, 0, 1, 0); if (note) gp_text(W * 0.5, H * 0.598, 22 * u, 0, gp_ww[1], 0x8C7C66, a, 0, 1, 0); }
   if (gp_begin() == 0) { gp_pass(2); if (gp_end("")) bad = 1; } gp_wipe(); memcpy(gp.clear, was, sizeof was); return bad; }

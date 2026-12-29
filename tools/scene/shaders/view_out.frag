@@ -21,5 +21,9 @@ void main() {
     vec3 rd = normalize(u.cf + u.cr * q.x * u.fov.x + u.cu * (q.y + u.fov.z) * u.fov.y);
     vec3 c = min(see(u.eye, rd, fwidth(q.x) * u.fov.x), vec3(20.0)) * F(15);
     c *= 1.0 - 0.07 * dot(q, q);
+#ifdef LINEAR
+    colour = vec4(c, 1.0);          // bloom: the layer blurs the linear light and runs the curve itself
+#else
     colour = vec4(tonemap(c), 1.0);
+#endif
 }

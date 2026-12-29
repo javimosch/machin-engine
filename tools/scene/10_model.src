@@ -91,6 +91,9 @@ var g_prims = []Prim{}
 var g_nprims = 0
 var g_tcol = 0          // raw memory, a word per primitive: a mesh triangle's own colour
 var g_outdoor = false
+var g_bloom = 0.0       // strength of the 'bloom' line; 0 = none
+var g_bloom_at = 1.5    // its threshold, in exposed light (1 is near white)
+var g_bloom_r = 2.0     // its radius, percent of the picture's height
 var g_cap = 0
 var g_mats = []Mat{}
 var g_lights = []Light{}
@@ -107,6 +110,7 @@ func model_reset() {
     g_nprims = 0
     if g_tcol == 0 { g_tcol = alloc(400000 * 4) }
     g_outdoor = false
+    g_bloom = 0.0
     g_mats = []Mat{}
     g_lights = []Light{}
     g_wins = []Window{}

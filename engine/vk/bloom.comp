@@ -1,0 +1,101 @@
+#version 450
+// Bloom: the light above a threshold is taken out of the picture while it is still linear, blurred, added back, and only
+// then does the tone curve run. So a window or a lamp bleeds softly. Shared by the scene stills (tools/scene/host.h) and
+// the raster layer (gp.h). Passes 0..4 work on a small picture, f times smaller each way: 0 take the bright light,
+// 1 2 blur it (the narrow glow, kept in plane 2), 3 4 blur that again, wider (plane 0). Pass 5 writes the picture.
+layout(local_size_x = 8, local_size_y = 8) in;
+layout(std430, binding = 0) buffer Out { uint px[]; };
+layout(std430, binding = 1) readonly buffer Sum { vec4 wk[]; };         // mode 0 and 1: a still's sums
+layout(std430, binding = 1) readonly buffer Half { uvec2 hf[]; };       // mode 2: RGBA16F points
+layout(std430, binding = 2) buffer Small { vec4 sm[]; };                // three planes of sw*sh
+// mode 0: a room still (src: the smoothed plane), 1: an outdoor still, 2: the raster layer. curve 0: film, 1: gamma only
+layout(push_constant) uniform Push {
+    int w, h, sw, sh, tx, ty, pass, mode, src, f, curve;
+    float exposure, strength, threshold, sigma, vignette;
+} pc;
+
+uint pcg(uint v) {
+    v = v * 747796405u + 2891336453u;
+    uint w = ((v >> ((v >> 28u) + 4u)) ^ v) * 277803737u;
+    return (w >> 22u) ^ w;
+}
+
+// the scene tool's curve (trace.glsl), or the screen's gamma alone
+vec3 curve(vec3 x) {
+    x = max(x, vec3(0.0));
+    vec3 c = pc.curve == 0 ? (x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14) : x;
+    return pow(clamp(c, 0.0, 1.0), vec3(1.0 / 2.2));
+}
+
+// the linear light at a point of the picture, exposed
+vec3 light(ivec2 p) {
+    int at = p.y * pc.w + p.x, n = pc.w * pc.h;
+    vec3 c;
+    if (pc.mode == 0) {
+        vec4 o = wk[n + at];
+        c = (wk[pc.src * n + at].rgb * wk[2 * n + at].rgb + o.rgb) / max(o.w, 1.0);
+    } else if (pc.mode == 1) {
+        c = wk[at].rgb / max(wk[at].w, 1.0);
+    } else {
+        c = vec3(unpackHalf2x16(hf[at].x), unpackHalf2x16(hf[at].y).x);
+    }
+    return max(c * pc.exposure, vec3(0.0));
+}
+
+// what of a colour is over the threshold, with a soft knee; its hue is kept, and one mad point cannot flood the picture
+vec3 bright(vec3 c) {
+    float l = max(c.r, max(c.g, c.b)), t = pc.threshold, knee = 0.5 * t;
+    float soft = clamp(l - t + knee, 0.0, 2.0 * knee);
+    float k = max(l - t, soft * soft / (4.0 * knee + 1e-5));
+    return c * (min(k, 32.0) / max(l, 1e-4));
+}
+
+vec3 blur(int from, ivec2 p, ivec2 step_, float sigma) {
+    int r = int(min(ceil(3.0 * sigma), 64.0));
+    vec3 sum = vec3(0.0);
+    float total = 0.0;
+    for (int i = -r; i <= r; i++) {
+        ivec2 q = clamp(p + step_ * i, ivec2(0), ivec2(pc.sw - 1, pc.sh - 1));
+        float k = exp(-0.5 * float(i * i) / (sigma * sigma));
+        sum += sm[from * pc.sw * pc.sh + q.y * pc.sw + q.x].rgb * k;
+        total += k;
+    }
+    return sum / total;
+}
+
+// a plane of the small picture at a place in the large one, between its four nearest points
+vec3 glow(int plane, vec2 p) {
+    vec2 q = clamp(p / float(pc.f) - 0.5, vec2(0.0), vec2(pc.sw - 1, pc.sh - 1));
+    ivec2 a = ivec2(q), b = min(a + 1, ivec2(pc.sw - 1, pc.sh - 1));
+    vec2 t = q - vec2(a);
+    int at = plane * pc.sw * pc.sh;
+    return mix(mix(sm[at + a.y * pc.sw + a.x].rgb, sm[at + a.y * pc.sw + b.x].rgb, t.x),
+               mix(sm[at + b.y * pc.sw + a.x].rgb, sm[at + b.y * pc.sw + b.x].rgb, t.x), t.y);
+}
+
+void main() {
+    ivec2 p = ivec2(gl_GlobalInvocationID.xy) + ivec2(pc.tx, pc.ty);
+    if (pc.pass == 5) {
+        if (p.x >= pc.w || p.y >= pc.h) return;
+        vec3 c = light(p);
+        if (pc.strength > 0.0) c += pc.strength * (0.6 * glow(2, vec2(p) + 0.5) + 0.4 * glow(0, vec2(p) + 0.5));
+        vec2 q = (vec2(p) + 0.5) / vec2(pc.w, pc.h) - 0.5;
+        c *= 1.0 - pc.vignette * dot(q, q);
+        float dith = (float(pcg(uint(p.x) * 7919u + uint(p.y) * 104729u) >> 8u) / 16777216.0 - 0.5) / 255.0;
+        uvec3 v = uvec3(clamp((curve(c) + dith) * 255.0 + 0.5, 0.0, 255.0));
+        px[p.y * pc.w + p.x] = v.r | (v.g << 8u) | (v.b << 16u) | 0xff000000u;
+        return;
+    }
+    if (p.x >= pc.sw || p.y >= pc.sh) return;
+    int at = p.y * pc.sw + p.x, plane = pc.sw * pc.sh;
+    if (pc.pass == 0) {
+        ivec2 from = p * pc.f, to = min(from + pc.f, ivec2(pc.w, pc.h));
+        vec3 sum = vec3(0.0);
+        for (int y = from.y; y < to.y; y++)
+            for (int x = from.x; x < to.x; x++) sum += bright(light(ivec2(x, y)));
+        sm[at] = vec4(sum / float(max((to.x - from.x) * (to.y - from.y), 1)), 0.0);
+    } else if (pc.pass == 1) sm[plane + at] = vec4(blur(0, p, ivec2(1, 0), pc.sigma), 0.0);
+    else if (pc.pass == 2) sm[2 * plane + at] = vec4(blur(1, p, ivec2(0, 1), pc.sigma), 0.0);
+    else if (pc.pass == 3) sm[plane + at] = vec4(blur(2, p, ivec2(1, 0), pc.sigma * 2.8), 0.0);
+    else sm[at] = vec4(blur(1, p, ivec2(0, 1), pc.sigma * 2.8), 0.0);
+}

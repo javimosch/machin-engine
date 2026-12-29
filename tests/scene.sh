@@ -44,14 +44,20 @@ oline 'light point at 0 1 0' "'light' is for"
 oline 'mountain size 10 10' 'mountain wants'
 oline 'water color blue' "water wants 'level Y'"
 oline 'scatter grass 10' 'no grass blades'
+oline 'scatter oaks 10' 'scatter is'
+oline 'tree at 0 0 style oak' "tree has no style"
+oline 'tower at 0 0 ruin 2' "'ruin' is from"
+oline 'blades height 9' "'height' is from"
+oline 'shade depth 2' "'depth' is from"
 oline 'scatter rocks 10 size 3 1' 'scatter size'
 oline 'land hills' "one 'land' line"
 oline 'desk at 0 0 on sky' "'on sky'"
 printf 'water level 1\n' > "$T/bad.scene"; o=$("$S" check "$T/bad.scene"); [ $? -eq 85 ] && echo "$o" | grep -q "line 1: 'water' needs a 'land' line" || fail "water without land: $o"
 printf 'land flat rough 0\nwater level 3\ncamera eye 0 2 0 on ground\n' > "$T/w.scene"; "$S" check "$T/w.scene" | grep -q '"eye":\[0,5,0\]' || fail "a camera on the water"
 printf 'land hills rise 40 seed 5\nbox at 4 9 on ground\nmesh pyramid.obj at 1 8 on ground\nmesh %s at 0 7 on ground\nscatter stones 20\ncamera eye 0 2 0 on ground\n' "$PWD/tools/scene/rocks/crag_1.glb" > "$T/h.scene"
-err 85 view "$O"
-"$S" view "$O" | grep -q unsupported_scene || fail "view of an outdoor scene"
+# blades, a tower, trees and scattered woods
+printf 'land hills rise 20 seed 3\nshade depth 0.8 fill 0.5 clouds 0.9\nblades height 0.3 range 20\ntower at -5 30 on ground seed 2\ntree at 3 14 on ground style birch\nscatter pines 20 near 0 60 30\nscatter bushes 8 near 0 14 8\ncamera eye 0 3 0 on ground\n' > "$T/v.scene"
+o=$("$S" check "$T/v.scene") || fail "woods and tower: $o"
 # the snapshot is a pure function of the file
 "$S" compile "$E" -o "$T/1.snap" >/dev/null && "$S" compile "$E" -o "$T/2.snap" >/dev/null && cmp -s "$T/1.snap" "$T/2.snap" || fail "the same scene twice differs"
 # every part builds, and a mesh from a file
@@ -96,6 +102,7 @@ export SCENE_DIR="$T"
 n=0; while [ ! -s "$T/scene.view/draw/ready" ]; do n=$((n+1)); [ $n -gt 600 ] && { cat "$T/view.log"; fail "the window program did not start"; }; sleep 0.1; done
 o=$("$S" view "$E" --shot "$T/v.png") || { cat "$T/view.log"; fail "view: $o"; }
 echo "$o" | grep -q 'reload_ms' || fail "view did not reload: $o"
+o=$("$S" view "$T/h.scene" --shot "$T/vo.png") || { cat "$T/view.log"; fail "view of an outdoor scene: $o"; }
 o=$("$S" view "$T/m.scene" --shot "$T/vm.png") || { cat "$T/view.log"; fail "view with materials: $o"; }
 [ "$(head -c 4 "$T/v.png" | od -An -tx1 | tr -d ' \n')" = 89504e47 ] || fail "no picture from the window"
 "$S" view --stop | grep -q '"stopped":true' || fail "stop"

@@ -42,7 +42,7 @@ One thing per line, `#` starts a comment. Metres, y up. x grows to the right (ea
 | `PART at X Z` or `at X Y Z` `[on PART] [turn DEG] [size W H D] [color C] [color2 C] [style S] [seed N]` | `at` is the middle of the part's foot. At turn 0 its front faces south, towards a camera that looks north. `on desk` puts it on the last desk above |
 | `mesh FILE.obj at X Y Z [scale K] [turn DEG] [color C] [gloss G]` | your own triangles, flat shaded; the path is from the scene file's folder |
 
-Parts: `desk table chair monitor laptop keyboard shelf plank lamp plant sofa armchair bed cabinet rug picture door curtain mug books box cylinder sphere`. `lamp` takes `style floor|desk|ceiling|pendant` and `power P`; `shelf` and `plank` take `fill 0..1`; `box`, `cylinder` and `sphere` take `gloss G`, `emit E` (it glows), and `round R` with `tilt DEG` (box) or `top D` (cylinder). Colours are `#rrggbb` or a name from `scene parts`.
+Parts: `desk table chair monitor laptop keyboard shelf plank lamp plant sofa armchair bed cabinet rug picture door curtain mug books box cylinder sphere tower tree`. `lamp` takes `style floor|desk|ceiling|pendant` and `power P`; `shelf` and `plank` take `fill 0..1`; `box`, `cylinder` and `sphere` take `gloss G`, `emit E` (it glows), and `round R` with `tilt DEG` (box) or `top D` (cylinder). Colours are `#rrggbb` or a name from `scene parts`.
 
 Exposure is automatic; `exposure` moves it by stops.
 
@@ -66,7 +66,7 @@ The shaders lay a texture by world metres from three sides, so parts and meshes 
 
 ## Outdoors
 
-A `land` line makes the file an outdoor scene: `render` only (`view` answers exit 85, `unsupported_scene`), and no `room`, `wall`, `floor`, `ceiling`, `window` or `light` lines. The example is `tools/scene/example/glen.scene`.
+A `land` line makes the file an outdoor scene, with no `room`, `wall`, `floor`, `ceiling`, `window` or `light` lines. The example is `tools/scene/example/glen.scene`.
 
 | Line | Meaning |
 | --- | --- |
@@ -74,7 +74,12 @@ A `land` line makes the file an outdoor scene: `render` only (`view` answers exi
 | `ridge from X Z to X Z [height H] [width W] [rock 0..1] [seed N]` | a spur or a crest added to the land |
 | `mountain at X Z [size LENGTH DEPTH] [height H] [turn DEG] [cliffs 0..1] [seed N]` | a long mass with scree, a ribbed face and a top. Turn 0: long from east to west |
 | `water level Y [color C]` | a lake wherever the ground is lower. In a valley, `fall` x `mouth` / 100 should be more than -`level` |
-| `grass COLOUR\|MATERIAL [DRY] [BROWN] [patch 0..1]` | the ground's three colours, or a turf material that the dry and brown colours tint. There are no grass blades |
+| `grass COLOUR\|MATERIAL [DRY] [BROWN] [patch 0..1]` | the ground's three colours, or a turf material that the dry and brown colours tint |
+| `blades [height H] [density D] [tussock 0..1] [range M] [seed N]` | grass blades near the camera: tufts `H` high (0.3), taller where the tussocks are (0.5), thinning into the textured ground at `range` (45 m). They stand on the turf, not on rock, and cast shade. Without the line: none |
+| `shade [depth 0..1] [fill K] [clouds 0..1]` | how dark the shade is. `depth` (0.65): hollows, grass roots, under rocks and leaves. `fill` (0.65): the sky's light on what the sun misses; lower is darker. `clouds` (0.85): a cloud's shadow on the land. A low `sun` gives long cast shadows; `camera ... exposure` moves the whole picture |
+| `tower at X Z [on ground] [size W H D] [ruin 0..1] [seed N] [turn DEG] [color C]` | a stone tower (8 x 15 x 7) with a stair turret, slit windows, a door and the fallen stones about it. `ruin` 0: whole, with battlements; 0.5: a breach in its front; 1: a stump. The stone is the `rock` material |
+| `tree at X Z [on ground] [style pine\|birch\|bush] [size H]` | one tree or bush of that height; `color` tints the leaves |
+| `scatter pines\|birches\|bushes COUNT [near X Z [RADIUS]] [size SMALLEST LARGEST] [seed N] [color C]` | sizes are heights. Without `near`, in groves over what the camera sees; never on bare rock, steep faces or water |
 | `rock MATERIAL` | the stone of the outcrops and of scattered rocks |
 | `clouds [cover 0..1] [height M] [size M] [seed N]` | heaps with flat bottoms (cover 0.45; 0 = clear) |
 | `haze METRES [color C]` | how far one sees: smaller is thicker (11000) |
@@ -87,9 +92,11 @@ The land lines may stand anywhere in the file; they are read first.
 
 A `mesh` may also be a `.glb` file (indoors too): it keeps its vertex colours unless `color` is given; node transforms and textures are not read.
 
-The compiler (`32_land.src`) turns the land lines into two height grids of 1024 x 1024 cells, 1.25 m around the camera and 12 m out to the horizon, in under a second: that is why a snapshot is about 9 MB. `shaders/outdoor.comp` marches them: one sun with soft shadows, light from the sky, cloud shade, water with one reflection, haze. The light is computed rather than traced by chance, so `draft`, `good`, `best` take 4, 16 and 36 samples a point and nothing is smoothed. Exposure is fixed; `exposure` moves it.
+The compiler (`32_land.src`) turns the land lines into two height grids of 1024 x 1024 cells, 1.25 m around the camera and 12 m out to the horizon, in under a second: that is why a snapshot is about 9 MB. `shaders/outdoor.comp` marches them: one sun with soft shadows, light from the sky, cloud shade, water with one reflection, haze. That is `shaders/outdoor.glsl`, shared with the window. Grass blades are not stored: each cell of ground a ray crosses makes its tuft from its place. Trees and the tower are triangles in the tree of boxes; a tree near the camera has small leaves strewn over the model's crown (a few thousand triangles each, at most 380000 in a scene). The light is computed rather than traced by chance, so `draft`, `good`, `best` take 4, 16 and 36 samples a point and nothing is smoothed. Exposure is fixed; `exposure` moves it.
 
-The rocks in `tools/scene/rocks` were made with [bocage](https://github.com/javimosch/bocage) (MIT) from `rocks.bg` there; `build-scene.sh` copies them beside the shaders.
+The window (`view`) draws an outdoor scene with the same shading, one ray a point, shorter walks for shadows and clouds, and blades to 0.8 of `range`: it is grainier than the still. It flies at 12 m/s. The ground is detailed only around where the file's camera stands (1.25 m cells over 1.3 km, 12 m beyond), and trees keep the level of detail chosen for that camera.
+
+The trees and bush in `tools/scene/trees` (64 KB) were made with [bocage](https://github.com/javimosch/bocage) (MIT) from `trees.bg` there, and the rocks in `tools/scene/rocks` with it from `rocks.bg`; `build-scene.sh` copies them beside the shaders.
 
 ## Measured with materials
 
@@ -128,7 +135,7 @@ The first still after a new shader compiles it on the PC (13 to 31 s was seen); 
 ## Limits
 
 - Indoors: one room, a plain box; no holes but windows, no second room. No glass, no water. No pictures from files as textures: materials are texgen programs. At most 16 materials a scene.
-- Outdoors: stills only; no grass blades, no trees; no overhangs or caves (the ground is a height grid); lamps give no light.
+- Outdoors: no overhangs or caves (the ground is a height grid); lamps give no light; three kinds of plant (pine, birch, bush); no wind (nothing moves).
 - Meshes are flat shaded: one colour each, or a colour a triangle from a `.glb`.
 - The window flies through walls and things: no collision. Its picture costs four times as much maximised at 1920x1080.
 - Two renders at once into one `SCENE_DIR` are not guarded against each other on the card; queue them.

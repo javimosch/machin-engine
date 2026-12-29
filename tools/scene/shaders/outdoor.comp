@@ -11,7 +11,7 @@ layout(std430, binding = 2) buffer Work { vec4 wk[]; };
 layout(push_constant) uniform Push { int w, h, tx, ty, base, spp, pass, step_; float exposure; int src; } pc;
 
 #define SHADOW_STEPS 110
-#define CLOUD_STEPS 20
+#define CLOUD_STEPS 32
 #define BLADE_CELLS 48
 #define BLADE_REACH 1.0
 #include "outdoor.glsl"

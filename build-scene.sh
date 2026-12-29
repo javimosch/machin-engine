@@ -58,6 +58,9 @@ build "$T/sceneview.mfl" "$DIR/scene.view/sceneview$EXE" "-lgdi32"
 spv tools/scene/shaders/view.vert "$DIR/scene.view/shaders/trace.vert.spv"
 spv tools/scene/shaders/view.frag "$DIR/scene.view/shaders/plain.frag.spv"
 spv tools/scene/shaders/view.frag "$DIR/scene.view/shaders/tex.frag.spv" -DTEXTURED
+# and the window on outdoor scenes
+spv tools/scene/shaders/view_out.frag "$DIR/scene.view/shaders/out.frag.spv"
+spv tools/scene/shaders/view_out.frag "$DIR/scene.view/shaders/out_tex.frag.spv" -DTEXTURED
 cp "$DIR/scene.view/shaders/plain.frag.spv" "$DIR/scene.view/shaders/trace.frag.spv"      # 'scene view' puts in the one the scene wants
 cp tools/scene/view/uniforms.txt "$DIR/scene.view/shaders/uniforms.txt"
 head -c 16 /dev/zero > "$DIR/scene.view/shaders/tex.bin"      # no textures: 'scene view' writes the scene's own

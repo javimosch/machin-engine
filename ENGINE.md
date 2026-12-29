@@ -16,7 +16,7 @@ lists what builds without them (`build-headless.sh` -> `eng-sim`). Behaviour is 
 |---|---|
 | `engine/` | CLI errors, PNG, software raster and r3d, glTF loader, font, flipbook FX, skinned rigs, input journal and replay runner ([docs/JOURNAL.md](docs/JOURNAL.md)): names no game |
 | `engine/world/` | terrain, clipmap, sky, water, trees, grass, terrain textures |
-| `engine/vk/` | `fsr.h`, `still.h`, `gp.h`: optional, view only ([docs/FSR.md](docs/FSR.md), [docs/STILL.md](docs/STILL.md), [docs/RASTER.md](docs/RASTER.md)) |
+| `engine/vk/` | `fsr.h`, `still.h`, `gp.h`: optional, view only ([docs/FSR.md](docs/FSR.md), [docs/STILL.md](docs/STILL.md), [docs/RASTER.md](docs/RASTER.md)); `gp.h` with `engine/08_draw.src` also makes the draw loop ([docs/DRAW.md](docs/DRAW.md)) |
 | `games/flight/` | the flight and on-foot game, scenarios, check files |
 | `games/alley/` | the first-stage demo: decor scene reader, frame pipeline, replay, explain, swarm |
 | `app/`, `headless/` | command catalog and router; the sim-only entry |

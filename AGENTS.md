@@ -18,7 +18,7 @@ ME works with [Machin Technologies](https://machin-technologies.intrane.fr/) too
 
 **Look there before writing by hand.** For any asset or world need (a model, a plant, a rock, a building, a sound, an effect, land data, a character), first check https://machin-technologies.intrane.fr/ and the tool it points to; write your own only when none can do it, and file what was missing.
 
-To get a change in front of your eyes, use `eng loop` ([docs/BUILD-LOOP.md](docs/BUILD-LOOP.md)).
+To get a change in front of your eyes, use `eng loop` ([docs/BUILD-LOOP.md](docs/BUILD-LOOP.md)). For a shader or a value that somebody is watching, keep the program running: `eng draw` ([docs/DRAW.md](docs/DRAW.md)).
 
 ## Layout
 `engine/` game-agnostic (raster, png, glb, font, FX flipbooks, skinned rigs), `engine/world/` terrain/sky/water/trees/grass, `games/flight/` the spaceship + on-foot game, `games/alley/` the first-stage demo and its replay/swarm tools, `app/50_main.src` the CLI router, `engine/vk/` optional Vulkan headers (FSR, stills, raster layer), `tools/` (`eng`, `fsr`, `raster`, `still`). One game binary; `eng`, `still` and `raster` are their own. Files are numbered only to sort; there is no module system, every function is global.

@@ -17,6 +17,9 @@ extern "gp" {
   fn gp_box(f64, f64, f64, f64, int, f64, f64) int
   fn gp_wipe() int
   fn gp_end(string) int
+  fn gp_reload() int
+  fn gp_poll() int
+  fn gp_override(string, int, int) int
   fn gp_device() string
   fn gp_bytes() int
   fn gp_close() int
@@ -163,38 +166,23 @@ func num(name, v, lo, hi) (n) {
     if bad || n < lo || n > hi { cli_fail(85, "invalid_value", name + " wants a whole number from " + str(lo) + " to " + str(hi) + ", got: " + v, "raster help-json") }
 }
 
-func shot(a) {
-    size := "960x540"
-    second := false
-    pos := []string{}
-    i := 2
-    while i < len(a) {
-        t := a[i]
-        if t == "--second" {
-            second = true
-        } else if t == "--json" || t == "--yes" || t == "-y" || t == "--no-interactive" {
-        } else if t == "--size" {
-            if i + 1 >= len(a) { cli_fail(82, "missing_argument", "missing value for " + t, "raster help-json") }
-            i = i + 1
-            size = a[i]
-        } else if len(t) > 1 && t[0:1] == "-" {
-            cli_fail(80, "invalid_argument", "unknown argument: " + t, "raster help-json")
-        } else {
-            pos = append(pos, t)
-        }
-        i = i + 1
-    }
-    if len(pos) < 2 { cli_fail(82, "missing_argument", "want DIR OUT.png", "raster help-json") }
-    if len(pos) > 2 { cli_fail(80, "invalid_argument", "unknown argument: " + pos[2], "raster help-json") }
-    wh := split(size, "x")
-    if len(wh) != 2 { cli_fail(85, "invalid_value", "--size wants WxH, got: " + size, "raster help-json") }
-    w := num("width", wh[0], 160, 4096)
-    h := num("height", wh[1], 90, 4096)
-    dir := pos[0]
+type Scene struct {
+    stone int
+    deep int
+    deepbox int
+    sky int
+    ground int
+    boxes int
+    solid int
+    spark int
+}
+
+// opens the layer and sets the scene up, once
+func scene(dir, w, h, second, title) (sc) {
     if len(read_file_bytes(dir + "/shaders/uniforms.txt")) == 0 { cli_fail(92, "not_found", "no shaders/uniforms.txt under " + dir + " (./build-raster.sh example makes the folder)", "raster guide") }
     make_shapes(dir)
 
-    rc := gp_open(w, h, "", dir, 4)
+    rc := gp_open(w, h, title, dir, 4)
     if rc != 0 { gpu_fail("no_vulkan", "the raster layer did not start", rc) }
     stone := gp_mesh("stone")
     if stone < 0 || gp_table(0, "blocks") < 0 { gpu_fail("setup_failed", "the example's shapes did not load", stone) }
@@ -237,38 +225,163 @@ func shot(a) {
         if rc != 0 { gpu_fail("setup_failed", "no second sky and shadows", rc) }
     }
 
-    // two frames: the last one is the still
+    sc = Scene{stone, deep, deepbox, sky, ground, boxes, solid, spark}
+}
+
+// two frames: the last one is the still
+func picture(sc, out) (rc) {
     frame := 0
-    while frame < 2 {
+    rc = 0
+    while frame < 2 && rc == 0 {
         rc = gp_begin()
-        if rc != 0 { gpu_fail("dispatch_failed", "a frame did not start", rc) }
+        if rc != 0 { return }
         gp_pass(0)
-        gp_draw(deepbox, 0)
-        gp_draw(deep, stone)
+        gp_draw(sc.deepbox, 0)
+        gp_draw(sc.deep, sc.stone)
         gp_pass(2)
-        gp_draw(sky, 0)
-        gp_draw(ground, 0)
-        gp_draw(boxes, 0)
-        gp_draw(solid, stone)
-        gp_puffs(spark, floats([]float{-6.0, 4.0, 2.0, 1.4, 1.0, 0.6, 0.2, 0.8, -4.5, 5.2, 2.5, 0.9, 1.0, 0.8, 0.4, 0.7}), 2)
+        gp_draw(sc.sky, 0)
+        gp_draw(sc.ground, 0)
+        gp_draw(sc.boxes, 0)
+        gp_draw(sc.solid, sc.stone)
+        gp_puffs(sc.spark, floats([]float{-6.0, 4.0, 2.0, 1.4, 1.0, 0.6, 0.2, 0.8, -4.5, 5.2, 2.5, 0.9, 1.0, 0.8, 0.4, 0.7}), 2)
         gp_wipe()
         gp_box(16.0, 16.0, 220.0, 8.0, 14388028, 1.0, 0.2)
         gp_text(16.0, 30.0, 22.0, 0.0, "raster: the example scene", 15326402, 1.0, 0.0, 0, 0.6)
-        out := ""
-        if frame == 1 { out = pos[1] }
-        rc = gp_end(out)
-        if rc != 0 { gpu_fail("dispatch_failed", "the frame could not be drawn or written", rc) }
+        to := ""
+        if frame == 1 { to = out }
+        rc = gp_end(to)
         frame = frame + 1
     }
+}
+
+func shot(a) {
+    size := "960x540"
+    second := false
+    pos := []string{}
+    i := 2
+    while i < len(a) {
+        t := a[i]
+        if t == "--second" {
+            second = true
+        } else if t == "--json" || t == "--yes" || t == "-y" || t == "--no-interactive" {
+        } else if t == "--size" {
+            if i + 1 >= len(a) { cli_fail(82, "missing_argument", "missing value for " + t, "raster help-json") }
+            i = i + 1
+            size = a[i]
+        } else if len(t) > 1 && t[0:1] == "-" {
+            cli_fail(80, "invalid_argument", "unknown argument: " + t, "raster help-json")
+        } else {
+            pos = append(pos, t)
+        }
+        i = i + 1
+    }
+    if len(pos) < 2 { cli_fail(82, "missing_argument", "want DIR OUT.png", "raster help-json") }
+    if len(pos) > 2 { cli_fail(80, "invalid_argument", "unknown argument: " + pos[2], "raster help-json") }
+    wh := split(size, "x")
+    if len(wh) != 2 { cli_fail(85, "invalid_value", "--size wants WxH, got: " + size, "raster help-json") }
+    w := num("width", wh[0], 160, 4096)
+    h := num("height", wh[1], 90, 4096)
+    sc := scene(pos[0], w, h, second, "")
+    rc := picture(sc, pos[1])
+    if rc != 0 { gpu_fail("dispatch_failed", "the frame could not be drawn or written", rc) }
     device := gp_device()
     bytes_used := gp_bytes()
     gp_close()
     println("{\"ok\":true,\"out\":" + json(pos[1]) + ",\"device\":" + json(device) + ",\"w\":" + str(w) + ",\"h\":" + str(h) + ",\"card_bytes\":" + str(bytes_used) + "}")
 }
 
+// draw DIR: the example as a host of the draw loop (docs/DRAW.md), without a window
+func draw(a) {
+    seconds := 600
+    idle := 300
+    dir := ""
+    window := false
+    i := 2
+    while i < len(a) {
+        t := a[i]
+        if t == "--window" {
+            window = true
+        } else if t == "--json" || t == "--yes" || t == "-y" || t == "--no-interactive" {
+        } else if t == "--seconds" || t == "--idle" {
+            if i + 1 >= len(a) { cli_fail(82, "missing_argument", "missing value for " + t, "raster help-json") }
+            i = i + 1
+            v := num(t, a[i], 1, 86400)
+            if t == "--idle" { idle = v } else { seconds = v }
+        } else if len(dir) == 0 && len(t) > 0 && t[0:1] != "-" {
+            dir = t
+        } else {
+            cli_fail(80, "invalid_argument", "unknown argument: " + t, "raster help-json")
+        }
+        i = i + 1
+    }
+    if len(dir) == 0 { cli_fail(82, "missing_argument", "want DIR", "raster help-json") }
+    title := ""
+    if window { title = "raster: draw loop" }
+    sc := scene(dir, 960, 540, false, title)
+    if !dr_open(dir, seconds, idle) { cli_fail(92, "not_found", "cannot write under " + dir + "/draw", "raster guide") }
+    n := 0
+    why := ""
+    while len(why) == 0 {
+        verb, args := dr_next()
+        if verb == "stop" {
+            dr_ok("")
+            why = "stop"
+        } else if len(verb) > 0 {
+            arena { serve(sc, verb, args) }
+            n = n + 1
+        } else {
+            why = dr_over()
+            if !window { sleep(30) }
+        }
+        // somebody is watching: keep drawing, and end when the window is closed
+        if window && len(why) == 0 {
+            if gp_poll() != 0 { why = "window closed" }
+            else {
+                arena {
+                    if picture(sc, "") != 0 { sleep(100) }
+                }
+                sleep(10)
+            }
+        }
+    }
+    gp_close()
+    println("{\"ok\":true,\"ended\":" + json(why) + ",\"requests\":" + str(n) + "}")
+}
+
+func serve(sc, verb, args) {
+    if verb == "ping" { dr_ok("") }
+    else if verb == "reload" {
+        t0 := now_ms()
+        rc := gp_reload()
+        if rc == 0 { dr_ok(",\"reload_ms\":" + str(now_ms() - t0)) }
+        else if rc == 1 { dr_no("restart_needed", "the programs in uniforms.txt changed") }
+        else if rc == 0 - 1 { dr_no("bad_uniforms", "uniforms.txt is wrong (see the program's log); nothing changed") }
+        else { dr_no("bad_shader", "a shader did not build (see the program's log); nothing changed") }
+    } else if verb == "set" {
+        p, k := dr_floats(args, 1)
+        if len(args) < 2 || k < 0 { dr_no("invalid_value", "set NAME NUMBER...") }
+        else {
+            hits := gp_override(args[0], p, k)
+            if hits > 0 { dr_ok(",\"programs\":" + str(hits)) }
+            else { dr_no("not_found", "no program has " + args[0] + " with " + str(k) + " numbers") }
+        }
+    } else if verb == "unset" {
+        name := ""
+        if len(args) > 0 { name = args[0] }
+        dr_ok(",\"removed\":" + str(gp_override(name, 0, 0)))
+    } else if verb == "shot" {
+        name := "shot"
+        if len(args) > 0 { name = args[0] }
+        if !dr_name(name) { dr_no("invalid_value", "a picture's name is letters, digits, - and _") }
+        else if picture(sc, dr_picture(name)) != 0 { dr_no("dispatch_failed", "the picture could not be drawn or written") }
+        else { dr_ok(",\"file\":" + json("draw/" + name + ".png")) }
+    } else { dr_no("not_supported", "this program does not know: " + verb) }
+}
+
 func help_json() (s) {
     s = "{\"version\":\"" + VERSION() + "\",\"tool\":\"raster\",\"output\":\"json\",\"commands\":{"
     s = s + "\"shot\":{\"args\":[\"DIR\",\"OUT.png\"],\"flags\":[\"--size WxH\",\"--second\"],\"auth\":false,\"desc\":\"one still of the example scene, no window; DIR holds shaders/ (build-raster.sh example)\"},"
+    s = s + "\"draw\":{\"args\":[\"DIR\"],\"flags\":[\"--seconds N\",\"--idle N\",\"--window\"],\"auth\":false,\"desc\":\"stay running and take reload, set, shot and stop from DIR/draw (docs/DRAW.md)\"},"
     s = s + "\"guide\":{\"args\":[],\"flags\":[],\"auth\":false,\"desc\":\"what the layer expects\"},"
     s = s + "\"help-json\":{\"args\":[],\"flags\":[],\"auth\":false,\"desc\":\"this catalog\"},"
     s = s + "\"version\":{\"args\":[],\"flags\":[],\"auth\":false,\"desc\":\"tool version\"}},"
@@ -288,6 +401,7 @@ func main() {
     verb := a[1]
     if verb == "help" || verb == "--help" || verb == "-h" || verb == "--help-json" { verb = "help-json" }
     if verb == "shot" { shot(a) }
+    else if verb == "draw" { draw(a) }
     else if verb == "help-json" { println(help_json()) }
     else if verb == "version" { println("{\"ok\":true,\"version\":\"" + VERSION() + "\",\"tool\":\"raster\"}") }
     else if verb == "guide" { guide() }

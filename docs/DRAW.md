@@ -6,6 +6,7 @@ A program opens its window once and stays running. While somebody watches it, a 
     eng draw reload sky.frag.spv          # copies compiled shaders into shaders/ and takes them in
     eng draw set sun 0.8 0.25 -0.5        # a shader value, by name; sky.fov for one program only
     eng draw unset                        # back to the program's own values
+    eng draw set bloom 0.4 1.2 3          # where the program has bloom on: strength, threshold, radius (docs/RASTER.md)
     eng draw view 9000 -500               # camera heading and pitch, if the program has one
     eng draw shot -o now.jpg              # one picture, fetched (.png for the full size)
     eng draw shot --at 2.5 -o then.jpg    # the picture the camera path has at 2.5 s

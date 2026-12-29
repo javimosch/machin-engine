@@ -33,6 +33,16 @@ line 'window north size 9 1' 'the window does not fit'
 line 'chair at 0 0 style round' 'chair has no style'
 line 'mug on desk at 0 0' "'on desk': no desk"
 "$S" check "$E" | grep -q '"ok":true' || fail "check"
+# bloom: off unless asked for. The snapshot of a scene without it is the one from before there was bloom
+printf 'room 4 4 2.6\nwindow north size 1 1\ntable at 0 0\nlamp at 1 1 style desk\n' > "$T/p.scene"
+"$S" compile "$T/p.scene" -o "$T/p.snap" >/dev/null && [ "$(md5sum < "$T/p.snap" | cut -c1-32)" = 11296d1c2b0b820dc86f23de91e00529 ] || fail "a scene without bloom compiles to other bytes"
+(cat "$T/p.scene"; echo 'bloom 0') > "$T/p0.scene"; "$S" compile "$T/p0.scene" -o "$T/p0.snap" >/dev/null && cmp -s "$T/p.snap" "$T/p0.snap" || fail "bloom 0 is not off"
+(cat "$T/p.scene"; echo 'bloom') > "$T/pb.scene"; "$S" compile "$T/pb.scene" -o "$T/pb.snap" >/dev/null && ! cmp -s "$T/p.snap" "$T/pb.snap" || fail "bloom is not in the snapshot"
+line 'bloom 9' "bloom's strength"
+line 'bloom threshold x' 'not a number'
+line 'bloom radius 99' "'radius' is from"
+line 'bloom color red' "bloom does not take 'color'"
+printf 'room 4 4 2.6\nbloom\nbloom\n' > "$T/bad.scene"; o=$("$S" check "$T/bad.scene"); echo "$o" | grep -q "line 3: one 'bloom' line" || fail "two bloom lines: $o"
 # outdoors
 O=tools/scene/example/glen.scene
 o=$("$S" check $O) || fail "outdoor check: $o"
@@ -76,6 +86,15 @@ echo "$o" | grep -q '"remote":false' || fail "render: $o"
 o=$("$S" render "$T/h.scene" -o "$T/h.jpg" --size 128x72 --spp 1) || fail "outdoor render: $o"
 [ "$(head -c 3 "$T/h.jpg" | od -An -tx1 | tr -d ' \n')" = ffd8ff ] || fail "outdoor: not a JPEG"
 "$S" render "$T/h.scene" -o "$T/h2.jpg" --size 128x72 --spp 1 >/dev/null && cmp -s "$T/h.jpg" "$T/h2.jpg" || fail "the same outdoor still twice differs"
+# bloom in a still: without the line nothing of it runs; with it the picture differs
+o=$("$S" render "$T/p.scene" -o "$T/p.jpg" --size 160x90 --spp 2) || fail "render: $o"
+echo "$o" | grep -q bloom_ms && fail "bloom ran unasked: $o"
+(cat "$T/p.scene"; echo 'bloom 1 threshold 0.5') > "$T/pb.scene"
+o=$("$S" render "$T/pb.scene" -o "$T/pb.jpg" --size 160x90 --spp 2) || fail "render with bloom: $o"
+echo "$o" | grep -q bloom_ms && ! cmp -s "$T/p.jpg" "$T/pb.jpg" || fail "no bloom in the still: $o"
+(cat "$T/h.scene"; echo 'bloom 1 threshold 0.5') > "$T/hb.scene"
+o=$("$S" render "$T/hb.scene" -o "$T/hb.jpg" --size 128x72 --spp 1) || fail "outdoor render with bloom: $o"
+cmp -s "$T/h.jpg" "$T/hb.jpg" && fail "no bloom outdoors"
 # materials: errors name their line, a snapshot names its textures, and the textured stills are drawn
 command -v texgen >/dev/null || fail "texgen is not installed (machin-texgen)"
 mline(){ printf 'room 4 4 2.6\n%s\n' "$1" > "$T/bad.scene"; o=$("$S" check "$T/bad.scene"); [ $? -eq 85 ] && echo "$o" | grep -q "line 2: $2" || fail "line: $1 -> $o"; }
@@ -105,6 +124,14 @@ echo "$o" | grep -q 'reload_ms' || fail "view did not reload: $o"
 o=$("$S" view "$T/h.scene" --shot "$T/vo.png") || { cat "$T/view.log"; fail "view of an outdoor scene: $o"; }
 o=$("$S" view "$T/m.scene" --shot "$T/vm.png") || { cat "$T/view.log"; fail "view with materials: $o"; }
 [ "$(head -c 4 "$T/v.png" | od -An -tx1 | tr -d ' \n')" = 89504e47 ] || fail "no picture from the window"
+"$S" view --stop | grep -q '"stopped":true' || fail "stop"
+wait $W || { cat "$T/view.log"; fail "the window program ended badly"; }; W=""
+# a window with bloom (again without a screen: 'view' would open one to start it itself)
+( cd "$T/scene.view" && echo 'bloom 1 0.5 3 film' >> shaders/uniforms.txt && cp shaders/bloom_plain.frag.spv shaders/trace.frag.spv && cp "$T/pb.snap" shaders/scene.snap && rm -f draw/ready && exec ./sceneview . --size 160x90 --seconds 300 >"$T/view.log" 2>&1 ) & W=$!
+n=0; while [ ! -s "$T/scene.view/draw/ready" ]; do n=$((n+1)); [ $n -gt 600 ] && { cat "$T/view.log"; fail "the window program with bloom did not start"; }; sleep 0.1; done
+o=$("$S" view "$T/pb.scene" --shot "$T/vb.png") || { cat "$T/view.log"; fail "view with bloom: $o"; }
+echo "$o" | grep -q 'reload_ms' || fail "view with bloom did not reload: $o"
+grep -q '^bloom 1' "$T/scene.view/shaders/uniforms.txt" || fail "no bloom line for the window"
 "$S" view --stop | grep -q '"stopped":true' || fail "stop"
 wait $W || { cat "$T/view.log"; fail "the window program ended badly"; }; W=""
 echo ok

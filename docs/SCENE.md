@@ -41,6 +41,7 @@ One thing per line, `#` starts a comment. Metres, y up. x grows to the right (ea
 | `camera eye X Y Z look X Y Z [level] [lens MM] [exposure STOPS]` | or `heading H pitch P` instead of `look`. `level` keeps verticals upright. Lens in mm on a 36 mm wide frame, default 28 |
 | `PART at X Z` or `at X Y Z` `[on PART] [turn DEG] [size W H D] [color C] [color2 C] [style S] [seed N]` | `at` is the middle of the part's foot. At turn 0 its front faces south, towards a camera that looks north. `on desk` puts it on the last desk above |
 | `mesh FILE.obj at X Y Z [scale K] [turn DEG] [color C] [gloss G]` | your own triangles, flat shaded; the path is from the scene file's folder |
+| `bloom [STRENGTH] [threshold N] [radius N]` | bright light bleeds softly (see [Bloom](#bloom)). Off without the line |
 
 Parts: `desk table chair monitor laptop keyboard shelf plank lamp plant sofa armchair bed cabinet rug picture door curtain mug books box cylinder sphere tower tree`. `lamp` takes `style floor|desk|ceiling|pendant` and `power P`; `shelf` and `plank` take `fill 0..1`; `box`, `cylinder` and `sphere` take `gloss G`, `emit E` (it glows), and `round R` with `tilt DEG` (box) or `top D` (cylinder). Colours are `#rrggbb` or a name from `scene parts`.
 
@@ -63,6 +64,20 @@ A `.mat` file is a [machin-texgen](https://github.com/javimosch/machin-texgen) p
 The machine that reads the scene renders each material once per file (and the files it includes or reads), seed, parameters and size, packs colour, roughness, normal, occlusion and height with their smaller levels into one file under `~/.cache/scene/tex` (11 MB at 1024), and names it in the snapshot by hash. A test PC is sent each file once, into `SCENE_DIR/tex`; a later edit sends the scene only. Nothing is compiled or baked per scene. `texgen` must be installed where the scene is read (`SCENE_TEXGEN` names it). Caches are not cleared by the tool.
 
 The shaders lay a texture by world metres from three sides, so parts and meshes need no UVs. Wood follows the part it is on, with the grain along the longer side of each face, and so does anything on a turned or leaned part. On the land and on the endless floor a second, much larger laying of the same picture breaks the repeats. Smaller levels are chosen by how much of the surface a pixel covers.
+
+## Bloom
+
+`bloom` on its own line makes what is very bright, a window, a lamp, a glowing thing, bleed into what is around it. It is off unless the line is there, and a scene without it is read and drawn by the same code as before.
+
+| | default | |
+| --- | --- | --- |
+| `STRENGTH` | 0.25 | how much of the blurred light is added, 0 to 4 (0: off) |
+| `threshold` | 1.5 | only light above this bleeds, after exposure and before the tone curve (1 shows as near white), 0 to 100. Lower it and pale sunlit surfaces start to glow too |
+| `radius` | 2 | how far, in percent of the picture's height, so `draft` and `best` look alike; 0.2 to 15 |
+
+The light above the threshold is averaged into a smaller picture, blurred twice (a narrow and a wide glow), added to the linear picture, and then the tone curve runs (`engine/vk/bloom.comp`). Indoors and outdoors, in stills (`bloom_ms` in the reply) and in the window, which has its own shaders for it; adding or removing the line under an open window starts the window again.
+
+What it costs, measured once on a Windows PC with a Radeon RX 6600: on a still, `bloom_ms` 15 to 33 at 1280x720 and 1920x1080 (106 on the first one, which compiled the shader), next to 2 to 9 s of drawing indoors and 0.7 to 3 s outdoors. In the window it is the raster layer's cost ([RASTER.md](RASTER.md#bloom-opt-in)).
 
 ## Outdoors
 

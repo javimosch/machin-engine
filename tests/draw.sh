@@ -49,6 +49,15 @@ no 92 ping --wait 1
 # the refused files are still in the folder: put good ones back before the next start
 cp tools/raster/example/uniforms.txt "$D/shaders/uniforms.txt"
 "$G" -V --target-env vulkan1.0 tools/raster/example/sky.frag -o "$D/shaders/sky.frag.spv" >/dev/null || fail "compile"
+# bloom: numbers by name, and a changed line, while running
+cp "$D/raster" "$D/bloom/raster"; export ENG_DRAW_DIR=$D/bloom
+ok start --run "./raster draw . --seconds 300 --idle 120"
+shot g
+ok set bloom 2 0.5 4; shot g2; same g g2 && fail "set bloom changes nothing"
+ok unset bloom; shot g3; same g g3 || fail "unset bloom does not restore"
+no 90 set bloom 1 2 3 4
+ok stop
+export ENG_DRAW_DIR=$D
 # a request left in the folder is not run by the next program
 ok start --run "./raster draw . --seconds 1 --idle 60"
 grep -q '"ended"' "$D/draw/host.log" && fail "ran an old stop"

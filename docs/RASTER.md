@@ -44,6 +44,27 @@ binding 7), `more FILE` (a second such file, at binding 9), `data FILE` (32-bit 
 Bindings, set 0: 0 the program's numbers, 1 the sky, 2 the small (moving) shadow map, 3 the large (still) one, 4 and 5 the
 second sky and shadows (`gp_second`), 6 the letter sheet, 7 the surfaces, 8 the data, 9 the more data.
 
+## Bloom (opt-in)
+
+One line in `uniforms.txt` turns it on:
+
+```
+bloom [STRENGTH [THRESHOLD [RADIUS]]] [film|gamma]      # defaults 0.25 1.5 2 film
+```
+
+The numbers are those of a scene file's `bloom` line ([SCENE.md](SCENE.md#bloom)); RADIUS is in percent of the picture's height. With the line, the program's side of the contract changes:
+
+- **Its shaders write linear light**, above 1 where something is bright, with no tone curve or gamma of their own. That goes for the sky bake, the sky, `gp_clear` and glow (blended) programs too. The layer draws into half floats, blurs what is over the threshold, adds it and then runs the curve: `film` is the scene tool's, `gamma` only the screen's gamma (what a shader that clamped and applied `pow(c, 1.0/2.2)` showed before).
+- The folder also needs `shaders/bloom.comp.spv`, compiled from `engine/vk/bloom.comp`.
+- Words and boxes are drawn after it, over the finished picture: they neither bloom nor pass the curve, and are not multisampled.
+- FSR is not used (`gp_smooth` stays 0).
+
+While running, `eng draw set bloom STRENGTH [THRESHOLD [RADIUS]]` tries other numbers, `eng draw unset bloom` goes back, and `eng draw reload` takes a changed line or `bloom.comp.spv`. Adding or removing the line wants a restart. Without the line nothing changes.
+
+Cost, the example drawn off screen on a Windows PC with a Radeon RX 6600, 2000 pictures twice over: a picture took 0.14 to 0.16 ms without and 0.40 ms with at 960x540 (+0.25 ms, +39 MB on the card), 0.25 ms without and 1.10 ms with at 1920x1080 (+0.85 ms, +111 MB). Tried with the scene tool's window (Windows), and off screen with the example (llvmpipe, Windows); not with a window of the example itself.
+
+The example has a second folder with it, `raster.d/bloom`: `./raster shot raster.d a.png --bloom`, or `./raster draw raster.d/bloom` to stay running.
+
 ## A frame
 `gp_begin`, `gp_pass(0|1|2)` with `gp_set` / `gp_draw` / `gp_puffs`, letters
 and boxes, `gp_end(path or "")`. `tools/raster/50_main.src` is the worked example.

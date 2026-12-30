@@ -517,7 +517,7 @@ func chart_plan(cam, w, h, hfov) (sv) {
     g_ph[1] = mono_ns() - tp1
     g_ct[0] = bricks
     g_ct[3] = deferred
-    g_ct[4] = len(g_rs)
+    g_ct[4] = g_nr[0]
     sv = Sv{0, bricks}
 }
 

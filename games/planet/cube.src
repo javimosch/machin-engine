@@ -4,6 +4,63 @@
 // Bricks live in the engine pool under key code SBASE + face * 32 + level. Directions use the gnomonic cube map (normalised cube point); the
 // splat spacing is measured from the grid, so no mapping constants leak into lighting. Hooks: fill_brick, splat_plan, splat_atmo, splat_sky.
 var g_mode = []int{0}
+// the planner's scratch space: fixed arrays and counters (g_sc: stack, needs, wishes) so that planning allocates nothing, ever
+var g_sc = []int{0, 0, 0}
+var g_stk = []int{}
+var g_nkey = []float{}
+var g_ncode = []int{}
+var g_nix = []int{}
+var g_niz = []int{}
+var g_nlv = []int{}
+var g_nlo = []float{}
+var g_nhi = []float{}
+var g_wkey = []float{}
+var g_wcode = []int{}
+var g_wix = []int{}
+var g_wiz = []int{}
+func STKN() (r) { r = 7 * 40000 }
+func NEEDN() (r) { r = 12000 }
+func plan_init() {
+    if len(g_stk) == 0 {
+        g_stk = make([]int, STKN())
+        g_nkey = make([]float, NEEDN())
+        g_ncode = make([]int, NEEDN())
+        g_nix = make([]int, NEEDN())
+        g_niz = make([]int, NEEDN())
+        g_nlv = make([]int, NEEDN())
+        g_nlo = make([]float, NEEDN())
+        g_nhi = make([]float, NEEDN())
+        g_wkey = make([]float, NEEDN())
+        g_wcode = make([]int, NEEDN())
+        g_wix = make([]int, NEEDN())
+        g_wiz = make([]int, NEEDN())
+    }
+}
+func stk_push(v) {
+    k := g_sc[0]
+    if k < STKN() {
+        g_stk[k] = v
+        g_sc[0] = k + 1
+    }
+}
+// in-place shell sort of the first n floats (the keys carry their index in the low bits)
+func shell_sort(a, n) {
+    gap := n / 2
+    while gap > 0 {
+        i := gap
+        while i < n {
+            v := a[i]
+            j := i
+            while j >= gap && a[j - gap] > v {
+                a[j] = a[j - gap]
+                j = j - gap
+            }
+            a[j] = v
+            i = i + 1
+        }
+        gap = gap / 2
+    }
+}
 var g_fade = []int{1}
 func SBASE() (r) { r = 64 }
 func SLMAX() (r) { r = 22 }
@@ -80,17 +137,10 @@ func sphere_plan(cam, w, h, hfov) (sv) {
     fades := 0
     runs_reset()
     // with a budget, generation is deferred to after the walk: needed bricks nearest-first, then prefetch of children with what is left
-    nkey := []float{}
-    ncode := []int{}
-    nix := []int{}
-    niz := []int{}
-    nlv := []int{}
-    nlo := []float{}
-    nhi := []float{}
-    wkey := []float{}
-    wcode := []int{}
-    wix := []int{}
-    wiz := []int{}
+    plan_init()
+    g_sc[0] = 0
+    g_sc[1] = 0
+    g_sc[2] = 0
     rc := vlen(cam.pos)
     cu := V3{cam.pos.x / rc, cam.pos.y / rc, cam.pos.z / rc}
     // visible angle from the camera's nadir: its horizon plus the horizon of the tallest mountain
@@ -101,28 +151,27 @@ func sphere_plan(cam, w, h, hfov) (sv) {
     kref := 3.0 - 1.7 * sstep(20000.0, 200000.0, rc - PR())
     gzmin := 0.25 + 0.6 * sstep(20000.0, 200000.0, rc - PR())
     // stack entries: face, level, ix, iz, parent's height (x4), dither window lo and hi (x 1e6)
-    stack := []int{}
     f := 0
     while f < 6 {
-        stack = append(stack, f)
-        stack = append(stack, 0)
-        stack = append(stack, 0)
-        stack = append(stack, 0)
-        stack = append(stack, 0)
-        stack = append(stack, 0)
-        stack = append(stack, 1000000)
+        stk_push(f)
+        stk_push(0)
+        stk_push(0)
+        stk_push(0)
+        stk_push(0)
+        stk_push(0)
+        stk_push(1000000)
         f = f + 1
     }
-    while len(stack) > 0 {
-        n := len(stack)
-        face := stack[n - 7]
-        lv := stack[n - 6]
-        ix := stack[n - 5]
-        iz := stack[n - 4]
-        hpar := float(stack[n - 3]) / 4.0
-        lo := float(stack[n - 2]) / 1000000.0
-        hi := float(stack[n - 1]) / 1000000.0
-        stack = stack[0:n - 7]
+    while g_sc[0] > 0 {
+        n := g_sc[0]
+        face := g_stk[n - 7]
+        lv := g_stk[n - 6]
+        ix := g_stk[n - 5]
+        iz := g_stk[n - 4]
+        hpar := float(g_stk[n - 3]) / 4.0
+        lo := float(g_stk[n - 2]) / 1000000.0
+        hi := float(g_stk[n - 1]) / 1000000.0
+        g_sc[0] = n - 7
         du := 2.0 / float(1 << lv)
         uc := 0.0 - 1.0 + du * (float(ix) + 0.5)
         vc := 0.0 - 1.0 + du * (float(iz) + 0.5)
@@ -192,10 +241,14 @@ func sphere_plan(cam, w, h, hfov) (sv) {
                                 newb = newb + 1
                             } else {
                                 ready = 0
-                                wkey = append(wkey, float(int(dmin * 8.0)) * 65536.0 + float(len(wcode)))
-                                wcode = append(wcode, ccode)
-                                wix = append(wix, cix)
-                                wiz = append(wiz, ciz)
+                                wi := g_sc[2]
+                                if wi < NEEDN() {
+                                    g_wkey[wi] = float(int(dmin * 8.0)) * 65536.0 + float(wi)
+                                    g_wcode[wi] = ccode
+                                    g_wix[wi] = cix
+                                    g_wiz[wi] = ciz
+                                    g_sc[2] = wi + 1
+                                }
                             }
                         }
                         c0 = c0 + 1
@@ -217,13 +270,17 @@ func sphere_plan(cam, w, h, hfov) (sv) {
                             st = brick_reserve(code, ix, iz)
                             newb = newb + 1
                         } else {
-                            nkey = append(nkey, float(int(dmin * 8.0)) * 65536.0 + float(len(ncode)))
-                            ncode = append(ncode, code)
-                            nix = append(nix, ix)
-                            niz = append(niz, iz)
-                            nlv = append(nlv, lv)
-                            nlo = append(nlo, lo)
-                            nhi = append(nhi, ehi)
+                            ni := g_sc[1]
+                            if ni < NEEDN() {
+                                g_nkey[ni] = float(int(dmin * 8.0)) * 65536.0 + float(ni)
+                                g_ncode[ni] = code
+                                g_nix[ni] = ix
+                                g_niz[ni] = iz
+                                g_nlv[ni] = lv
+                                g_nlo[ni] = lo
+                                g_nhi[ni] = ehi
+                                g_sc[1] = ni + 1
+                            }
                         }
                     }
                     if st >= 0 && g_sd[st / 1024] != g_frame[0] {
@@ -238,38 +295,38 @@ func sphere_plan(cam, w, h, hfov) (sv) {
                 if pushc == 1 {
                     c1 := 0
                     while c1 < 4 {
-                        stack = append(stack, face)
-                        stack = append(stack, lv + 1)
-                        stack = append(stack, ix * 2 + c1 % 2)
-                        stack = append(stack, iz * 2 + c1 / 2)
-                        stack = append(stack, int(hc * 4.0))
-                        stack = append(stack, int(clo * 1000000.0))
-                        stack = append(stack, int(hi * 1000000.0))
+                        stk_push(face)
+                        stk_push(lv + 1)
+                        stk_push(ix * 2 + c1 % 2)
+                        stk_push(iz * 2 + c1 / 2)
+                        stk_push(int(hc * 4.0))
+                        stk_push(int(clo * 1000000.0))
+                        stk_push(int(hi * 1000000.0))
                         c1 = c1 + 1
                     }
                 }
             }
         }
     }
-    if len(nkey) > 0 {
-        sn := sort(nkey)
+    if g_sc[1] > 0 {
+        shell_sort(g_nkey, g_sc[1])
         si := 0
-        while si < len(sn) {
-            j := int(sn[si]) % 65536
+        while si < g_sc[1] {
+            j := int(g_nkey[si]) % 65536
             si = si + 1
-            code := ncode[j]
+            code := g_ncode[j]
             pface := (code - SBASE()) / 32
-            plv := nlv[j]
+            plv := g_nlv[j]
             st := 0 - 1
             if newb < g_budget[0] {
-                st = brick_reserve(code, nix[j], niz[j])
+                st = brick_reserve(code, g_nix[j], g_niz[j])
                 newb = newb + 1
             } else {
                 // over the budget: draw a resident coarser brick that covers it (refined in a later frame)
                 deferred = deferred + 1
                 pl := plv
-                qx := nix[j]
-                qz := niz[j]
+                qx := g_nix[j]
+                qz := g_niz[j]
                 tries := 0
                 while st < 0 && tries < 6 && pl > 0 {
                     qx = qx / 2
@@ -283,21 +340,21 @@ func sphere_plan(cam, w, h, hfov) (sv) {
             }
             if st >= 0 && g_sd[st / 1024] != g_frame[0] {
                 g_sd[st / 1024] = g_frame[0]
-                add_run(st, SPN() * SPN(), nlo[j], nhi[j])
+                add_run(st, SPN() * SPN(), g_nlo[j], g_nhi[j])
                 bricks = bricks + 1
                 if plv >= 15 {
-                    add_run(STB() + (st / 1024) * TSLOT(), TSLOT(), nlo[j], nhi[j])
+                    add_run(STB() + (st / 1024) * TSLOT(), TSLOT(), g_nlo[j], g_nhi[j])
                 }
             }
         }
     }
-    if len(wkey) > 0 {
-        sw := sort(wkey)
+    if g_sc[2] > 0 {
+        shell_sort(g_wkey, g_sc[2])
         wi2 := 0
-        while wi2 < len(sw) && newb < g_budget[0] {
-            j := int(sw[wi2]) % 65536
+        while wi2 < g_sc[2] && newb < g_budget[0] {
+            j := int(g_wkey[wi2]) % 65536
             wi2 = wi2 + 1
-            cs := brick_reserve(wcode[j], wix[j], wiz[j])
+            cs := brick_reserve(g_wcode[j], g_wix[j], g_wiz[j])
             newb = newb + 1
         }
     }
@@ -305,7 +362,7 @@ func sphere_plan(cam, w, h, hfov) (sv) {
     g_ph[1] = 0
     g_ct[0] = bricks
     g_ct[3] = deferred
-    g_ct[4] = len(g_rs)
+    g_ct[4] = g_nr[0]
     g_ct[6] = fades
     sv = Sv{0, bricks}
 }

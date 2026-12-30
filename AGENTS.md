@@ -31,6 +31,7 @@ The journal bit table is in `docs/NORTH-STAR.md` (appendix). Pulses (eject, dism
 
 ## machin gotchas that cost real time here
 - **`arena {}` frees everything allocated inside.** A struct kept outside the block whose slice fields were built inside points at freed memory (silent garbage, only in the long-running server). Fix: round-trip each slice through a package `var` before the block ends (`g_pen = cs.en; cs.en = g_pen`, see `108_flyserve.src`). New slice state in `Ship` needs the same.
+- **Never `append` to a package variable (or reassign a slice into one) in anything that runs per frame.** Each such assignment copies the whole slice into the main arena, which is never freed: the planner leaked ~10 MB a frame this way and took a server to 11 GB in minutes. Use arrays allocated once with `make` plus a counter (see `add_run`, `g_np`, `g_sc`, the planner scratch in `games/planet/cube.src`), and run servers under `systemd-run --scope -p MemoryMax=3G -p MemorySwapMax=0`. `tests/planet.sh` has a memory check; `planet leak-test` / `leak-part` print the resident size per stage.
 - `:=` is function-scoped and cannot redeclare a name with another type (`a`, `mx`, `r` bit us): use distinct names or a helper.
 - Struct literals are positional with an exact field count (`Ship` has ~72): add new fields at the end and fix `ship_start_p` plus every other literal; error says only "expected N fields".
 - No float `abs`/`acos`/`clamp`, no `const` (use `func NAME() (v) { v = ... }`), no nested slice literals. JS `|` is 32-bit: add high journal bits arithmetically.

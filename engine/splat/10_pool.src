@@ -63,6 +63,7 @@ var g_piz = []int{}
 var g_pst = []int{}
 
 var g_thr = []int{1}
+var g_np = []int{0}
 
 func fdiv2(v) (r) {
     r = v / 2
@@ -129,10 +130,14 @@ func brick_reserve(l, ix, iz) (start) {
             g_sh[slot] = ins
             g_sa[slot] = g_frame[0]
             start = slot * 1024
-            g_pl = append(g_pl, l)
-            g_pix = append(g_pix, ix)
-            g_piz = append(g_piz, iz)
-            g_pst = append(g_pst, start)
+            // fixed arrays and a counter: an append on a package variable copies the whole slice into the main arena, which is never freed
+            if g_np[0] < len(g_pl) {
+                g_pl[g_np[0]] = l
+                g_pix[g_np[0]] = ix
+                g_piz[g_np[0]] = iz
+                g_pst[g_np[0]] = start
+                g_np[0] = g_np[0] + 1
+            }
             found = 1
         } else {
             if kk == 0 - 2 && tomb < 0 { tomb = h }
@@ -143,7 +148,7 @@ func brick_reserve(l, ix, iz) (start) {
 
 func fill_worker(t, nt, ch) {
     q := t
-    while q < len(g_pl) {
+    while q < g_np[0] {
         fill_brick(g_pl[q], g_pix[q], g_piz[q], g_pst[q])
         q = q + nt
     }
@@ -153,9 +158,9 @@ func fill_worker(t, nt, ch) {
 // fill every pending brick, on nt threads (the result does not depend on nt: each brick is a pure function of its key)
 func fill_pending() {
     nt := g_thr[0]
-    if nt <= 1 || len(g_pl) < 2 {
+    if nt <= 1 || g_np[0] < 2 {
         q := 0
-        while q < len(g_pl) {
+        while q < g_np[0] {
             fill_brick(g_pl[q], g_pix[q], g_piz[q], g_pst[q])
             q = q + 1
         }
@@ -172,10 +177,7 @@ func fill_pending() {
             t = t + 1
         }
     }
-    g_pl = []int{}
-    g_pix = []int{}
-    g_piz = []int{}
-    g_pst = []int{}
+    g_np[0] = 0
 }
 
 func TOT() (r) { r = NB() * 1024 + EXTRA() }
@@ -192,5 +194,10 @@ func pool_init() {
         g_sh = filled(NB(), 0)
         g_sa = filled(NB(), 0 - 1)
         g_sd = filled(NB(), 0 - 1)
+        g_pl = make([]int, NB() + 64)
+        g_pix = make([]int, NB() + 64)
+        g_piz = make([]int, NB() + 64)
+        g_pst = make([]int, NB() + 64)
+        runs_init()
     }
 }

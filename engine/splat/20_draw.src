@@ -75,17 +75,26 @@ var g_rc = []int{}
 var g_rlo = []float{}
 var g_rhi = []float{}
 var g_bay = []int{0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5}
-func runs_reset() {
-    g_rs = []int{}
-    g_rc = []int{}
-    g_rlo = []float{}
-    g_rhi = []float{}
+// the run lists are fixed arrays with a counter (g_nr): an append on a package variable copies the whole slice into the main arena (never freed),
+// which leaked ~10 MB per frame and took the server to 11 GB
+var g_nr = []int{0}
+func MAXR() (r) { r = 32768 }
+func runs_init() {
+    g_rs = make([]int, MAXR())
+    g_rc = make([]int, MAXR())
+    g_rlo = make([]float, MAXR())
+    g_rhi = make([]float, MAXR())
 }
+func runs_reset() { g_nr[0] = 0 }
 func add_run(st, cnt, lo, hi) {
-    g_rs = append(g_rs, st)
-    g_rc = append(g_rc, cnt)
-    g_rlo = append(g_rlo, lo)
-    g_rhi = append(g_rhi, hi)
+    k := g_nr[0]
+    if k < MAXR() {
+        g_rs[k] = st
+        g_rc[k] = cnt
+        g_rlo[k] = lo
+        g_rhi[k] = hi
+        g_nr[0] = k + 1
+    }
 }
 func dith(x, y, lo, hi) (r) {
     m := (float(g_bay[(y & 3) * 4 + (x & 3)]) + 0.5) / 16.0
@@ -144,7 +153,7 @@ func draw_part(w, h, th, tv, foc, t, nt) {
         i = i + 1
     }
     j := t
-    while j < len(g_rs) {
+    while j < g_nr[0] {
         draw_run(cam, g_ibt, g_zbt, ob, w, h, th, tv, foc, g_rs[j], g_rc[j], g_rlo[j], g_rhi[j])
         j = j + nt
     }
@@ -250,7 +259,7 @@ func splat_frame(cam, f, w, h) (sv) {
     }
     sv = splat_plan(cam, w, h, hfov)
     t1 := mono_ns()
-    g_ct[1] = len(g_pl)
+    g_ct[1] = g_np[0]
     fill_pending()
     t2 := mono_ns()
     g_ph[2] = t2 - t1

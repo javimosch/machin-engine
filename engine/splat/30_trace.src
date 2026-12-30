@@ -10,7 +10,9 @@ func PH_NAMES() (s) { s = "plan,trees,fill,haze,draw,merge,holes,shade,copy,tota
 func CT_NAMES() (s) { s = "bricks_vis,bricks_new,tree_cells_new,deferred,runs,flush_us,fades" }
 
 // ---- trace: one CSV row per frame
+// trace rows: a fixed array and a counter (an append on a package variable leaks the slice copy); recording stops at 200,000 frames
 var g_trows = []string{}
+var g_trn = []int{0}
 
 func trace_header() (s) { s = "frame," + PH_NAMES() + ",speed_mps,agl_m,x_m,z_m," + CT_NAMES() + ",cache_splats,threads" }
 
@@ -27,7 +29,11 @@ func trace_row(i, x, z, ag, spd, thr) {
         r = r + "," + str(g_ct[k])
         k = k + 1
     }
-    g_trows = append(g_trows, r + "," + str(g_nbrick[0] * 1024) + "," + str(thr))
+    if len(g_trows) == 0 { g_trows = make([]string, 200000) }
+    if g_trn[0] < 200000 {
+        g_trows[g_trn[0]] = r + "," + str(g_nbrick[0] * 1024) + "," + str(thr)
+        g_trn[0] = g_trn[0] + 1
+    }
 }
 
 var g_fl = []int{0}
@@ -43,13 +49,13 @@ func trace_flush_bg(path, n) {
 func trace_flush_async(path) {
     if g_fl[0] == 0 {
         g_fl[0] = 1
-        go trace_flush_bg(path, len(g_trows))
+        go trace_flush_bg(path, g_trn[0])
     }
 }
 
 func trace_flush(path) {
     while g_fl[0] == 1 { sleep(5) }
     t0 := mono_ns()
-    write_file(path, trace_header() + "\n" + join(g_trows, "\n") + "\n")
+    write_file(path, trace_header() + "\n" + join(g_trows[0:g_trn[0]], "\n") + "\n")
     g_ct[5] = (mono_ns() - t0) / 1000
 }

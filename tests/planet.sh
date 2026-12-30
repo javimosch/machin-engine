@@ -41,6 +41,10 @@ if [ -f data/earth/meta.txt ]; then
 else
   echo "skip earth checks (no data/earth: run games/planet/tools/earth.sh)"
 fi
+# memory: a frame must not allocate for good (an append on a package variable copies the slice into the never-freed main arena: 10 MB a frame, 11 GB in a few minutes)
+LK=$(MFL_ARENA_WARN_MB=0 ./planet leak-test --frames 401 --threads 2 --alt 100 --move 40 2>&1 | grep "^frame")
+R0=$(echo "$LK" | grep "frame 0 " | grep -o '[0-9]* kB' | cut -d' ' -f1); R4=$(echo "$LK" | grep "frame 400 " | grep -o '[0-9]* kB' | cut -d' ' -f1)
+[ -n "$R0" ] && [ -n "$R4" ] && [ $((R4 - R0)) -lt 51200 ] && ok "no memory growth over 400 moving frames ($((R0/1024)) MB -> $((R4/1024)) MB)" || bad "memory grows: frame 0 ${R0:-?} kB, frame 400 ${R4:-?} kB"
 # bounds-checked build: the Windows --safe build found an overflow and an out-of-range read that release builds hid
 machin encode engine/06_util.src engine/10_png.src engine/20_soft.src engine/104_font.src engine/splat/00_base.src engine/splat/10_pool.src engine/splat/20_draw.src engine/splat/30_trace.src games/planet/planet.src games/planet/chart.src games/planet/cube.src games/planet/trees.src games/planet/real.src games/planet/earth.src games/planet/serve.src games/planet/cli.src > /tmp/pl_safe.mfl 2>/dev/null && machin build /tmp/pl_safe.mfl --safe -o /tmp/pl_safe >/dev/null 2>&1
 SS=$(/tmp/pl_safe splat-shot --s 0.6 --threads 4 -o /tmp/pl_ss.png 2>&1; /tmp/pl_safe orbit-shot --s 0.6 --threads 4 -o /tmp/pl_ss2.png 2>&1; /tmp/pl_safe orbit-view --alt 60 --pitch -8 --yaw 30 --threads 4 -o /tmp/pl_ss3.png 2>&1); echo "$SS" | grep -q "panic" && bad "bounds-checked run panicked: $SS" || ok "bounds-checked (--safe) chart and planet runs, 4 threads, no panic"

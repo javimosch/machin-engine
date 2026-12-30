@@ -64,6 +64,92 @@ func main() {
         println("wrote " + out + " frames=" + str(n) + " hash=" + frame_hash(f))
         return
     }
+    if verb == "leak-part" {
+        // one stage of the frame in a loop, to see which one allocates: plan | draw | shade | cam | sky | atmo
+        chart_init()
+        g_mode[0] = 1
+        g_thr[0] = 1
+        g_budget[0] = 0
+        pn := parse_int(popt(a, "--frames", "200"))
+        pp := popt(a, "--part", "plan")
+        ptu := target_unit()
+        pcam := sphere_cam(ptu.x, ptu.y, ptu.z, 100.0, 30.0, 0.0 - 8.0)
+        psv := splat_frame(pcam, f, w, h)
+        pth := tan(35.0 * 3.14159265 / 180.0)
+        ptv := pth * 192.0 / 352.0
+        pfoc := 352.0 * 0.5 / pth
+        cam_store(pcam)
+        pi := 0
+        while pi < pn {
+            if pp == "plan" { psv = splat_plan(pcam, w, h, 70.0) }
+            if pp == "draw" { draw_part(w, h, pth, ptv, pfoc, 0, 1) }
+            if pp == "shade" { shade_rows(w, h, pth, ptv, 0, h) }
+            if pp == "cam" { pcam = sphere_cam(ptu.x, ptu.y, ptu.z, 100.0, 30.0, 0.0 - 8.0) }
+            if pp == "sky" {
+                pq := 0
+                while pq < 5000 {
+                    pc9 := splat_sky(pcam, vnorm(V3{0.3, 0.6, 0.7}))
+                    pq = pq + 1
+                }
+            }
+            if pp == "atmo" {
+                pq := 0
+                while pq < 5000 {
+                    pc8 := splat_atmo(pcam, 100, 100, 50.0, 10.0, 200.0, 300.0, V3{0.2, 0.3, 0.1})
+                    pq = pq + 1
+                }
+            }
+            if pi % 50 == 0 {
+                pst := read_file("/proc/self/status")
+                prss := ""
+                pk := split(pst, "\n")
+                pj := 0
+                while pj < len(pk) {
+                    if len(pk[pj]) > 6 && pk[pj][0:6] == "VmRSS:" { prss = trim(pk[pj][6:len(pk[pj])]) }
+                    pj = pj + 1
+                }
+                println(pp + " iter " + str(pi) + " rss " + prss)
+                flush()
+            }
+            pi = pi + 1
+        }
+        return
+    }
+    if verb == "leak-test" {
+        // memory per frame: render N frames (fixed camera, or --move M/S) and print the resident size every 200 frames
+        chart_init()
+        g_mode[0] = 1
+        g_thr[0] = parse_int(popt(a, "--threads", "2"))
+        g_budget[0] = parse_int(popt(a, "--budget", "16"))
+        lalt := parse_float(popt(a, "--alt", "100"))
+        lspd := parse_float(popt(a, "--move", "0"))
+        ln := parse_int(popt(a, "--frames", "1000"))
+        ltu := target_unit()
+        lu := vnorm(V3{ltu.x, ltu.y, ltu.z})
+        li := 0
+        while li < ln {
+            lref := V3{0.0, 1.0, 0.0}
+            lle := vnorm(vcross(lref, lu))
+            lln := vcross(lu, lle)
+            lhv := vadd(vmul(lln, 0.866), vmul(lle, 0.5))
+            lu = vnorm(vadd(vmul(lu, PR()), vmul(lhv, lspd / 30.0)))
+            lsv := splat_frame(sphere_cam(lu.x, lu.y, lu.z, lalt, 30.0, 0.0 - 8.0), f, w, h)
+            if li % 200 == 0 {
+                lst := read_file("/proc/self/status")
+                lrss := ""
+                lk := split(lst, "\n")
+                lj := 0
+                while lj < len(lk) {
+                    if len(lk[lj]) > 6 && lk[lj][0:6] == "VmRSS:" { lrss = trim(lk[lj][6:len(lk[lj])]) }
+                    lj = lj + 1
+                }
+                println("frame " + str(li) + " rss " + lrss)
+                flush()
+            }
+            li = li + 1
+        }
+        return
+    }
     if verb == "planet-serve" {
         planet_serve_cmd(a)
         return

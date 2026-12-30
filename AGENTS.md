@@ -5,7 +5,7 @@ Orientation for agents working on **machin-engine**: a deterministic, headless g
 ## The loop
 ```sh
 ./build.sh                          # minutes (114-165 s on a busy 8-core laptop): machin encode of every src under engine/ games/ app/ -> eng-read
-tests/run.sh ./eng-read             # must be green before a push
+tests/run.sh ./eng-read             # no FAIL before a push; without ./data four checks say skip, which is expected
 ./eng-read fly-shot --scn A --tick 300 -o x.png          # a still (A = air spike, L = land spike); look at it
 ./eng-read fly-trace --scn L --bot lswalk --ticks 600 --every 100   # one state line per N ticks (--json 1)
 ```

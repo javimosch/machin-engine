@@ -17,7 +17,9 @@ What is in the repo:
 
 ## Quick start
 
-Needs machin >= 0.153 on PATH, a C/C++ compiler, cmake, git, curl and python3.
+Needs machin >= 0.153 on PATH, a C/C++ compiler, cmake, git, curl and python3. To get machin:
+
+    curl -fsSL https://raw.githubusercontent.com/javimosch/machin/main/install.sh | sh
 
     git clone https://github.com/javimosch/machin-engine && cd machin-engine
     sh jolt/build-jolt.sh       # once: clones JoltPhysics v5.2.0 to ../jolt-src, builds ../jolt-build/libJolt.a
@@ -53,7 +55,7 @@ This repo ships no `game.json`; a game brings its own.
 
     tests/run.sh ./eng-read     # record/verify/golden, behaviour checks, headless build, server path, eng, CLI contract
 
-The alley demo's recordings and goldens need `./data`, which is not committed: a directory holding `world/` (terroir world), `fx/smoke_a.png`(+json) and `glb/{ped_coat,shop_a,shop_b}.glb` (MT-tool outputs, noncommercial licences). Without it four of those checks fail (committed recording, goldens, resume, seed 5); the flight and FPS checks do not need it.
+The alley demo's recordings and goldens need `./data`, which is not committed: a directory holding `world/` (terroir world), `fx/smoke_a.png`(+json) and `glb/{ped_coat,shop_a,shop_b}.glb` (MT-tool outputs, noncommercial licences). Without it `tests/run.sh` skips four of those checks (committed recording, goldens, resume, seed 5) and can still pass; the flight and FPS checks do not need it.
 
 Audio loops are not committed either: `assets/audio/render.sh` renders them with refrain; without them the viewer plays only its procedural sound effects. The effect flipbooks are committed.
 

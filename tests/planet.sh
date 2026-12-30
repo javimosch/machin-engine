@@ -1,0 +1,23 @@
+#!/bin/sh
+# planet checks (games/planet + engine/splat): builds ./planet (and a bounds-checked copy) and pins the frame hashes.
+# usage: tests/planet.sh        (about 1 minute; opt-in, not part of tests/run.sh)
+cd "$(dirname "$0")/.."
+export PATH="$HOME/.local/bin:$PATH"
+pass=0; fail=0
+ok()  { echo "ok   $1"; pass=$((pass+1)); }
+bad() { echo "FAIL $1"; fail=$((fail+1)); }
+./build-planet.sh native >/dev/null 2>&1 && ok "planet builds" || { bad "planet builds"; exit 1; }
+h() { echo "$1" | grep -o 'hash=[0-9a-f]*' | head -1 | cut -d= -f2; }
+R=$(./planet shot --s 0.5 -o /tmp/pl_ray.png);                     [ "$(h "$R")" = "6d8e6dc12b00f19b" ] && ok "ray march frame s=0.5 pinned" || bad "ray march hash $(h "$R")"
+S1=$(./planet splat-shot --s 1.0 --threads 1 -o /tmp/pl_s1.png);  [ "$(h "$S1")" = "75e1a6e23b27dc0f" ] && ok "splat frame s=1.0 pinned (1 thread)" || bad "splat hash $(h "$S1")"
+for t in 2 4 8; do
+  St=$(./planet splat-shot --s 1.0 --threads $t -o /tmp/pl_st.png); [ "$(h "$St")" = "75e1a6e23b27dc0f" ] && ok "splat frame identical on $t threads" || bad "threads $t gives $(h "$St")"
+done
+T=$(./planet splat-trace --threads 4 --frames 200 --out /tmp/pl_trace.csv); echo "$T" | grep -q "frames=200" && [ "$(head -1 /tmp/pl_trace.csv | cut -d, -f1-3)" = "frame,plan,trees" ] && [ "$(wc -l < /tmp/pl_trace.csv)" -eq 201 ] && ok "trace: 200 rows with header" || bad "trace output"
+T1=$(./planet splat-trace --threads 1 --frames 120 --out /tmp/pl_t1.csv | grep -o 'hash=[0-9a-f]*'); T8=$(./planet splat-trace --threads 8 --frames 120 --out /tmp/pl_t8.csv | grep -o 'hash=[0-9a-f]*')
+[ -n "$T1" ] && [ "$T1" = "$T8" ] && ok "scripted flight: same end frame on 1 and 8 threads" || bad "flight hashes $T1 / $T8"
+# bounds-checked build: the Windows --safe build found an overflow and an out-of-range read that release builds hid
+machin encode engine/06_util.src engine/10_png.src engine/20_soft.src engine/104_font.src engine/splat/00_base.src engine/splat/10_pool.src engine/splat/20_draw.src engine/splat/30_trace.src games/planet/planet.src games/planet/chart.src games/planet/cli.src > /tmp/pl_safe.mfl 2>/dev/null && machin build /tmp/pl_safe.mfl --safe -o /tmp/pl_safe >/dev/null 2>&1
+SS=$(/tmp/pl_safe splat-shot --s 0.6 --threads 4 -o /tmp/pl_ss.png 2>&1); echo "$SS" | grep -q "panic" && bad "bounds-checked run panicked: $SS" || ok "bounds-checked (--safe) splat run, 4 threads, no panic"
+./build.sh >/dev/null 2>&1 && ok "eng-read still builds without the opt-in modules" || bad "eng-read build"
+echo "$pass passed, $fail failed"; [ $fail -eq 0 ]

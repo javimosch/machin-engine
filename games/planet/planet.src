@@ -1,46 +1,10 @@
-// planet spike A: an Earth-sized planet drawn by a software ray march of a procedural height field, one pure function of
-// (camera in integer mm, sun, frame size). Mote's ideas used: one field everywhere, detail added one octave at a time and only
-// while it is bigger than a pixel (continuous fade), integer hash noise, camera position as integers (mm) then f64 relative maths.
-type V3 struct {
-    x float
-    y float
-    z float
-}
-
-func v3(x, y, z) (r) { r = V3{x, y, z} }
-func vadd(a, b) (r) { r = V3{a.x + b.x, a.y + b.y, a.z + b.z} }
-func vsub(a, b) (r) { r = V3{a.x - b.x, a.y - b.y, a.z - b.z} }
-func vmul(a, k) (r) { r = V3{a.x * k, a.y * k, a.z * k} }
-func vdot(a, b) (r) { r = a.x * b.x + a.y * b.y + a.z * b.z }
-func vlen(a) (r) { r = sqrt(a.x * a.x + a.y * a.y + a.z * a.z) }
-func vnorm(a) (r) {
-    l := vlen(a)
-    if l < 0.000000001 { l = 1.0 }
-    r = V3{a.x / l, a.y / l, a.z / l}
-}
-func vcross(a, b) (r) { r = V3{a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x} }
-func fcl(v, lo, hi) (r) {
-    r = v
-    if r < lo { r = lo }
-    if r > hi { r = hi }
-}
-func fmin(a, b) (r) {
-    r = a
-    if b < a { r = b }
-}
-func fabs(v) (r) {
-    r = v
-    if r < 0.0 { r = 0.0 - r }
-}
-func fmix(a, b, t) (r) { r = a + (b - a) * t }
-func sstep(a, b, v) (r) {
-    t := fcl((v - a) / (b - a), 0.0, 1.0)
-    r = t * t * (3.0 - 2.0 * t)
-}
-func cmix(a, b, t) (r) { r = V3{fmix(a.x, b.x, t), fmix(a.y, b.y, t), fmix(a.z, b.z, t)} }
+// planet: an Earth-sized planet as one procedural height field (continents, mountain belts, fine octaves), drawn by a software ray march
+// (stage A) and, in chart.src, as a cache of splats (stage C). Uses the opt-in modules engine/splat/*.
 
 func PR() (r) { r = 6371000.0 }
+
 func ATM() (r) { r = 100000.0 }
+
 func HMAX() (r) { r = 6500.0 }
 
 // integer hash, every product < 2^62; result in [-1, 1)
@@ -50,6 +14,7 @@ func ih(a, b, c) (v) {
     v = ((v ^ (v >> 13)) * 1274126177) & 2147483647
     v = v ^ (v >> 16)
 }
+
 func hv(a, b, c) (r) { r = float(ih(a, b, c) % 16777216) / 8388608.0 - 1.0 }
 
 // the mixer of ih() on an already summed lattice value; result in [-1, 1)
@@ -130,6 +95,7 @@ type Hit2 struct {
     t0 float
     t1 float
 }
+
 func rsphere(o, d, rad) (r) {
     b := vdot(o, d)
     c := vdot(o, o) - rad * rad
@@ -299,18 +265,12 @@ func shade(p, d, t, foot, h) (c) {
     }
 }
 
-type Cam struct {
-    pos V3
-    fwd V3
-    rgt V3
-    upv V3
-}
-
 // thin cloud layer at 8 km: returns (alpha, brightness) of the first crossing in front of tlim
 type Cl struct {
     a float
     b float
 }
+
 func clouds(o, d, tlim) (r) {
     rc := PR() + 8000.0
     ch := rsphere(o, d, rc)
@@ -496,29 +456,3 @@ func flight_cam(s) (cam) {
     rf := vnorm(vadd(vmul(hd, sin(a)), vmul(tu, cos(a))))
     cam = cam_look(cx, cy, cz, int(top.x * 1000.0), int(top.y * 1000.0), int(top.z * 1000.0), rf.x, rf.y, rf.z)
 }
-
-func popt(a, name, d) (v) {
-    v = d
-    k := 0
-    while k + 1 < len(a) {
-        if a[k] == name { v = a[k + 1] }
-        k = k + 1
-    }
-}
-
-func upscale_png(f, scl) (b) {
-    w := f.w * scl
-    h := f.h * scl
-    big := []int{}
-    y := 0
-    while y < h {
-        x := 0
-        while x < w {
-            big = append(big, f.px[(y / scl) * f.w + x / scl])
-            x = x + 1
-        }
-        y = y + 1
-    }
-    b = png_bytes(w, h, big)
-}
-

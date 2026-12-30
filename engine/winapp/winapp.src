@@ -1,0 +1,26 @@
+// winapp module (Windows only): a native Win32 window with a software blit and polled input, through win_shim.h (a C shim with a real
+// window procedure). Link contract: programs using it build with `machin build --target windows` and pass -Iengine/winapp (cflags below).
+extern "ps" {
+    header "win_shim.h"
+    cflags "-Iengine/winapp"
+    link "user32"
+    link "gdi32"
+    fn ps_open(i32, i32, string) i32
+    fn ps_poll() i32
+    fn ps_blit(ptr, i32, i32)
+    fn ps_key(i32) i32
+    fn ps_dx() i32
+    fn ps_dy() i32
+    fn ps_capture(i32)
+    fn ps_captured() i32
+    fn ps_cpus() i32
+    fn ps_title(string)
+    fn ps_sleep(i32)
+    fn ps_focused() i32
+}
+
+func kd(vk) (r) {
+    r = 0
+    if ps_key(vk) != 0 { r = 1 }
+}
+

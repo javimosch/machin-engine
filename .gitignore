@@ -27,3 +27,7 @@ spikes/planet/planet.exe
 spikes/planet/run8.bat
 spikes/planet/planet-app.exe
 spikes/planet/*.exe
+/planet
+planet.exe
+planet-app.exe
+*.pdb

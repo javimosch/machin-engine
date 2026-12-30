@@ -1,0 +1,19 @@
+#!/bin/sh
+# planet (games/planet): usage ./build-planet.sh [native|windows|app]
+#   native  -> ./planet          CLI: shot, flight (ray march), splat-shot, splat-flight, splat-trace, splat-serve
+#   windows -> ./planet.exe      the same CLI cross-built with zig
+#   app     -> ./planet-app.exe  native Win32 desktop app (CPU only), cross-built with zig
+# Programs list their files explicitly: engine/splat and engine/winapp are opt-in modules (not part of eng-read).
+set -e
+cd "$(dirname "$0")"
+CORE="engine/06_util.src engine/10_png.src engine/20_soft.src engine/104_font.src"
+SPLAT="engine/splat/00_base.src engine/splat/10_pool.src engine/splat/20_draw.src engine/splat/30_trace.src"
+P=games/planet
+case "${1:-native}" in
+  windows) machin encode $CORE $SPLAT $P/planet.src $P/chart.src $P/cli.src > /tmp/planet.mfl
+           machin build /tmp/planet.mfl --target windows -o planet.exe ;;
+  app)     machin encode $CORE $SPLAT engine/winapp/winapp.src $P/planet.src $P/chart.src $P/app.src > /tmp/planet-app.mfl
+           machin build /tmp/planet-app.mfl --target windows -o planet-app.exe ;;
+  *)       machin encode $CORE $SPLAT $P/planet.src $P/chart.src $P/cli.src > /tmp/planet.mfl
+           machin build /tmp/planet.mfl -o planet ;;
+esac

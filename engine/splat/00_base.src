@@ -1,0 +1,93 @@
+// splat module, base: 3D vector maths, camera type and small helpers shared by the splat renderer and the games that use it.
+// Opt-in module (not part of eng-read: names such as V3 / Cam / vnorm would clash with engine/60_r3d and engine/world).
+
+// planet spike A: an Earth-sized planet drawn by a software ray march of a procedural height field, one pure function of
+// (camera in integer mm, sun, frame size). Mote's ideas used: one field everywhere, detail added one octave at a time and only
+// while it is bigger than a pixel (continuous fade), integer hash noise, camera position as integers (mm) then f64 relative maths.
+type V3 struct {
+    x float
+    y float
+    z float
+}
+
+func v3(x, y, z) (r) { r = V3{x, y, z} }
+
+func vadd(a, b) (r) { r = V3{a.x + b.x, a.y + b.y, a.z + b.z} }
+
+func vsub(a, b) (r) { r = V3{a.x - b.x, a.y - b.y, a.z - b.z} }
+
+func vmul(a, k) (r) { r = V3{a.x * k, a.y * k, a.z * k} }
+
+func vdot(a, b) (r) { r = a.x * b.x + a.y * b.y + a.z * b.z }
+
+func vlen(a) (r) { r = sqrt(a.x * a.x + a.y * a.y + a.z * a.z) }
+
+func vnorm(a) (r) {
+    l := vlen(a)
+    if l < 0.000000001 { l = 1.0 }
+    r = V3{a.x / l, a.y / l, a.z / l}
+}
+
+func vcross(a, b) (r) { r = V3{a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x} }
+
+func fcl(v, lo, hi) (r) {
+    r = v
+    if r < lo { r = lo }
+    if r > hi { r = hi }
+}
+
+func fmin(a, b) (r) {
+    r = a
+    if b < a { r = b }
+}
+
+func fabs(v) (r) {
+    r = v
+    if r < 0.0 { r = 0.0 - r }
+}
+
+func fmix(a, b, t) (r) { r = a + (b - a) * t }
+
+func sstep(a, b, v) (r) {
+    t := fcl((v - a) / (b - a), 0.0, 1.0)
+    r = t * t * (3.0 - 2.0 * t)
+}
+
+func cmix(a, b, t) (r) { r = V3{fmix(a.x, b.x, t), fmix(a.y, b.y, t), fmix(a.z, b.z, t)} }
+
+type Cam struct {
+    pos V3
+    fwd V3
+    rgt V3
+    upv V3
+}
+
+func popt(a, name, d) (v) {
+    v = d
+    k := 0
+    while k + 1 < len(a) {
+        if a[k] == name { v = a[k + 1] }
+        k = k + 1
+    }
+}
+
+func upscale_png(f, scl) (b) {
+    w := f.w * scl
+    h := f.h * scl
+    big := []int{}
+    y := 0
+    while y < h {
+        x := 0
+        while x < w {
+            big = append(big, f.px[(y / scl) * f.w + x / scl])
+            x = x + 1
+        }
+        y = y + 1
+    }
+    b = png_bytes(w, h, big)
+}
+
+func fmax(a, b) (r) {
+    r = a
+    if b > a { r = b }
+}

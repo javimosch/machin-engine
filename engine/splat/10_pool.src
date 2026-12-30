@@ -1,0 +1,196 @@
+// splat module, pool: fixed preallocated splat storage (no growth, no reset, no allocation garbage). NB bricks of SPN x SPN splats are kept
+// in a hash table with least-recently-used eviction (a brick drawn this frame is never evicted); EXTRA() splats after them belong to the game
+// (trees, props). A frame is: the game plans bricks (brick_peek / brick_reserve) into the run lists g_rs/g_rc, fill_pending() fills the new ones
+// on g_thr[0] threads, splat_frame() draws. Contract: the game defines fill_brick(l, ix, iz, start) (write SPN*SPN splats at slot `start`)
+// and EXTRA().
+// planet spike C: the same planet as a cache of splats (mote's idea). Bricks of 32x32 surface points are generated on demand in a chart
+// (tangent plane at the target), one level per distance ring (spacing doubles with each ring so a splat stays about 2 pixels wide), lit
+// once with sun and soft terrain shadow, kept in a hash table, and drawn with a z buffer. A frame is a pure function of the camera.
+// fixed pools (no growth, no reset, no garbage): NB bricks of 32x32 splats followed by NTR tree slots of TSP splats. A brick / tree slot is
+// reused least-recently-used; anything drawn this frame has age = the frame number and is never evicted.
+var g_p = []float{}
+
+var g_c = []float{}
+
+var g_r = []float{}
+
+var g_bk = []int{}
+
+var g_bs = []int{}
+
+var g_sk = []int{}
+
+var g_sh = []int{}
+
+var g_sa = []int{}
+
+var g_sd = []int{}
+
+var g_nbrick = []int{0}
+
+var g_frame = []int{0}
+
+var g_budget = []int{0}
+
+func NB() (r) { r = 4096 }
+
+func HB() (r) { r = 16384 }
+
+func SPN() (r) { r = 32 }
+
+func TB() (r) { r = NB() * 1024 }
+
+func hashkey(key) (h) { h = (key % 1000003) * 40503 + (key / 1000003) % 65521 }
+
+func filled(n, v) (a) {
+    a = make([]int, n)
+    i := 0
+    while i < n {
+        a[i] = v
+        i = i + 1
+    }
+}
+
+func brick_key(l, ix, iz) (k) { k = ((l * 4194304 + ix + 2097152) * 4194304) + iz + 2097152 }
+
+// pending bricks of the frame: reserved (indices and table slot assigned in order, serially), filled afterwards (possibly in parallel)
+var g_pl = []int{}
+
+var g_pix = []int{}
+
+var g_piz = []int{}
+
+var g_pst = []int{}
+
+var g_thr = []int{1}
+
+func fdiv2(v) (r) {
+    r = v / 2
+    if v < 0 && v % 2 != 0 { r = r - 1 }
+}
+
+// the start of a resident brick (its age refreshed), or -1
+func brick_peek(l, ix, iz) (start) {
+    key := brick_key(l, ix, iz)
+    h := hashkey(key) & (HB() - 1)
+    start = 0 - 1
+    found := 0
+    while found == 0 {
+        kk := g_bk[h]
+        if kk == key {
+            slot := g_bs[h]
+            g_sa[slot] = g_frame[0]
+            start = slot * 1024
+            found = 1
+        } else if kk == 0 - 1 {
+            found = 1
+        } else {
+            h = (h + 1) & (HB() - 1)
+        }
+    }
+}
+
+func brick_reserve(l, ix, iz) (start) {
+    key := brick_key(l, ix, iz)
+    h := hashkey(key) & (HB() - 1)
+    tomb := 0 - 1
+    found := 0
+    start = 0
+    while found == 0 {
+        kk := g_bk[h]
+        if kk == key {
+            slot := g_bs[h]
+            g_sa[slot] = g_frame[0]
+            start = slot * 1024
+            found = 1
+        } else if kk == 0 - 1 {
+            slot := 0
+            if g_nbrick[0] < NB() {
+                slot = g_nbrick[0]
+                g_nbrick[0] = g_nbrick[0] + 1
+            } else {
+                // evict the least recently used brick (never one drawn this frame while the pool is big enough)
+                oldest := g_sa[0]
+                q := 1
+                while q < NB() {
+                    if g_sa[q] < oldest {
+                        oldest = g_sa[q]
+                        slot = q
+                    }
+                    q = q + 1
+                }
+                g_bk[g_sh[slot]] = 0 - 2
+            }
+            ins := h
+            if tomb >= 0 { ins = tomb }
+            g_bk[ins] = key
+            g_bs[ins] = slot
+            g_sk[slot] = key
+            g_sh[slot] = ins
+            g_sa[slot] = g_frame[0]
+            start = slot * 1024
+            g_pl = append(g_pl, l)
+            g_pix = append(g_pix, ix)
+            g_piz = append(g_piz, iz)
+            g_pst = append(g_pst, start)
+            found = 1
+        } else {
+            if kk == 0 - 2 && tomb < 0 { tomb = h }
+            h = (h + 1) & (HB() - 1)
+        }
+    }
+}
+
+func fill_worker(t, nt, ch) {
+    q := t
+    while q < len(g_pl) {
+        fill_brick(g_pl[q], g_pix[q], g_piz[q], g_pst[q])
+        q = q + nt
+    }
+    ch <- 1
+}
+
+// fill every pending brick, on nt threads (the result does not depend on nt: each brick is a pure function of its key)
+func fill_pending() {
+    nt := g_thr[0]
+    if nt <= 1 || len(g_pl) < 2 {
+        q := 0
+        while q < len(g_pl) {
+            fill_brick(g_pl[q], g_pix[q], g_piz[q], g_pst[q])
+            q = q + 1
+        }
+    } else {
+        ch := make(chan int)
+        t := 0
+        while t < nt {
+            go fill_worker(t, nt, ch)
+            t = t + 1
+        }
+        t = 0
+        while t < nt {
+            dn := <-ch
+            t = t + 1
+        }
+    }
+    g_pl = []int{}
+    g_pix = []int{}
+    g_piz = []int{}
+    g_pst = []int{}
+}
+
+func TOT() (r) { r = NB() * 1024 + EXTRA() }
+
+// allocate the pools once
+func pool_init() {
+    if len(g_r) == 0 {
+        g_p = make([]float, TOT() * 3)
+        g_c = make([]float, TOT() * 3)
+        g_r = make([]float, TOT())
+        g_bk = filled(HB(), 0 - 1)
+        g_bs = filled(HB(), 0)
+        g_sk = filled(NB(), 0 - 1)
+        g_sh = filled(NB(), 0)
+        g_sa = filled(NB(), 0 - 1)
+        g_sd = filled(NB(), 0 - 1)
+    }
+}

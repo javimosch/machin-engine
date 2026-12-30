@@ -1,0 +1,55 @@
+// splat module, trace: per-frame phase times (ns) and counters recorded by splat_frame, one CSV row per frame, written by a background
+// goroutine so a long trace never stalls the frame loop. Read with games/planet/trace-analyze.py.
+// per-frame trace: phase times in ns (see PH_NAMES) and counters; filled by splat_frame, read by the CLI / app
+var g_ph = []int{0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}
+
+var g_ct = []int{0, 0, 0, 0, 0, 0}
+
+func PH_NAMES() (s) { s = "plan,trees,fill,haze,draw,merge,holes,shade,copy,total,blit,loop" }
+
+func CT_NAMES() (s) { s = "bricks_vis,bricks_new,tree_cells_new,deferred,runs,flush_us" }
+
+// ---- trace: one CSV row per frame
+var g_trows = []string{}
+
+func trace_header() (s) { s = "frame," + PH_NAMES() + ",speed_mps,agl_m,x_m,z_m," + CT_NAMES() + ",cache_splats,threads" }
+
+func trace_row(i, x, z, ag, spd, thr) {
+    r := str(i)
+    k := 0
+    while k < len(g_ph) {
+        r = r + "," + str(g_ph[k] / 1000)
+        k = k + 1
+    }
+    r = r + "," + str(spd) + "," + str(ag / 1000) + "," + str(x / 1000) + "," + str(z / 1000)
+    k = 0
+    while k < len(g_ct) {
+        r = r + "," + str(g_ct[k])
+        k = k + 1
+    }
+    g_trows = append(g_trows, r + "," + str(g_nbrick[0] * 1024) + "," + str(thr))
+}
+
+var g_fl = []int{0}
+// write the rows so far from a background goroutine (one at a time), so a long trace never stalls the frame loop
+
+func trace_flush_bg(path, n) {
+    t0 := mono_ns()
+    write_file(path, trace_header() + "\n" + join(g_trows[0:n], "\n") + "\n")
+    g_ct[5] = (mono_ns() - t0) / 1000
+    g_fl[0] = 0
+}
+
+func trace_flush_async(path) {
+    if g_fl[0] == 0 {
+        g_fl[0] = 1
+        go trace_flush_bg(path, len(g_trows))
+    }
+}
+
+func trace_flush(path) {
+    while g_fl[0] == 1 { sleep(5) }
+    t0 := mono_ns()
+    write_file(path, trace_header() + "\n" + join(g_trows, "\n") + "\n")
+    g_ct[5] = (mono_ns() - t0) / 1000
+}

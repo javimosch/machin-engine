@@ -1,0 +1,597 @@
+// planet spike C: the same planet as a cache of splats (mote's idea). Bricks of 32x32 surface points are generated on demand in a chart
+// (tangent plane at the target), one level per distance ring (spacing doubles with each ring so a splat stays about 2 pixels wide), lit
+// once with sun and soft terrain shadow, kept in a hash table, and drawn with a z buffer. A frame is a pure function of the camera.
+var g_p = []float{}
+var g_c = []float{}
+var g_r = []float{}
+var g_bk = []int{}
+var g_bs = []int{}
+var g_nbrick = []int{0}
+var g_tu = []float{0.0, 0.0, 0.0}
+var g_te = []float{0.0, 0.0, 0.0}
+var g_tn = []float{0.0, 0.0, 0.0}
+
+func SPN() (r) { r = 32 }
+func HSZ() (r) { r = 65536 }
+
+func chart_init() {
+    tu := target_unit()
+    te := vnorm(vcross(V3{0.0, 1.0, 0.0}, tu))
+    tn := vcross(tu, te)
+    g_tu[0] = tu.x
+    g_tu[1] = tu.y
+    g_tu[2] = tu.z
+    g_te[0] = te.x
+    g_te[1] = te.y
+    g_te[2] = te.z
+    g_tn[0] = tn.x
+    g_tn[1] = tn.y
+    g_tn[2] = tn.z
+    if len(g_bk) == 0 {
+        i := 0
+        while i < HSZ() {
+            g_bk = append(g_bk, 0 - 1)
+            g_bs = append(g_bs, 0)
+            i = i + 1
+        }
+    }
+}
+
+func ch_u() (v) { v = V3{g_tu[0], g_tu[1], g_tu[2]} }
+func ch_e() (v) { v = V3{g_te[0], g_te[1], g_te[2]} }
+func ch_n() (v) { v = V3{g_tn[0], g_tn[1], g_tn[2]} }
+
+// unit direction of chart point (x east, z north, metres)
+func chart_dir(x, z) (u) {
+    q := vadd(vmul(ch_u(), PR()), vadd(vmul(ch_e(), x), vmul(ch_n(), z)))
+    u = vnorm(q)
+}
+
+// the albedo of land: same rules as the ray marcher
+func land_albedo(u, h, slope, foot) (col) {
+    lat := fabs(u.y)
+    moist := vn(u.x * 2.3 + 5.0, u.y * 2.3, u.z * 2.3 - 3.0) * 0.5 + 0.5
+    gf := 6371000.0 / (foot * 3.0)
+    if gf > 40000.0 { gf = 40000.0 }
+    grain := vn(u.x * gf, u.y * gf, u.z * gf) * 0.5 * (1.0 - sstep(8.0, 80.0, foot))
+    snowline := 3300.0 - 3200.0 * lat * lat + grain * 300.0
+    sand := V3{0.62, 0.55, 0.38}
+    grass := V3{0.14, 0.30, 0.09}
+    forest := V3{0.07, 0.19, 0.07}
+    dry := V3{0.52, 0.42, 0.25}
+    rock := V3{0.34, 0.30, 0.27}
+    tundra := V3{0.30, 0.31, 0.22}
+    bio := cmix(dry, cmix(grass, forest, sstep(0.5, 0.75, moist)), sstep(0.25, 0.5, moist))
+    bio = cmix(bio, tundra, sstep(0.55, 0.85, lat))
+    col = cmix(sand, bio, sstep(8.0, 60.0, h))
+    col = cmix(col, rock, sstep(0.12, 0.34, slope + grain * 0.08))
+    col = cmix(col, V3{0.93, 0.95, 1.0}, sstep(snowline - 250.0, snowline + 250.0, h) * (1.0 - sstep(0.30, 0.6, slope)))
+    col = vmul(col, 0.85 + grain * 0.4)
+}
+
+func brick_key(l, ix, iz) (k) { k = ((l * 4194304 + ix + 2097152) * 4194304) + iz + 2097152 }
+
+// generate the splats of a brick; returns the index of its first splat
+func gen_brick(l, ix, iz) (start) {
+    start = len(g_r)
+    n := SPN()
+    sp := 0.05
+    q := 0
+    while q < l {
+        sp = sp * 2.0
+        q = q + 1
+    }
+    side := float(n) * sp
+    x0 := float(ix) * side
+    z0 := float(iz) * side
+    gp := []float{}
+    gh := []float{}
+    m := n + 3
+    k := 0
+    while k < m {
+        j := 0
+        while j < m {
+            u := chart_dir(x0 + float(j - 1) * sp, z0 + float(k - 1) * sp)
+            h := height(u, sp)
+            hr := h
+            if hr < 0.0 { hr = 0.0 }
+            rr := PR() + hr
+            gp = append(gp, u.x * rr)
+            gp = append(gp, u.y * rr)
+            gp = append(gp, u.z * rr)
+            gh = append(gh, h)
+            j = j + 1
+        }
+        k = k + 1
+    }
+    sd := sun_dir()
+    k = 1
+    while k <= n {
+        j := 1
+        while j <= n {
+            i0 := (k * m + j) * 3
+            ie := (k * m + j + 1) * 3
+            iw := (k * m + j - 1) * 3
+            in_ := ((k + 1) * m + j) * 3
+            is := ((k - 1) * m + j) * 3
+            dx := V3{gp[ie] - gp[iw], gp[ie + 1] - gp[iw + 1], gp[ie + 2] - gp[iw + 2]}
+            dz := V3{gp[in_] - gp[is], gp[in_ + 1] - gp[is + 1], gp[in_ + 2] - gp[is + 2]}
+            nrm := vnorm(vcross(dx, dz))
+            p := V3{gp[i0], gp[i0 + 1], gp[i0 + 2]}
+            r := vlen(p)
+            u := V3{p.x / r, p.y / r, p.z / r}
+            h := gh[k * m + j]
+            nu := vdot(nrm, u)
+            col := V3{0.0, 0.0, 0.0}
+            if h <= 0.0 {
+                depth := fcl(0.0 - h / 900.0, 0.0, 1.0)
+                col = cmix(V3{0.10, 0.45, 0.50}, V3{0.01, 0.06, 0.18}, sqrt(depth))
+                nrm = u
+                nu = 1.0
+            } else {
+                col = land_albedo(u, h, 1.0 - fcl(nu, 0.0, 1.0), sp)
+            }
+            ndl := fcl(vdot(nrm, sd), 0.0, 1.0)
+            if h > 0.0 && ndl > 0.0 {
+                vis := 1.0
+                st := sp * 2.5 + 3.0
+                s := 0
+                while s < 7 && vis > 0.0 {
+                    sq := vadd(p, vadd(vmul(u, sp * 1.5 + 1.0), vmul(sd, st)))
+                    sr := vlen(sq)
+                    su := V3{sq.x / sr, sq.y / sr, sq.z / sr}
+                    hs := height(su, st * 0.03 + sp)
+                    if hs < 0.0 { hs = 0.0 }
+                    vis = fmin(vis, fcl((sr - PR() - hs) / (st * 0.12), 0.0, 1.0))
+                    st = st * 2.2
+                    s = s + 1
+                }
+                ndl = ndl * vis
+            }
+            term := sstep(-0.12, 0.12, vdot(u, sd))
+            lr := 1.0 * (ndl * term * 1.25 * 1.0 + 0.10 * (0.45 + 0.3 * term))
+            lg := 0.95 * (ndl * term * 1.25) + 0.14 * (0.45 + 0.3 * term)
+            lb := 0.85 * (ndl * term * 1.25) + 0.22 * (0.45 + 0.3 * term)
+            g_p = append(g_p, p.x)
+            g_p = append(g_p, p.y)
+            g_p = append(g_p, p.z)
+            g_c = append(g_c, col.x * lr)
+            g_c = append(g_c, col.y * lg)
+            g_c = append(g_c, col.z * lb)
+            g_r = append(g_r, sp * 0.8 / fcl(nu, 0.35, 1.0))
+            j = j + 1
+        }
+        k = k + 1
+    }
+}
+
+func brick_get(l, ix, iz) (start) {
+    key := brick_key(l, ix, iz)
+    slot := ((key % 1000003) * 40503 + (key / 1000003) % 65521) & 65535
+    found := 0
+    start = 0
+    while found == 0 {
+        kk := g_bk[slot]
+        if kk == key {
+            start = g_bs[slot]
+            found = 1
+        } else if kk < 0 {
+            start = gen_brick(l, ix, iz)
+            g_bk[slot] = key
+            g_bs[slot] = start
+            g_nbrick[0] = g_nbrick[0] + 1
+            found = 1
+        } else {
+            slot = (slot + 1) & 65535
+        }
+    }
+}
+
+func draw_run(cam, f, zb, w, h, th, tv, foc, dens, hz, st, cnt) (drawn) {
+    drawn = 0
+        e := st
+        while e < st + cnt {
+            px := g_p[e * 3] - cam.pos.x
+            py := g_p[e * 3 + 1] - cam.pos.y
+            pz := g_p[e * 3 + 2] - cam.pos.z
+            zc := px * cam.fwd.x + py * cam.fwd.y + pz * cam.fwd.z
+            if zc > 0.05 {
+                xx := (px * cam.rgt.x + py * cam.rgt.y + pz * cam.rgt.z) / zc
+                yy := (px * cam.upv.x + py * cam.upv.y + pz * cam.upv.z) / zc
+                sx := (xx / th + 1.0) * 0.5 * float(w)
+                sy := (1.0 - yy / tv) * 0.5 * float(h)
+                rpx := g_r[e] * foc / zc
+                if sx > 0.0 - rpx && sx < float(w) + rpx && sy > 0.0 - rpx && sy < float(h) + rpx {
+                    dd := sqrt(px * px + py * py + pz * pz)
+                    fg := 1.0 - exp(0.0 - dd * dens / 30000.0)
+                    yi := int(sy)
+                    if yi < 0 { yi = 0 }
+                    if yi > h - 1 { yi = h - 1 }
+                    hzc := hz[yi]
+                    cr := g_c[e * 3] * (1.0 - fg) + hzc.x * fg
+                    cg := g_c[e * 3 + 1] * (1.0 - fg) + hzc.y * fg
+                    cb2 := g_c[e * 3 + 2] * (1.0 - fg) + hzc.z * fg
+                    pix := tonemap(V3{cr, cg, cb2})
+                    if rpx < 0.7 {
+                        xi := int(sx)
+                        yy2 := int(sy)
+                        if xi >= 0 && xi < w && yy2 >= 0 && yy2 < h {
+                            if zc < zb[yy2 * w + xi] {
+                                zb[yy2 * w + xi] = zc
+                                f.px[yy2 * w + xi] = pix
+                                drawn = drawn + 1
+                            }
+                        }
+                    } else {
+                        ya := int(floor(sy - rpx))
+                        yb := int(floor(sy + rpx))
+                        xa := int(floor(sx - rpx))
+                        xb := int(floor(sx + rpx))
+                        if ya < 0 { ya = 0 }
+                        if xa < 0 { xa = 0 }
+                        if yb > h - 1 { yb = h - 1 }
+                        if xb > w - 1 { xb = w - 1 }
+                        yq := ya
+                        while yq <= yb {
+                            xq := xa
+                            while xq <= xb {
+                                ddx := (float(xq) + 0.5 - sx)
+                                ddy := (float(yq) + 0.5 - sy)
+                                if ddx * ddx + ddy * ddy <= rpx * rpx {
+                                    if zc < zb[yq * w + xq] {
+                                        zb[yq * w + xq] = zc
+                                        f.px[yq * w + xq] = pix
+                                    }
+                                }
+                                xq = xq + 1
+                            }
+                            yq = yq + 1
+                        }
+                        drawn = drawn + 1
+                    }
+                }
+            }
+            e = e + 1
+        }
+
+}
+
+
+// trees: one cell per 12 m of the chart; a trunk of 12 splats and a canopy of up to ~150, cached like bricks (an empty cell is cached too)
+var g_tk = []int{}
+var g_ts = []int{}
+var g_tn_ = []int{}
+
+func tree_key(cx, cz) (k) { k = ((cx + 2097152) * 4194304) + cz + 2097152 }
+
+func gen_trees(cx, cz) (start) {
+    start = len(g_r)
+    cs := 12.0
+    jx := hv(cx, cz, 11) * 0.4
+    jz := hv(cx, cz, 12) * 0.4
+    x := (float(cx) + 0.5 + jx) * cs
+    z := (float(cz) + 0.5 + jz) * cs
+    u := chart_dir(x, z)
+    h := height(u, 0.4)
+    moist := vn(u.x * 2.3 + 5.0, u.y * 2.3, u.z * 2.3 - 3.0) * 0.5 + 0.5
+    lat := fabs(u.y)
+    // slope from two neighbours
+    ue := chart_dir(x + 2.0, z)
+    un := chart_dir(x, z + 2.0)
+    sl := fmax(fabs(height(ue, 0.4) - h), fabs(height(un, 0.4) - h)) / 2.0
+    dens := sstep(0.45, 0.7, moist) * (1.0 - sstep(0.6, 0.85, lat)) * (1.0 - sstep(1200.0, 2200.0, h))
+    if h > 25.0 && sl < 0.55 && (hv(cx, cz, 13) * 0.5 + 0.5) < dens * 0.8 {
+        sd := sun_dir()
+        ht := 6.0 + 8.0 * (hv(cx, cz, 14) * 0.5 + 0.5)
+        base := vmul(u, PR() + h)
+        e := ch_e()
+        n := ch_n()
+        // trunk
+        t := 0
+        while t < 28 {
+            hh_ := ht * 0.55 * float(t) / 27.0
+            p := vadd(base, vmul(u, hh_))
+            lit := 0.25 + 0.55 * fcl(vdot(vnorm(vadd(e, n)), sd) * 0.5 + 0.5, 0.0, 1.0)
+            g_p = append(g_p, p.x)
+            g_p = append(g_p, p.y)
+            g_p = append(g_p, p.z)
+            g_c = append(g_c, 0.26 * lit)
+            g_c = append(g_c, 0.17 * lit)
+            g_c = append(g_c, 0.10 * lit)
+            g_r = append(g_r, 0.17)
+            t = t + 1
+        }
+        // canopy: rejection-sampled ellipsoid
+        rx := ht * 0.24
+        ry := ht * 0.36
+        cc := vadd(base, vmul(u, ht * 0.68))
+        q := 0
+        while q < 300 {
+            dx := hv(cx * 7 + q, cz, 21)
+            dy := hv(cx, cz * 7 + q, 22)
+            dz := hv(cx + q, cz + q * 3, 23)
+            l2 := dx * dx + dy * dy + dz * dz
+            if l2 <= 1.0 && l2 > 0.05 {
+                lo := sqrt(l2)
+                off := vadd(vmul(e, dx * rx), vadd(vmul(n, dz * rx), vmul(u, dy * ry)))
+                p := vadd(cc, off)
+                nrm := vnorm(vadd(vmul(e, dx / rx), vadd(vmul(n, dz / rx), vmul(u, dy / ry))))
+                ndl := fcl(vdot(nrm, sd), 0.0, 1.0)
+                term := sstep(-0.12, 0.12, vdot(u, sd))
+                occl := 0.45 + 0.55 * sstep(-1.0, 0.8, dy)
+                lit := (ndl * term * 1.1 + 0.14) * occl
+                tone := 0.8 + 0.4 * (hv(cx + q, cz, 24) * 0.5 + 0.5)
+                g_p = append(g_p, p.x)
+                g_p = append(g_p, p.y)
+                g_p = append(g_p, p.z)
+                g_c = append(g_c, 0.07 * tone * (lit + 0.05))
+                g_c = append(g_c, 0.22 * tone * (lit + 0.04))
+                g_c = append(g_c, 0.07 * tone * (lit + 0.03))
+                g_r = append(g_r, 0.5 + 0.12 * lo)
+            }
+            q = q + 1
+        }
+    }
+}
+
+func tree_get(cx, cz) (start) {
+    if len(g_tk) == 0 {
+        i := 0
+        while i < HSZ() {
+            g_tk = append(g_tk, 0 - 1)
+            g_ts = append(g_ts, 0)
+            g_tn_ = append(g_tn_, 0)
+            i = i + 1
+        }
+    }
+    key := tree_key(cx, cz)
+    slot := ((key % 1000003) * 40503 + (key / 1000003) % 65521) & 65535
+    found := 0
+    start = 0
+    while found == 0 {
+        kk := g_tk[slot]
+        if kk == key {
+            start = g_ts[slot]
+            found = 1
+        } else if kk < 0 {
+            start = gen_trees(cx, cz)
+            g_tk[slot] = key
+            g_ts[slot] = start
+            g_tn_[slot] = len(g_r) - start
+            found = 1
+        } else {
+            slot = (slot + 1) & 65535
+        }
+    }
+    g_last_tn[0] = g_tn_[slot]
+}
+var g_last_tn = []int{0}
+
+func fmax(a, b) (r) {
+    r = a
+    if b > a { r = b }
+}
+
+func draw_trees(cam, f, zb, w, h, th, tv, foc, dens, hz, cpx, cpz, clr) (drawn) {
+    drawn = 0
+    cs := 12.0
+    rr := 300.0
+    cx0 := int(floor((cpx - rr) / cs))
+    cx1 := int(floor((cpx + rr) / cs))
+    cz0 := int(floor((cpz - rr) / cs))
+    cz1 := int(floor((cpz + rr) / cs))
+    ca := 1.0 / sqrt(1.0 + th * th * (1.0 + float(h) * float(h) / (float(w) * float(w))))
+    sa := sqrt(1.0 - ca * ca)
+    cz := cz0
+    while cz <= cz1 {
+        cx := cx0
+        while cx <= cx1 {
+            bx := (float(cx) + 0.5) * cs
+            bz := (float(cz) + 0.5) * cs
+            dd := sqrt((bx - cpx) * (bx - cpx) + (bz - cpz) * (bz - cpz) + clr * clr)
+            if dd < rr {
+                bu := chart_dir(bx, bz)
+                gh := height(bu, 6.0)
+                if gh < 0.0 { gh = 0.0 }
+                v := vsub(vmul(bu, PR() + gh + 8.0), cam.pos)
+                dist := vlen(v)
+                br := 45.0
+                vis := 1
+                if dist > br {
+                    cosang := vdot(v, cam.fwd) / dist
+                    sb := fcl(br / dist, 0.0, 1.0)
+                    cbv := sqrt(1.0 - sb * sb)
+                    if cosang < ca * cbv - sa * sb { vis = 0 }
+                }
+                if vis == 1 {
+                    st := tree_get(cx, cz)
+                    nn := g_last_tn[0]
+                    if nn > 0 {
+                        drawn = drawn + draw_run(cam, f, zb, w, h, th, tv, foc, dens, hz, st, nn)
+                    }
+                }
+            }
+            cx = cx + 1
+        }
+        cz = cz + 1
+    }
+}
+
+type Sv struct {
+    drawn int
+    bricks int
+}
+
+// draw the cache around the camera into f; returns counts. zb = depth buffer (floats), haze = per-row sky colour
+func splat_draw(cam, f, zb, w, h, hfov, hz) (sv) {
+    th := tan(hfov * 3.14159265 / 360.0)
+    tv := th * float(h) / float(w)
+    foc := float(w) * 0.5 / th
+    drawn := 0
+    bricks := 0
+    ccu := vnorm(cam.pos)
+    calt := vlen(cam.pos) - PR()
+    if calt < 0.0 { calt = 0.0 }
+    dens := 0.5 * (exp(0.0 - calt / 8500.0) + 1.0)
+    // camera in chart coordinates
+    cpx := vdot(cam.pos, ch_e())
+    cpz := vdot(cam.pos, ch_n())
+    // ground clearance, for choosing the level by 3D distance
+    cuh := chart_dir(cpx, cpz)
+    gh0 := height(cuh, 0.5)
+    if gh0 < 0.0 { gh0 = 0.0 }
+    clr := calt - gh0
+    if clr < 0.5 { clr = 0.5 }
+    ca := 1.0 / sqrt(1.0 + th * th * (1.0 + float(h) * float(h) / (float(w) * float(w))))
+    sa := sqrt(1.0 - ca * ca)
+    l := 0
+    sp := 0.05
+    while l < 11 {
+        side := float(SPN()) * sp
+        rin := 0.0
+        if l > 0 { rin = 4.4 * pow(2.0, float(l)) }
+        rout := 8.8 * pow(2.0, float(l))
+        rh := rout
+        ix0 := int(floor((cpx - rh) / side))
+        ix1 := int(floor((cpx + rh) / side))
+        iz0 := int(floor((cpz - rh) / side))
+        iz1 := int(floor((cpz + rh) / side))
+        iz := iz0
+        while iz <= iz1 {
+            ix := ix0
+            while ix <= ix1 {
+                bx := (float(ix) + 0.5) * side
+                bz := (float(iz) + 0.5) * side
+                dxz := sqrt((bx - cpx) * (bx - cpx) + (bz - cpz) * (bz - cpz))
+                d3 := sqrt(dxz * dxz + clr * clr)
+                if d3 + side * 0.75 >= rin && d3 - side * 0.75 < rout {
+                    // choose by the brick centre distance so the rings tile
+                    if d3 >= rin - side * 0.6 && d3 < rout + side * 0.6 {
+                        bu := chart_dir(bx, bz)
+                        bp := vmul(bu, PR())
+                        v := vsub(bp, cam.pos)
+                        dist := vlen(v)
+                        br := side * 0.75 + 6500.0
+                        vis := 1
+                        if dist > br {
+                            cosang := vdot(v, cam.fwd) / dist
+                            sb := fcl(br / dist, 0.0, 1.0)
+                            cbv := sqrt(1.0 - sb * sb)
+                            if cosang < ca * cbv - sa * sb { vis = 0 }
+                        }
+                        if vis == 1 {
+                            st := brick_get(l, ix, iz)
+                            bricks = bricks + 1
+                            drawn = drawn + draw_run(cam, f, zb, w, h, th, tv, foc, dens, hz, st, SPN() * SPN())
+                        }
+                    }
+                }
+                ix = ix + 1
+            }
+            iz = iz + 1
+        }
+        l = l + 1
+        sp = sp * 2.0
+    }
+    drawn = drawn + draw_trees(cam, f, zb, w, h, th, tv, foc, dens, hz, cpx, cpz, clr)
+    sv = Sv{drawn, bricks}
+}
+
+func splat_frame(cam, f, w, h) (sv) {
+    hfov := 70.0
+    th := tan(hfov * 3.14159265 / 360.0)
+    tv := th * float(h) / float(w)
+    zb := []float{}
+    i := 0
+    while i < w * h {
+        zb = append(zb, 1.0e30)
+        f.px[i] = 0
+        i = i + 1
+    }
+    // sky colour per row, towards the middle column (this is also the haze colour)
+    hz := []V3{}
+    y := 0
+    while y < h {
+        v := 1.0 - (float(y) + 0.5) / float(h) * 2.0
+        d := vnorm(vadd(cam.fwd, vadd(vmul(cam.upv, v * tv), vmul(cam.rgt, 0.0))))
+        hz = append(hz, sky_col(cam.pos, d, 1.0e13))
+        y = y + 1
+    }
+    sv = splat_draw(cam, f, zb, w, h, hfov, hz)
+    // close one-pixel holes (a splat gap) from their neighbours
+    y = 1
+    while y < h - 1 {
+        x := 1
+        while x < w - 1 {
+            k := y * w + x
+            if zb[k] > 1.0e29 {
+                best := 1.0e30
+                bi := 0
+                if zb[k - 1] < best { best = zb[k - 1]
+                    bi = k - 1 }
+                if zb[k + 1] < best { best = zb[k + 1]
+                    bi = k + 1 }
+                if zb[k - w] < best { best = zb[k - w]
+                    bi = k - w }
+                if zb[k + w] < best { best = zb[k + w]
+                    bi = k + w }
+                n := 0
+                if zb[k - 1] < 1.0e29 { n = n + 1 }
+                if zb[k + 1] < 1.0e29 { n = n + 1 }
+                if zb[k - w] < 1.0e29 { n = n + 1 }
+                if zb[k + w] < 1.0e29 { n = n + 1 }
+                if n >= 3 { f.px[k] = f.px[bi] }
+            }
+            x = x + 1
+        }
+        y = y + 1
+    }
+    // sky and clouds where nothing was drawn
+    y = 0
+    while y < h {
+        x := 0
+        while x < w {
+            k := y * w + x
+            if zb[k] > 1.0e29 && f.px[k] == 0 {
+                u := (float(x) + 0.5) / float(w) * 2.0 - 1.0
+                v := 1.0 - (float(y) + 0.5) / float(h) * 2.0
+                d := vnorm(vadd(cam.fwd, vadd(vmul(cam.rgt, u * th), vmul(cam.upv, v * tv))))
+                c := sky_col(cam.pos, d, 1.0e13)
+                cl := clouds(cam.pos, d, 1.0e13)
+                c = vadd(vmul(c, 1.0 - cl.a), vmul(V3{cl.b, cl.b, cl.b * 1.02}, cl.a))
+                f.px[k] = tonemap(c)
+            }
+            x = x + 1
+        }
+        y = y + 1
+    }
+}
+
+// the splat flight: down from 600 m to eye height while moving forward over the land near the target
+func splat_cam(s) (cam) {
+    tu := ch_u()
+    east := ch_e()
+    north := ch_n()
+    hd := vnorm(vadd(vmul(north, 0.8), vmul(east, 0.6)))
+    fwd_m := 900.0 * s
+    alt := 1.8 + 600.0 * pow(1.0 - s, 2.2)
+    x := hd.x * fwd_m
+    xx := vdot(hd, east) * fwd_m
+    zz := vdot(hd, north) * fwd_m
+    u := chart_dir(xx, zz)
+    g := height(u, 0.05)
+    if g < 0.0 { g = 0.0 }
+    pos := vmul(u, PR() + g + alt)
+    pitch := (0.0 - 22.0 * pow(1.0 - s, 1.5) - 3.0) * 3.14159265 / 180.0
+    lu := vnorm(pos)
+    le := vnorm(vcross(V3{0.0, 1.0, 0.0}, lu))
+    ln := vcross(lu, le)
+    hv := vnorm(vadd(vmul(ln, vdot(hd, north)), vmul(le, vdot(hd, east))))
+    fwd := vnorm(vadd(vmul(hv, cos(pitch)), vmul(lu, sin(pitch))))
+    upv := vnorm(vadd(vmul(hv, 0.0 - sin(pitch)), vmul(lu, cos(pitch))))
+    rgt := vcross(fwd, upv)
+    px := int(pos.x * 1000.0)
+    py := int(pos.y * 1000.0)
+    pz := int(pos.z * 1000.0)
+    cam = Cam{V3{float(px) / 1000.0, float(py) / 1000.0, float(pz) / 1000.0}, fwd, rgt, upv}
+}

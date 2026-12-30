@@ -15,20 +15,22 @@ button{background:#14202f;color:var(--fg);border:1px solid #27374d;border-radius
 #info b{color:var(--fg);font-weight:600}
 #hint{position:fixed;right:14px;top:10px;color:var(--mut);font-size:12px}
 </style></head><body>
-<div id="hint">space play/pause &middot; &larr; &rarr; step &middot; Home/End</div>
+<div id="hint">space play/pause &middot; &larr; &rarr; step &middot; Home/End &nbsp; <a id="sw" style="color:#58a6ff" href="#"></a></div>
 <div id="stage"><img id="img" alt="planet frame"></div>
 <div id="bar"><button id="pp">Pause</button><input id="sl" type="range" min="0" max="239" value="0"><div id="info"></div></div>
 <script>
-var N=240, i=0, playing=true, imgs=[], img=document.getElementById('img'), sl=document.getElementById('sl'), info=document.getElementById('info'), pp=document.getElementById('pp');
+var M=/m=splat/.test(location.search), D=M?'out-splat/':'out/', N=240, i=0, playing=true, imgs=[], img=document.getElementById('img'), sl=document.getElementById('sl'), info=document.getElementById('info'), pp=document.getElementById('pp');
 sl.max=N-1;
-function name(k){return 'out/f_'+('0000'+k).slice(-4)+'.png?v=2';}
+function name(k){return D+'f_'+('0000'+k).slice(-4)+'.png?v=2';}
 for(var k=0;k<N;k++){var m=new Image();m.src=name(k);imgs.push(m);}
-function alt(k){var s=k/(N-1);return 12000000*Math.exp(Math.log(1.8/12000000)*s);}
+function alt(k){var s=k/(N-1);return M?1.8+600*Math.pow(1-s,2.2):12000000*Math.exp(Math.log(1.8/12000000)*s);}
 function fmt(m){return m>=1000?(m>=100000?(m/1000).toFixed(0):(m/1000).toFixed(1))+' km':m>=10?m.toFixed(0)+' m':m.toFixed(1)+' m';}
 function show(k){i=(k+N)%N;img.src=imgs[i].complete?imgs[i].src:name(i);sl.value=i;info.innerHTML='frame <b>'+i+'</b>/'+N+' &nbsp; altitude <b>'+fmt(alt(i))+'</b>';}
 sl.oninput=function(){playing=false;pp.textContent='Play';show(+sl.value);};
 pp.onclick=function(){playing=!playing;pp.textContent=playing?'Pause':'Play';};
 document.onkeydown=function(e){if(e.key===' '){pp.onclick();e.preventDefault();}else if(e.key==='ArrowRight'){playing=false;pp.textContent='Play';show(i+1);}else if(e.key==='ArrowLeft'){playing=false;pp.textContent='Play';show(i-1);}else if(e.key==='Home')show(0);else if(e.key==='End')show(N-1);};
 setInterval(function(){if(playing)show(i+1);},80);
+var sw=document.getElementById('sw');sw.textContent=M?'switch to ray march (orbit to ground)':'switch to splats (ground flight)';sw.href=M?'viewer.html':'viewer.html?m=splat';
+document.title=M?'Planet spike C: splats':'Planet spike A: ray march';
 show(0);
 </script></body></html>

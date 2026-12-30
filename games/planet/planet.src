@@ -55,7 +55,7 @@ func vn(x, y, z) (r) {
 
 // terrain height (m above the sea sphere) at unit direction u. foot = size of a pixel there (m): an octave whose wavelength is
 // under 2 pixels is not computed, one under 4 fades in (so zooming never pops).
-func height(u, foot) (h) {
+func height_proc(u, foot) (h) {
     h = -250.0
     // continents: three big octaves decide land and sea; mountain belts only stand on land
     cont := vn(u.x * 1.3, u.y * 1.3, u.z * 1.3) * 5200.0 + vn(u.x * 2.6 + 17.3, u.y * 2.6 - 17.3, u.z * 2.6 + 8.6) * 3000.0 + vn(u.x * 5.2 + 34.6, u.y * 5.2 - 34.6, u.z * 5.2 + 17.2) * 1500.0
@@ -85,6 +85,40 @@ func height(u, foot) (h) {
             ac = ac * 0.6
             i = i + 1
         }
+    }
+}
+
+// only the octaves finer than 60 m (the real terrain data stops at 20 m): same recipe as height_proc from octave 19, with a fixed mountain factor
+func height_fine(u, foot) (h) {
+    h = 0.0
+    f := 10.4 * 65536.0
+    wl := 3850000.0 / 65536.0
+    ac := 691.2 * 0.6 * 0.6 * 0.6 * 0.6 * 0.6 * 0.6 * 0.6 * 0.6 * 0.6 * 0.6 * 0.6 * 0.6 * 0.6 * 0.6 * 0.6 * 0.6
+    i := 19
+    go_on := 1
+    while go_on == 1 {
+        w := fcl(wl / (foot * 2.0) - 1.0, 0.0, 1.0)
+        if w <= 0.0 || i > 26 {
+            go_on = 0
+        } else {
+            mo := wl * 0.03
+            amp := ac * 0.5 + mo * 0.5
+            o := float(i) * 17.31
+            h = h + vn(u.x * f + o, u.y * f - o, u.z * f + o * 0.5) * amp * w
+            f = f * 2.0
+            wl = wl * 0.5
+            ac = ac * 0.6
+            i = i + 1
+        }
+    }
+}
+
+// terrain height (m): procedural everywhere, real data inside the patch when real_init found it
+func height(u, foot) (h) {
+    if g_real[0] == 1 {
+        h = real_height(u, foot)
+    } else {
+        h = height_proc(u, foot)
     }
 }
 
@@ -430,6 +464,7 @@ func target_unit() (u) {
     lat := 0.52
     lon := 0.9
     u = V3{cos(lat) * cos(lon), sin(lat), cos(lat) * sin(lon)}
+    if g_real[0] == 1 { u = real_centre() }
 }
 
 func flight_cam(s) (cam) {

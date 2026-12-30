@@ -29,6 +29,10 @@ func tree_cell(face, cx, cz) (t) {
         if lat < 0.85 {
             moist := vn(u.x * 2.3 + 5.0, u.y * 2.3, u.z * 2.3 - 3.0) * 0.5 + 0.5
             dens := sstep(0.45, 0.7, moist) * (1.0 - sstep(0.6, 0.85, lat)) * (1.0 - sstep(1200.0, 2200.0, h))
+            if g_real[0] == 1 {
+                rcq := real_coords(u)
+                if rcq.ok == 1 && rcq.w > 0.5 { dens = real_forest(rcq) * 1.1 }
+            }
             if (hv(cx + face * 31, cz, 13) * 0.5 + 0.5) < dens * 0.8 {
                 ue := vnorm(vadd(u, vmul(vcross(V3{0.0, 1.0, 0.0}, u), 2.0 / PR())))
                 sl := fabs(height(ue, 0.8) - h) / 2.0
@@ -47,6 +51,10 @@ func forest_amount(u, h) (f) {
         lat := fabs(u.y)
         moist := vn(u.x * 2.3 + 5.0, u.y * 2.3, u.z * 2.3 - 3.0) * 0.5 + 0.5
         f = sstep(0.45, 0.7, moist) * (1.0 - sstep(0.6, 0.85, lat)) * (1.0 - sstep(1200.0, 2200.0, h))
+        if g_real[0] == 1 {
+            rcq := real_coords(u)
+            if rcq.ok == 1 && rcq.w > 0.5 { f = real_forest(rcq) }
+        }
     }
 }
 

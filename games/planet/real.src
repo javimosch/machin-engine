@@ -1,0 +1,179 @@
+// real terrain patch: the Coeur des Bauges (Savoie) from machin-carto-bauges (IGN LiDAR HD elevation grid at 20 m, BD ORTHO photos; data baked by
+// games/planet/tools/bauges.sh into data/bauges, read with mmap, never committed: (c) IGN Geoplateforme, Licence Ouverte 2.0).
+// The patch sits on the planet at its real latitude / longitude. A point of the sphere near the centre maps to Lambert-93 metres by its east / north
+// offset from the centre (the local scale error is under 0.1%, and DEM and photo share the same grid, so they agree with each other exactly).
+// Inside the patch: height = DEM (bilinear) + the procedural octaves finer than 60 m, colour = the photo (partly de-shaded: the photo carries its
+// own cast shadows and the engine lights the terrain itself), forest = dark green in the photo. The data fades into the procedural planet over the
+// outer 1.5 km of its edge. Off by default (the pinned test frames use no data); `--real DIR` in the CLI, on by default in the app when present.
+var g_real = []int{0}
+var g_rp = []int{0, 0}
+var g_rf = []float{0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0}
+
+type RC struct {
+    ok int
+    fi float
+    fj float
+    w float
+}
+
+func real_init(dir) (ok) {
+    ok = 0
+    mt := read_file(dir + "/meta.txt")
+    if len(mt) < 10 { return }
+    dp, dsz := mmap_file(dir + "/height.i16")
+    pp, psz := mmap_file(dir + "/ortho.rgb")
+    if dp == 0 || pp == 0 { return }
+    lines := split(mt, "\n")
+    k := 0
+    while k < len(lines) {
+        kv := split(lines[k], " ")
+        if len(kv) == 2 {
+            v := parse_float(kv[1])
+            if kv[0] == "nx" { g_rf[0] = v }
+            if kv[0] == "ny" { g_rf[1] = v }
+            if kv[0] == "step" { g_rf[2] = v }
+            if kv[0] == "x0" { g_rf[3] = v }
+            if kv[0] == "y1" { g_rf[4] = v }
+            if kv[0] == "cx" { g_rf[5] = v }
+            if kv[0] == "cy" { g_rf[6] = v }
+            if kv[0] == "lon" { g_rf[7] = v }
+            if kv[0] == "lat" { g_rf[8] = v }
+            if kv[0] == "ow" { g_rf[9] = v }
+            if kv[0] == "oh" { g_rf[10] = v }
+        }
+        k = k + 1
+    }
+    g_rp[0] = dp
+    g_rp[1] = pp
+    lat := g_rf[8] * 3.14159265358979 / 180.0
+    lon := g_rf[7] * 3.14159265358979 / 180.0
+    uc := V3{cos(lat) * cos(lon), sin(lat), cos(lat) * sin(lon)}
+    e := vnorm(vcross(V3{0.0, 1.0, 0.0}, uc))
+    n := vcross(uc, e)
+    g_rf[11] = uc.x
+    g_rf[12] = uc.y
+    g_rf[13] = uc.z
+    g_rf[14] = e.x
+    g_rf[15] = e.y
+    g_rf[16] = e.z
+    g_real[0] = 1
+    ok = 1
+}
+
+func real_centre() (u) { u = V3{g_rf[11], g_rf[12], g_rf[13]} }
+
+// where a point of the sphere falls in the DEM grid (fractional cell), and how much of the real data to use there
+func real_coords(u) (r) {
+    r = RC{0, 0.0, 0.0, 0.0}
+    uc := V3{g_rf[11], g_rf[12], g_rf[13]}
+    if vdot(u, uc) < 0.99998 { return }
+    e := V3{g_rf[14], g_rf[15], g_rf[16]}
+    n := vcross(uc, e)
+    de := PR() * vdot(u, e)
+    dn := PR() * vdot(u, n)
+    st := g_rf[2]
+    fi := (g_rf[5] + de - g_rf[3]) / st
+    fj := (g_rf[4] - (g_rf[6] + dn)) / st
+    nx1 := g_rf[0] - 1.0
+    ny1 := g_rf[1] - 1.0
+    if fi < 0.0 || fj < 0.0 || fi > nx1 || fj > ny1 { return }
+    edge := fi
+    if nx1 - fi < edge { edge = nx1 - fi }
+    if fj < edge { edge = fj }
+    if ny1 - fj < edge { edge = ny1 - fj }
+    r = RC{1, fi, fj, sstep(0.0, 1500.0 / st, edge)}
+}
+
+func dem_cell(i, j) (v) {
+    off := (j * int(g_rf[0]) + i) * 2
+    q := peek_u8(g_rp[0], off) + peek_u8(g_rp[0], off + 1) * 256
+    if q >= 32768 { q = q - 65536 }
+    v = float(q) / 10.0
+}
+
+func dem_bilinear(fi, fj) (h) {
+    i := int(fi)
+    j := int(fj)
+    nx2 := int(g_rf[0]) - 2
+    ny2 := int(g_rf[1]) - 2
+    if i > nx2 { i = nx2 }
+    if j > ny2 { j = ny2 }
+    tx := fi - float(i)
+    ty := fj - float(j)
+    h = (dem_cell(i, j) * (1.0 - tx) + dem_cell(i + 1, j) * tx) * (1.0 - ty) + (dem_cell(i, j + 1) * (1.0 - tx) + dem_cell(i + 1, j + 1) * tx) * ty
+}
+
+func real_height(u, foot) (h) {
+    rc := real_coords(u)
+    h = 0.0
+    if rc.ok == 0 || rc.w <= 0.0 {
+        h = height_proc(u, foot)
+    } else {
+        hr := dem_bilinear(rc.fi, rc.fj) + height_fine(u, foot)
+        if rc.w >= 1.0 {
+            h = hr
+        } else {
+            hp := height_proc(u, foot)
+            h = hp + rc.w * (hr - hp)
+        }
+    }
+}
+
+// photo pixel (bilinear), 0..255 per channel, as a V3
+func photo_px(fi, fj) (c) {
+    ow := int(g_rf[9])
+    oh := int(g_rf[10])
+    fx := fi / (g_rf[0] - 1.0) * float(ow - 1)
+    fy := fj / (g_rf[1] - 1.0) * float(oh - 1)
+    x := int(fx)
+    y := int(fy)
+    if x > ow - 2 { x = ow - 2 }
+    if y > oh - 2 { y = oh - 2 }
+    tx := fx - float(x)
+    ty := fy - float(y)
+    o00 := (y * ow + x) * 3
+    o10 := o00 + 3
+    o01 := o00 + ow * 3
+    o11 := o01 + 3
+    r := (float(peek_u8(g_rp[1], o00)) * (1.0 - tx) + float(peek_u8(g_rp[1], o10)) * tx) * (1.0 - ty) + (float(peek_u8(g_rp[1], o01)) * (1.0 - tx) + float(peek_u8(g_rp[1], o11)) * tx) * ty
+    g := (float(peek_u8(g_rp[1], o00 + 1)) * (1.0 - tx) + float(peek_u8(g_rp[1], o10 + 1)) * tx) * (1.0 - ty) + (float(peek_u8(g_rp[1], o01 + 1)) * (1.0 - tx) + float(peek_u8(g_rp[1], o11 + 1)) * tx) * ty
+    b := (float(peek_u8(g_rp[1], o00 + 2)) * (1.0 - tx) + float(peek_u8(g_rp[1], o10 + 2)) * tx) * (1.0 - ty) + (float(peek_u8(g_rp[1], o01 + 2)) * (1.0 - tx) + float(peek_u8(g_rp[1], o11 + 2)) * tx) * ty
+    c = V3{r, g, b}
+}
+
+// linear albedo from the photo, with most of the baked shadow taken out
+func real_albedo(rc) (c) {
+    p := photo_px(rc.fi, rc.fj)
+    lr := (p.x / 255.0) * (p.x / 255.0)
+    lg := (p.y / 255.0) * (p.y / 255.0)
+    lb := (p.z / 255.0) * (p.z / 255.0)
+    lum := 0.299 * lr + 0.587 * lg + 0.114 * lb
+    if lum < 0.004 { lum = 0.004 }
+    sc := pow(0.10 / lum, 0.55)
+    sc = fcl(sc, 0.5, 3.0)
+    c = V3{lr * sc, lg * sc, lb * sc}
+}
+
+// forest strength 0..1 from the photo and the terrain: dark pixels on moderate slopes below the tree line (a shadowed forest is dark and bluish,
+// but so is shadowed rock: rock stands on steep ground), with a bonus for green
+func real_forest(rc) (f) {
+    p := photo_px(rc.fi, rc.fj)
+    tot := p.x + p.y + p.z + 1.0
+    gs := p.y / tot
+    ls := tot / 765.0
+    i := int(rc.fi)
+    j := int(rc.fj)
+    nx2 := int(g_rf[0]) - 2
+    ny2 := int(g_rf[1]) - 2
+    if i < 1 { i = 1 }
+    if j < 1 { j = 1 }
+    if i > nx2 { i = nx2 }
+    if j > ny2 { j = ny2 }
+    gx := (dem_cell(i + 1, j) - dem_cell(i - 1, j)) / (2.0 * g_rf[2])
+    gy := (dem_cell(i, j + 1) - dem_cell(i, j - 1)) / (2.0 * g_rf[2])
+    slope := sqrt(gx * gx + gy * gy)
+    hh := dem_cell(i, j)
+    dark := 1.0 - sstep(0.24, 0.36, ls)
+    green := 0.4 + 0.6 * sstep(0.30, 0.34, gs)
+    f = dark * green * (1.0 - sstep(0.75, 1.15, slope)) * (1.0 - sstep(1750.0, 2000.0, hh))
+}

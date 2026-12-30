@@ -24,8 +24,16 @@ V1=$(./planet orbit-view --alt 60 --pitch -8 --yaw 30 --threads 1 -o /tmp/pl_v1.
 [ "$(h "$V1")" = "04829ae61c068a40" ] && [ "$(h "$V8")" = "04829ae61c068a40" ] && ok "forest view with tree impostors pinned, 1 and 8 threads" || bad "tree view $(h "$V1") / $(h "$V8")"
 NF=$(./planet pop-test --fade 0 --from 120 --to 100 --frames 4 --threads 2 --csv /tmp/pl_nf0.csv 2>/dev/null; ./planet pop-test --fade 1 --from 120 --to 100 --frames 4 --threads 2 --csv /tmp/pl_nf1.csv 2>/dev/null; echo done)
 [ -s /tmp/pl_nf0.csv ] && [ -s /tmp/pl_nf1.csv ] && ok "pop-test runs with the cross-fade off and on" || bad "pop-test"
+# real terrain (only when data/bauges has been baked by games/planet/tools/bauges.sh)
+if [ -f data/bauges/meta.txt ]; then
+  RP=$(./planet real-probe --real data/bauges 2>&1 | grep "dem there"); echo "$RP" | grep -q "dem there 1207.3 m" && ok "real data: DEM at the patch centre is 1207.3 m (the baked grid)" || bad "real probe: $RP"
+  R1=$(./planet orbit-view --real data/bauges --alt 900 --pitch -14 --yaw 200 --threads 1 -o /tmp/pl_r1.png | grep -o 'hash=[0-9a-f]*' | tail -1); R8=$(./planet orbit-view --real data/bauges --alt 900 --pitch -14 --yaw 200 --threads 8 -o /tmp/pl_r8.png | grep -o 'hash=[0-9a-f]*' | tail -1)
+  [ -n "$R1" ] && [ "$R1" = "$R8" ] && ok "real terrain: same frame on 1 and 8 threads ($R1)" || bad "real frames $R1 / $R8"
+else
+  echo "skip real-terrain checks (no data/bauges: run games/planet/tools/bauges.sh)"
+fi
 # bounds-checked build: the Windows --safe build found an overflow and an out-of-range read that release builds hid
-machin encode engine/06_util.src engine/10_png.src engine/20_soft.src engine/104_font.src engine/splat/00_base.src engine/splat/10_pool.src engine/splat/20_draw.src engine/splat/30_trace.src games/planet/planet.src games/planet/chart.src games/planet/cube.src games/planet/trees.src games/planet/cli.src > /tmp/pl_safe.mfl 2>/dev/null && machin build /tmp/pl_safe.mfl --safe -o /tmp/pl_safe >/dev/null 2>&1
+machin encode engine/06_util.src engine/10_png.src engine/20_soft.src engine/104_font.src engine/splat/00_base.src engine/splat/10_pool.src engine/splat/20_draw.src engine/splat/30_trace.src games/planet/planet.src games/planet/chart.src games/planet/cube.src games/planet/trees.src games/planet/real.src games/planet/cli.src > /tmp/pl_safe.mfl 2>/dev/null && machin build /tmp/pl_safe.mfl --safe -o /tmp/pl_safe >/dev/null 2>&1
 SS=$(/tmp/pl_safe splat-shot --s 0.6 --threads 4 -o /tmp/pl_ss.png 2>&1; /tmp/pl_safe orbit-shot --s 0.6 --threads 4 -o /tmp/pl_ss2.png 2>&1; /tmp/pl_safe orbit-view --alt 60 --pitch -8 --yaw 30 --threads 4 -o /tmp/pl_ss3.png 2>&1); echo "$SS" | grep -q "panic" && bad "bounds-checked run panicked: $SS" || ok "bounds-checked (--safe) chart and planet runs, 4 threads, no panic"
 ./build.sh >/dev/null 2>&1 && ok "eng-read still builds without the opt-in modules" || bad "eng-read build"
 echo "$pass passed, $fail failed"; [ $fail -eq 0 ]

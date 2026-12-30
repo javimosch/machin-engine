@@ -6,6 +6,9 @@ func main() {
         exit(1)
     }
     verb := a[1]
+    if len(popt(a, "--real", "")) > 0 {
+        if real_init(popt(a, "--real", "")) == 1 { println("real data on: " + popt(a, "--real", "")) } else { println("real data NOT found in " + popt(a, "--real", "")) }
+    }
     w := 352
     h := 192
     scl := parse_int(popt(a, "--scale", "2"))
@@ -56,6 +59,42 @@ func main() {
         }
         trace_flush(out)
         println("wrote " + out + " frames=" + str(n) + " hash=" + frame_hash(f))
+        return
+    }
+    if verb == "real-probe" {
+        pu := real_centre()
+        prc := real_coords(pu)
+        println("centre dir " + str(pu.x) + " " + str(pu.y) + " " + str(pu.z) + " ok=" + str(prc.ok) + " fi=" + str(prc.fi) + " fj=" + str(prc.fj) + " w=" + str(prc.w))
+        println("dem there " + str(dem_bilinear(prc.fi, prc.fj)) + " m; height() " + str(height(pu, 1.0)) + " m; height_proc " + str(height_proc(pu, 1.0)) + " m; fine " + str(height_fine(pu, 1.0)))
+        println("grid raw cells (550,610)=" + str(dem_cell(550, 610)) + " (100,100)=" + str(dem_cell(100, 100)) + " rf: " + str(g_rf[0]) + " " + str(g_rf[1]) + " " + str(g_rf[2]) + " " + str(g_rf[3]) + " " + str(g_rf[4]) + " " + str(g_rf[5]) + " " + str(g_rf[6]))
+        fcount := 0
+        ftot := 0
+        pi := 0
+        while pi < 4000 {
+            qfi := 40.0 + float(ih(pi, 3, 9) % 100000) / 100000.0 * 1000.0
+            qfj := 40.0 + float(ih(pi, 5, 11) % 100000) / 100000.0 * 1100.0
+            frc := RC{1, qfi, qfj, 1.0}
+            if real_forest(frc) > 0.5 { fcount = fcount + 1 }
+            ftot = ftot + 1
+            pi = pi + 1
+        }
+        println("patch pixels judged forest (>0.5): " + str(fcount) + " of " + str(ftot))
+        pp0 := photo_px(prc.fi, prc.fj)
+        println("photo px at centre " + str(pp0.x) + " " + str(pp0.y) + " " + str(pp0.z))
+        ra := real_albedo(prc)
+        println("real_albedo " + str(ra.x) + " " + str(ra.y) + " " + str(ra.z) + " forest " + str(real_forest(prc)))
+        la0 := land_albedo(pu, 1207.0, 0.2, 5.0)
+        println("land_albedo (foot 5 m) " + str(la0.x) + " " + str(la0.y) + " " + str(la0.z))
+        pe := vnorm(vadd(pu, vmul(real_centre(), 0.0)))
+        k3 := 0
+        while k3 < 5 {
+            e3 := V3{g_rf[14], g_rf[15], g_rf[16]}
+            uu := vnorm(vadd(pu, vmul(e3, float(k3) * 2500.0 / PR())))
+            rc3 := real_coords(uu)
+            pp3 := photo_px(rc3.fi, rc3.fj)
+            println("  " + str(k3 * 2500) + " m east: fi " + str(rc3.fi) + " h " + str(dem_bilinear(rc3.fi, rc3.fj)) + " photo " + str(int(pp3.x)) + "," + str(int(pp3.y)) + "," + str(int(pp3.z)) + " forest " + str(real_forest(rc3)))
+            k3 = k3 + 1
+        }
         return
     }
     if verb == "move-test" {
@@ -133,8 +172,9 @@ func main() {
         n := parse_int(popt(a, "--frames", "240"))
         a0 := parse_float(popt(a, "--from", "600"))
         a1 := parse_float(popt(a, "--to", "20"))
-        la := parse_float(popt(a, "--lat", "0.52"))
-        lo := parse_float(popt(a, "--lon", "0.9"))
+        otu := target_unit()
+        la := parse_float(popt(a, "--lat", str(asin(otu.y))))
+        lo := parse_float(popt(a, "--lon", str(atan2(otu.z, otu.x))))
         ux := cos(la) * cos(lo)
         uy := sin(la)
         uz := cos(la) * sin(lo)
@@ -249,8 +289,9 @@ func main() {
         chart_init()
         g_mode[0] = 1
         g_thr[0] = parse_int(popt(a, "--threads", "1"))
-        la := parse_float(popt(a, "--lat", "0.52"))
-        lo := parse_float(popt(a, "--lon", "0.9"))
+        otu2 := target_unit()
+        la := parse_float(popt(a, "--lat", str(asin(otu2.y))))
+        lo := parse_float(popt(a, "--lon", str(atan2(otu2.z, otu2.x))))
         ux := cos(la) * cos(lo)
         uy := sin(la)
         uz := cos(la) * sin(lo)

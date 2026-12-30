@@ -10,10 +10,10 @@ CORE="engine/06_util.src engine/10_png.src engine/20_soft.src engine/104_font.sr
 SPLAT="engine/splat/00_base.src engine/splat/10_pool.src engine/splat/20_draw.src engine/splat/30_trace.src"
 P=games/planet
 case "${1:-native}" in
-  windows) machin encode $CORE $SPLAT $P/planet.src $P/chart.src $P/cube.src $P/trees.src $P/cli.src > /tmp/planet.mfl
+  windows) machin encode $CORE $SPLAT $P/planet.src $P/chart.src $P/cube.src $P/trees.src $P/real.src $P/cli.src > /tmp/planet.mfl
            machin build /tmp/planet.mfl --target windows -o planet.exe ;;
-  app)     machin encode $CORE $SPLAT engine/winapp/winapp.src $P/planet.src $P/chart.src $P/cube.src $P/trees.src $P/app.src > /tmp/planet-app.mfl
+  app)     machin encode $CORE $SPLAT engine/winapp/winapp.src $P/planet.src $P/chart.src $P/cube.src $P/trees.src $P/real.src $P/app.src > /tmp/planet-app.mfl
            machin build /tmp/planet-app.mfl --target windows -o planet-app.exe ;;
-  *)       machin encode $CORE $SPLAT $P/planet.src $P/chart.src $P/cube.src $P/trees.src $P/cli.src > /tmp/planet.mfl
+  *)       machin encode $CORE $SPLAT $P/planet.src $P/chart.src $P/cube.src $P/trees.src $P/real.src $P/cli.src > /tmp/planet.mfl
            machin build /tmp/planet.mfl -o planet ;;
 esac

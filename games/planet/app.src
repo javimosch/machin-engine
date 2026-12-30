@@ -17,6 +17,12 @@ func main() {
     autofly := parse_int(popt(a, "--autofly", "0"))
     tracef := popt(a, "--trace", "play-trace.csv")
     g_thr[0] = thr
+    realdir := popt(a, "--real", "data/bauges")
+    realon := 0
+    if len(realdir) > 0 {
+        realon = real_init(realdir)
+        if realon == 1 { println("real terrain: " + realdir) } else { println("no real terrain data in " + realdir + " (procedural planet)") }
+    }
     pm := 1
     if popt(a, "--mode", "planet") == "chart" { pm = 0 }
     g_mode[0] = pm
@@ -171,6 +177,9 @@ func main() {
         if help == 1 {
             draw_text(f, 4, 4, "HEIGHT " + fmt_h(ag) + "   FPS " + str(int(fps)) + "   " + str(sms) + " MS   THREADS " + str(g_thr[0]) + "/" + str(ncpu), rgb(255, 255, 255), 1, 255)
             draw_text(f, 4, 182, "WASD MOVE  SPACE/C UP/DOWN  SHIFT FAST  CLICK=MOUSE LOOK  1-8 THREADS  F FADE  H HIDE", rgb(230, 230, 230), 1, 255)
+        }
+        if help == 1 && realon == 1 {
+            draw_text(f, 4, 14, "REAL TERRAIN: COEUR DES BAUGES (IGN LIDAR HD, BD ORTHO LO2.0)", rgb(200, 230, 255), 1, 220)
         }
         tb0 := mono_ns()
         i := 0

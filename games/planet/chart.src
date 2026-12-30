@@ -92,6 +92,12 @@ func land_albedo(u, h, slope, foot) (col) {
     col = cmix(col, rock, sstep(0.12, 0.34, slope + grain * 0.08))
     col = cmix(col, V3{0.93, 0.95, 1.0}, sstep(snowline - 250.0, snowline + 250.0, h) * (1.0 - sstep(0.30, 0.6, slope)))
     col = vmul(col, 0.85 + grain * 0.4)
+    if g_real[0] == 1 {
+        rcq := real_coords(u)
+        if rcq.ok == 1 && rcq.w > 0.0 {
+            col = cmix(col, vmul(real_albedo(rcq), 0.9 + 0.4 * grain), rcq.w)
+        }
+    }
     if g_mode[0] == 1 && foot > 3.0 {
         // far forest (splats larger than trees): darker, like the tree dots that exist closer
         fa := sstep(0.45, 0.7, moist) * (1.0 - sstep(0.6, 0.85, lat)) * (1.0 - sstep(1200.0, 2200.0, h)) * (1.0 - sstep(0.3, 0.6, slope))

@@ -1,0 +1,273 @@
+// planet cube-sphere: the WHOLE planet as splats. Six cube faces, each a quadtree of bricks (32 x 32 splats); a node is refined until its splat
+// spacing is about 2 pixels at its nearest distance to the camera, so one frame holds orbit-scale bricks (tens of km per splat) and eye-level
+// bricks (15 cm) together. Culling: horizon (a node whose whole cap is behind the planet and its tallest mountains is skipped) and view cone.
+// Bricks live in the engine pool under key code SBASE + face * 32 + level. Directions use the gnomonic cube map (normalised cube point); the
+// splat spacing is measured from the grid, so no mapping constants leak into lighting. Hooks: fill_brick, splat_plan, splat_atmo, splat_sky.
+var g_mode = []int{0}
+func SBASE() (r) { r = 64 }
+func SLMAX() (r) { r = 22 }
+
+func face_dir(face, u, v) (d) {
+    p := V3{u, v, 1.0}
+    if face == 0 { p = V3{1.0, v, u} }
+    if face == 1 { p = V3{0.0 - 1.0, v, u} }
+    if face == 2 { p = V3{u, 1.0, v} }
+    if face == 3 { p = V3{u, 0.0 - 1.0, v} }
+    if face == 5 { p = V3{u, v, 0.0 - 1.0} }
+    d = vnorm(p)
+}
+
+func fill_brick_sphere(code, ix, iz, start) {
+    face := (code - SBASE()) / 32
+    lv := (code - SBASE()) % 32
+    n := SPN()
+    m := n + 3
+    nodes := float(1 << lv)
+    du := 2.0 / nodes
+    u0 := 0.0 - 1.0 + du * float(ix)
+    v0 := 0.0 - 1.0 + du * float(iz)
+    uc := u0 + du * 0.5
+    vc := v0 + du * 0.5
+    sp := vlen(vsub(face_dir(face, uc, vc), face_dir(face, uc + du / 32.0, vc))) * PR()
+    gp := []float{}
+    gh := []float{}
+    k := 0
+    while k < m {
+        j := 0
+        while j < m {
+            u := face_dir(face, u0 + du * float(j - 1) / 32.0, v0 + du * float(k - 1) / 32.0)
+            h := height(u, sp)
+            hr := h
+            if hr < 0.0 { hr = 0.0 }
+            rr := PR() + hr
+            gp = append(gp, u.x * rr)
+            gp = append(gp, u.y * rr)
+            gp = append(gp, u.z * rr)
+            gh = append(gh, h)
+            j = j + 1
+        }
+        k = k + 1
+    }
+    bake_brick(gp, gh, sp, start)
+}
+
+// the engine calls this: chart bricks have codes < SBASE, sphere bricks >= SBASE
+func fill_brick(l, ix, iz, start) {
+    if l >= SBASE() {
+        fill_brick_sphere(l, ix, iz, start)
+    } else {
+        fill_brick_chart(l, ix, iz, start)
+    }
+}
+
+// ---- planner: quadtree cut for this camera -> g_rs / g_rc
+func sphere_plan(cam, w, h, hfov) (sv) {
+    tp0 := mono_ns()
+    th := tan(hfov * 3.14159265 / 360.0)
+    pa := th * 2.0 / float(w)
+    ca := 1.0 / sqrt(1.0 + th * th * (1.0 + float(h) * float(h) / (float(w) * float(w))))
+    sa := sqrt(1.0 - ca * ca)
+    bricks := 0
+    newb := 0
+    deferred := 0
+    holes := 0
+    g_rs = []int{}
+    g_rc = []int{}
+    rc := vlen(cam.pos)
+    cu := V3{cam.pos.x / rc, cam.pos.y / rc, cam.pos.z / rc}
+    // visible angle from the camera's nadir: its horizon plus the horizon of the tallest mountain
+    hor := 0.0
+    if rc > PR() { hor = acosf(PR() / rc) }
+    hor = hor + acosf(PR() / (PR() + HMAX() + 500.0))
+    // splats about 2 px wide from high up (few bricks, cheap) and about 3 px near the ground, where the brick count would explode
+    kref := 3.0 - 1.7 * sstep(20000.0, 200000.0, rc - PR())
+    gzmin := 0.25 + 0.6 * sstep(20000.0, 200000.0, rc - PR())
+    stack := []int{}
+    f := 0
+    while f < 6 {
+        stack = append(stack, f)
+        stack = append(stack, 0)
+        stack = append(stack, 0)
+        stack = append(stack, 0)
+        stack = append(stack, 0)
+        f = f + 1
+    }
+    while len(stack) > 0 {
+        n := len(stack)
+        face := stack[n - 5]
+        lv := stack[n - 4]
+        ix := stack[n - 3]
+        iz := stack[n - 2]
+        hpar := float(stack[n - 1]) / 4.0
+        stack = stack[0:n - 5]
+        du := 2.0 / float(1 << lv)
+        uc := 0.0 - 1.0 + du * (float(ix) + 0.5)
+        vc := 0.0 - 1.0 + du * (float(iz) + 0.5)
+        cd := face_dir(face, uc, vc)
+        angr := 0.75 * du
+        // horizon cull
+        cosg := vdot(cd, cu)
+        gam := acosf(fcl(cosg, 0.0 - 1.0, 1.0))
+        vis := 1
+        if gam - angr > hor { vis = 0 }
+        if vis == 1 {
+            // the node's own height at its centre, evaluated on even levels only (odd levels reuse the parent's, with a larger margin) and at a
+            // coarse foot: the dropped octaves are far smaller than the margin
+            hc := hpar
+            vr := PR() * du * 2.4
+            if lv % 2 == 0 {
+                hc = height(cd, PR() * du / 4.0)
+                if hc < 0.0 { hc = 0.0 }
+                vr = PR() * du * 1.2
+            }
+            if vr > HMAX() + 500.0 { vr = HMAX() + 500.0 }
+            wp := vmul(cd, PR() + hc)
+            v := vsub(wp, cam.pos)
+            dist := vlen(v)
+            br := PR() * angr + vr
+            if dist > br {
+                cosang := vdot(v, cam.fwd) / dist
+                sb := fcl(br / dist, 0.0, 1.0)
+                cbv := sqrt(1.0 - sb * sb)
+                if cosang < ca * cbv - sa * sb { vis = 0 }
+            }
+            if vis == 1 {
+                dmin := dist - br
+                if dmin < 0.0 { dmin = 0.0 }
+                spn := PR() * du / 32.0
+                refine := 0
+                // a surface seen at a grazing angle needs coarser splats across the view (the pixel footprint along it is much larger)
+                gz := fabs(vdot(v, cd)) / dist
+                if gz < gzmin { gz = gzmin }
+                if lv < SLMAX() && spn * gz > kref * pa * dmin { refine = 1 }
+                if refine == 1 {
+                    c0 := 0
+                    while c0 < 4 {
+                        stack = append(stack, face)
+                        stack = append(stack, lv + 1)
+                        stack = append(stack, ix * 2 + c0 % 2)
+                        stack = append(stack, iz * 2 + c0 / 2)
+                        stack = append(stack, int(hc * 4.0))
+                        c0 = c0 + 1
+                    }
+                } else {
+                    code := SBASE() + face * 32 + lv
+                    st := brick_peek(code, ix, iz)
+                    if st < 0 {
+                        if g_budget[0] > 0 && newb >= g_budget[0] {
+                            deferred = deferred + 1
+                            pl := lv
+                            qx := ix
+                            qz := iz
+                            tries := 0
+                            while st < 0 && tries < 6 && pl > 0 {
+                                qx = qx / 2
+                                qz = qz / 2
+                                pl = pl - 1
+                                st = brick_peek(SBASE() + face * 32 + pl, qx, qz)
+                                tries = tries + 1
+                            }
+                            if st < 0 { holes = holes + 1 }
+                        } else {
+                            st = brick_reserve(code, ix, iz)
+                            newb = newb + 1
+                        }
+                    }
+                    if st >= 0 && g_sd[st / 1024] != g_frame[0] {
+                        g_sd[st / 1024] = g_frame[0]
+                        g_rs = append(g_rs, st)
+                        g_rc = append(g_rc, SPN() * SPN())
+                        bricks = bricks + 1
+                    }
+                }
+            }
+        }
+    }
+    g_ph[0] = mono_ns() - tp0
+    g_ph[1] = 0
+    g_ct[0] = bricks
+    g_ct[3] = deferred
+    g_ct[4] = len(g_rs)
+    sv = Sv{0, bricks}
+}
+
+func acosf(x) (r) { r = 1.5707963267948966 - asin(x) }
+
+// ---- camera: a ground point (unit direction), height above the ground, heading from local north, pitch
+func sphere_cam(ux, uy, uz, agl, yawc, pitc) (cam) {
+    u := vnorm(V3{ux, uy, uz})
+    g := height(u, 0.05)
+    if g < 0.0 { g = 0.0 }
+    p0 := vmul(u, PR() + g + agl)
+    px := int(p0.x * 1000.0)
+    py := int(p0.y * 1000.0)
+    pz := int(p0.z * 1000.0)
+    pos := V3{float(px) / 1000.0, float(py) / 1000.0, float(pz) / 1000.0}
+    lu := vnorm(pos)
+    ref := V3{0.0, 1.0, 0.0}
+    if fabs(lu.y) > 0.999 { ref = V3{1.0, 0.0, 0.0} }
+    le := vnorm(vcross(ref, lu))
+    ln := vcross(lu, le)
+    yaw := yawc * 3.14159265 / 180.0
+    pit := pitc * 3.14159265 / 180.0
+    hv := vadd(vmul(ln, cos(yaw)), vmul(le, sin(yaw)))
+    fwd := vnorm(vadd(vmul(hv, cos(pit)), vmul(lu, sin(pit))))
+    upv := vnorm(vadd(vmul(hv, 0.0 - sin(pit)), vmul(lu, cos(pit))))
+    cam = Cam{pos, fwd, vcross(fwd, upv), upv}
+}
+
+// ---- scripted flight on the sphere (app --autofly): 600 frames of descent from orbit, then fast flight at several heights up to a few thousand km
+var g_sas = []int{0, 0, 0, 0, 0, 0}
+func sauto_init() {
+    tu := target_unit()
+    g_sas[0] = int(tu.x * PR() * 1000.0)
+    g_sas[1] = int(tu.y * PR() * 1000.0)
+    g_sas[2] = int(tu.z * PR() * 1000.0)
+    g_sas[3] = 12000000000
+    g_sas[4] = 0
+    g_sas[5] = 0 - 8900
+}
+func sauto_height(i) (m) {
+    hs := []float{1.8, 30.0, 150.0, 600.0, 1500.0, 20000.0, 300000.0, 3000000.0}
+    seg := (i - 600) / 190
+    if seg > 6 { seg = 6 }
+    t := i - 600 - seg * 190
+    if t > 190 { t = 190 }
+    m = hs[seg]
+    if t >= 150 { m = hs[seg] + (hs[seg + 1] - hs[seg]) * float(t - 150) / 40.0 }
+}
+func sauto_advance(i) {
+    if i < 600 {
+        s := float(i) / 599.0
+        al := 12000000.0 * exp(log(1.8 / 12000000.0) * s)
+        g_sas[3] = int(al * 1000.0)
+        g_sas[4] = 0
+        g_sas[5] = int((0.0 - 90.0 + 85.5 * sstep(0.30, 1.0, s)) * 100.0)
+    } else {
+        agm := sauto_height(i)
+        g_sas[3] = int(agm * 1000.0)
+        v := 4.0
+        if agm > 25.0 { v = agm * 0.7 }
+        v = v * 4.0
+        if v > 2000000.0 { v = 2000000.0 }
+        yaw := 3000 + int(4500.0 * sin(float(i) / 120.0))
+        g_sas[4] = yaw
+        g_sas[5] = 0 - 300
+        if agm > 100000.0 { g_sas[5] = 0 - 4500 }
+        u := vnorm(V3{float(g_sas[0]), float(g_sas[1]), float(g_sas[2])})
+        ref := V3{0.0, 1.0, 0.0}
+        if fabs(u.y) > 0.999 { ref = V3{1.0, 0.0, 0.0} }
+        le := vnorm(vcross(ref, u))
+        ln := vcross(u, le)
+        yr := float(yaw) / 100.0 * 3.14159265 / 180.0
+        hv := vadd(vmul(ln, cos(yr)), vmul(le, sin(yr)))
+        ng := vnorm(vadd(vmul(u, PR()), vmul(hv, v / 30.0)))
+        g_sas[0] = int(ng.x * PR() * 1000.0)
+        g_sas[1] = int(ng.y * PR() * 1000.0)
+        g_sas[2] = int(ng.z * PR() * 1000.0)
+    }
+}
+func fmt_h(agmm) (s) {
+    s = str(agmm / 1000) + " M"
+    if agmm >= 20000000 { s = str(agmm / 1000000) + " KM" }
+}

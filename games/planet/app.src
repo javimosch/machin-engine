@@ -17,6 +17,9 @@ func main() {
     autofly := parse_int(popt(a, "--autofly", "0"))
     tracef := popt(a, "--trace", "play-trace.csv")
     g_thr[0] = thr
+    pm := 1
+    if popt(a, "--mode", "planet") == "chart" { pm = 0 }
+    g_mode[0] = pm
     g_budget[0] = parse_int(popt(a, "--budget", "16"))
     if ps_open(1408, 768, "Planet splats") == 0 {
         println("window creation failed")
@@ -33,6 +36,18 @@ func main() {
     ag := 1800
     yaw := 3000
     pit := 0 - 300
+    gx := 0
+    gy := 0
+    gz := 0
+    if pm == 1 {
+        sauto_init()
+        gx = g_sas[0]
+        gy = g_sas[1]
+        gz = g_sas[2]
+        ag = g_sas[3]
+        yaw = 0
+        pit = g_sas[5]
+    }
     help := 1
     last := now_ms()
     fpsT := last
@@ -86,33 +101,71 @@ func main() {
         sd := float(kd(68) - kd(65))
         dn := (fw * cos(yr) - sd * sin(yr)) * v * dt
         de := (fw * sin(yr) + sd * cos(yr)) * v * dt
-        z = z + int(dn * 1000.0)
-        x = x + int(de * 1000.0)
+        px0 := x
+        pz0 := z
+        if pm == 1 {
+            px0 = gx
+            pz0 = gz
+            // move over the sphere: forward/strafe along the local tangent plane, then back onto the surface
+            u := vnorm(V3{float(gx), float(gy), float(gz)})
+            ref := V3{0.0, 1.0, 0.0}
+            if fabs(u.y) > 0.999 { ref = V3{1.0, 0.0, 0.0} }
+            le := vnorm(vcross(ref, u))
+            ln := vcross(u, le)
+            hvv := vadd(vmul(ln, cos(yr)), vmul(le, sin(yr)))
+            rgv := vcross(hvv, u)
+            vv := v
+            if vv > 2000000.0 { vv = 2000000.0 }
+            mv := vadd(vmul(hvv, fw * vv * dt), vmul(rgv, sd * vv * dt))
+            ng := vnorm(vadd(vmul(u, PR()), mv))
+            gx = int(ng.x * PR() * 1000.0)
+            gy = int(ng.y * PR() * 1000.0)
+            gz = int(ng.z * PR() * 1000.0)
+            x = gx
+            z = gz
+        } else {
+            z = z + int(dn * 1000.0)
+            x = x + int(de * 1000.0)
+        }
         up := float(kd(32) - kd(67))
         rate := agm * 0.9
         if rate < 3.0 { rate = 3.0 }
         if fast > 1 { rate = rate * 3.0 }
         ag = ag + int(up * rate * dt * 1000.0)
         if ag < 300 { ag = 300 }
-        if ag > 4000000 { ag = 4000000 }
-        px0 := x
-        pz0 := z
+        if pm == 1 && ag > 12000000000 { ag = 12000000000 }
+        if pm == 0 && ag > 4000000 { ag = 4000000 }
         if autofly > 0 {
-            auto_advance(total)
-            x = g_as[0]
-            z = g_as[1]
-            ag = g_as[2]
-            yaw = g_as[3]
-            pit = g_as[4]
             dt = 1.0 / 30.0
+            if pm == 1 {
+                sauto_advance(total)
+                gx = g_sas[0]
+                gy = g_sas[1]
+                gz = g_sas[2]
+                x = gx
+                z = gz
+                ag = g_sas[3]
+                yaw = g_sas[4]
+                pit = g_sas[5]
+            } else {
+                auto_advance(total)
+                x = g_as[0]
+                z = g_as[1]
+                ag = g_as[2]
+                yaw = g_as[3]
+                pit = g_as[4]
+            }
         }
         cam := state_cam(x, z, ag, yaw, pit)
+        if pm == 1 {
+            cam = sphere_cam(float(gx), float(gy), float(gz), float(ag) / 1000.0, float(yaw) / 100.0, float(pit) / 100.0)
+        }
         t0 := now_ms()
         sv := splat_frame(cam, f, w, h)
         sms = now_ms() - t0
         // HUD
         if help == 1 {
-            draw_text(f, 4, 4, "HEIGHT " + str(ag / 1000) + " M   FPS " + str(int(fps)) + "   " + str(sms) + " MS   THREADS " + str(g_thr[0]) + "/" + str(ncpu), rgb(255, 255, 255), 1, 255)
+            draw_text(f, 4, 4, "HEIGHT " + fmt_h(ag) + "   FPS " + str(int(fps)) + "   " + str(sms) + " MS   THREADS " + str(g_thr[0]) + "/" + str(ncpu), rgb(255, 255, 255), 1, 255)
             draw_text(f, 4, 182, "WASD MOVE  SPACE/C UP/DOWN  SHIFT FAST  CLICK=MOUSE LOOK  1-8 THREADS  H HIDE", rgb(230, 230, 230), 1, 255)
         }
         tb0 := mono_ns()
@@ -138,7 +191,7 @@ func main() {
             fps = float(frames) * 1000.0 / float(tn - fpsT)
             frames = 0
             fpsT = tn
-            ps_title("Planet splats  " + str(int(fps)) + " fps  " + str(sms) + " ms  " + str(g_thr[0]) + " threads  height " + str(ag / 1000) + " m")
+            ps_title("Planet splats  " + str(int(fps)) + " fps  " + str(sms) + " ms  " + str(g_thr[0]) + " threads  height " + fmt_h(ag))
         }
         if kd(80) == 1 && shown == 0 {
             shots = shots + 1

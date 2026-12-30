@@ -2,7 +2,8 @@
 // depth/id buffers on g_thr[0] threads, merged by (depth, lowest splat index) so the picture is identical for any thread count, one-pixel
 // holes are closed, then each pixel is shaded once from the splat that won it (fog towards a haze colour per row) or from the sky.
 // Contract: the game defines splat_plan(cam, w, h, hfov) (fills g_rs/g_rc, returns an Sv), splat_haze(cam, d) (haze colour for a ray, linear),
-// splat_sky(cam, d) (colour of a sky ray, linear) and splat_dens(cam) (fog density factor at the camera). Goroutines are given numbers and
+// splat_sky(cam, d) (colour of a sky ray, linear) and splat_atmo(cam, x, y, px, py, pz, dd, c) (the surface colour c of a splat at pixel x,y,
+// offset (px,py,pz) from the camera, distance dd, after the air in between; the haze rows g_hzf[y*3..] are available to the game). Goroutines are given numbers and
 // channels only (a struct passed by value to a goroutine arrived garbled): the camera, haze rows and output travel in globals.
 func draw_run(cam, ib, zb, ob, w, h, th, tv, foc, st, cnt) {
     e := st
@@ -82,6 +83,7 @@ var g_ibt = []int{}
 var g_cam = []float{0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0}
 
 var g_hzf = []float{}
+var g_fw = []int{0}
 
 var g_out = []int{}
 
@@ -128,7 +130,7 @@ func draw_worker(w, h, th, tv, foc, t, nt, ch) {
 }
 
 // one shading per pixel from the splat that won it; sky and clouds where nothing did. Rows y0..y1-1 (y0 even, so 2x2 sky blocks stay in one band)
-func shade_rows(w, h, th, tv, dens, y0, y1) {
+func shade_rows(w, h, th, tv, y0, y1) {
     cam := cam_load()
     zb := g_zb
     ib := g_ib
@@ -146,9 +148,7 @@ func shade_rows(w, h, th, tv, dens, y0, y1) {
                 py := g_p[e * 3 + 1] - cam.pos.y
                 pz := g_p[e * 3 + 2] - cam.pos.z
                 dd := sqrt(px * px + py * py + pz * pz)
-                fg := 1.0 - exp(0.0 - dd * dens / 30000.0)
-                hzc := V3{g_hzf[y * 3], g_hzf[y * 3 + 1], g_hzf[y * 3 + 2]}
-                g_out[k] = tmap(V3{g_c[e * 3] * (1.0 - fg) + hzc.x * fg, g_c[e * 3 + 1] * (1.0 - fg) + hzc.y * fg, g_c[e * 3 + 2] * (1.0 - fg) + hzc.z * fg})
+                g_out[k] = tmap(splat_atmo(cam, x, y, px, py, pz, dd, V3{g_c[e * 3], g_c[e * 3 + 1], g_c[e * 3 + 2]}))
             } else {
                 // sky is smooth: shade one pixel of each 2x2 block and copy it to its neighbours
                 if x % 2 == 1 && zb[k - 1] < 0.0 {
@@ -169,8 +169,8 @@ func shade_rows(w, h, th, tv, dens, y0, y1) {
     }
 }
 
-func shade_worker(w, h, th, tv, dens, y0, y1, ch) {
-    shade_rows(w, h, th, tv, dens, y0, y1)
+func shade_worker(w, h, th, tv, y0, y1, ch) {
+    shade_rows(w, h, th, tv, y0, y1)
     ch <- 1
 }
 
@@ -180,6 +180,7 @@ func splat_frame(cam, f, w, h) (sv) {
     tv := th * float(h) / float(w)
     foc := float(w) * 0.5 / th
     n := w * h
+    g_fw[0] = w
     nt := g_thr[0]
     if nt < 1 { nt = 1 }
     tm_init()
@@ -313,9 +314,8 @@ func splat_frame(cam, f, w, h) (sv) {
     }
     g_ph[6] = mono_ns() - t5
     t6 := mono_ns()
-    dens := splat_dens(cam)
     if nt == 1 {
-        shade_rows(w, h, th, tv, dens, 0, h)
+        shade_rows(w, h, th, tv, 0, h)
     } else {
         band := ((h / nt + 2) / 2) * 2
         ch2 := make(chan int)
@@ -324,7 +324,7 @@ func splat_frame(cam, f, w, h) (sv) {
         while y0 < h {
             y1 := y0 + band
             if y1 > h { y1 = h }
-            go shade_worker(w, h, th, tv, dens, y0, y1, ch2)
+            go shade_worker(w, h, th, tv, y0, y1, ch2)
             cnt = cnt + 1
             y0 = y1
         }

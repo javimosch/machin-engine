@@ -45,6 +45,10 @@ func chart_init() {
     g_tn[1] = tn.y
     g_tn[2] = tn.z
     pool_init()
+    if len(g_ab) == 0 {
+        g_ab = make([]float, 176 * 96 * 6)
+        g_abf = filled(176 * 96, 0 - 1)
+    }
     if len(g_tk) == 0 {
         g_tk = filled(HT(), 0 - 1)
         g_ts = filled(HT(), 0)
@@ -91,7 +95,7 @@ func land_albedo(u, h, slope, foot) (col) {
 }
 
 // generate the splats of a brick into the slots reserved for it
-func fill_brick(l, ix, iz, start) {
+func fill_brick_chart(l, ix, iz, start) {
     n := SPN()
     sp := 0.05
     q := 0
@@ -122,19 +126,26 @@ func fill_brick(l, ix, iz, start) {
         }
         k = k + 1
     }
+    bake_brick(gp, gh, sp, start)
+}
+
+// light and store the SPN x SPN splats of a brick from its (SPN+3)^2 grid of positions gp (3 floats each) and heights gh; sp = splat spacing (m)
+func bake_brick(gp, gh, sp, start) {
+    n := SPN()
+    m := n + 3
     sd := sun_dir()
     smax := 7
-    if l >= 5 { smax = 5 }
+    if sp > 1.2 { smax = 5 }
     bst := 2
-    if l >= 3 { bst = 4 }
-    if l >= 7 { bst = 8 }
+    if sp > 0.3 { bst = 4 }
+    if sp > 5.0 { bst = 8 }
     vsb := make([]float, 256)
     qq := 0
     while qq < 256 {
         vsb[qq] = 0.0 - 1.0
         qq = qq + 1
     }
-    k = 1
+    k := 1
     while k <= n {
         j := 1
         while j <= n {
@@ -151,12 +162,18 @@ func fill_brick(l, ix, iz, start) {
             u := V3{p.x / r, p.y / r, p.z / r}
             h := gh[k * m + j]
             nu := vdot(nrm, u)
+            if nu < 0.0 {
+                nrm = vmul(nrm, 0.0 - 1.0)
+                nu = 0.0 - nu
+            }
             col := V3{0.0, 0.0, 0.0}
+            osign := 1.0
             if h <= 0.0 {
                 depth := fcl(0.0 - h / 900.0, 0.0, 1.0)
                 col = cmix(V3{0.10, 0.45, 0.50}, V3{0.01, 0.06, 0.18}, sqrt(depth))
                 nrm = u
                 nu = 1.0
+                osign = 0.0 - 1.0
             } else {
                 col = land_albedo(u, h, 1.0 - fcl(nu, 0.0, 1.0), sp)
             }
@@ -190,9 +207,11 @@ func fill_brick(l, ix, iz, start) {
             g_p[ox] = p.x
             g_p[ox + 1] = p.y
             g_p[ox + 2] = p.z
-            g_c[ox] = col.x * lr
-            g_c[ox + 1] = col.y * lg
-            g_c[ox + 2] = col.z * lb
+            sgn := 1.0
+            if g_mode[0] == 1 && osign < 0.0 { sgn = 0.0 - 1.0 }
+            g_c[ox] = sgn * col.x * lr
+            g_c[ox + 1] = sgn * col.y * lg
+            g_c[ox + 2] = sgn * col.z * lb
             g_r[start + (k - 1) * n + (j - 1)] = sp * 0.8 / fcl(nu, 0.35, 1.0)
             j = j + 1
         }
@@ -387,7 +406,7 @@ func plan_trees(cam, w, h, th, cpx, cpz, clr, gh0) {
 }
 
 // choose the bricks and trees to draw this frame (reserving what is missing); fills g_rs / g_rc with runs of splats
-func splat_plan(cam, w, h, hfov) (sv) {
+func chart_plan(cam, w, h, hfov) (sv) {
     tp0 := mono_ns()
     th := tan(hfov * 3.14159265 / 360.0)
     bricks := 0
@@ -400,6 +419,7 @@ func splat_plan(cam, w, h, hfov) (sv) {
     cpz := vdot(cam.pos, ch_n())
     calt := vlen(cam.pos) - PR()
     if calt < 0.0 { calt = 0.0 }
+    g_dens[0] = 0.5 * (exp(0.0 - calt / 8500.0) + 1.0)
     cuh := chart_dir(cpx, cpz)
     gh0 := height(cuh, 0.5)
     if gh0 < 0.0 { gh0 = 0.0 }
@@ -646,14 +666,68 @@ func auto_speed(i) (sp) {
 
 // ---- hooks the splat module calls
 func EXTRA() (r) { r = NTR() * TSP() }
+func splat_plan(cam, w, h, hfov) (sv) {
+    if g_mode[0] == 1 {
+        sv = sphere_plan(cam, w, h, hfov)
+    } else {
+        sv = chart_plan(cam, w, h, hfov)
+    }
+}
 func splat_haze(cam, d) (c) { c = sky_col(cam.pos, d, 1.0e13) }
 func splat_sky(cam, d) (c) {
     c = sky_col(cam.pos, d, 1.0e13)
     cl := clouds(cam.pos, d, 1.0e13)
     c = vadd(vmul(c, 1.0 - cl.a), vmul(V3{cl.b, cl.b, cl.b * 1.02}, cl.a))
 }
-func splat_dens(cam) (dn) {
-    calt := vlen(cam.pos) - PR()
-    if calt < 0.0 { calt = 0.0 }
-    dn = 0.5 * (exp(0.0 - calt / 8500.0) + 1.0)
+// per 2x2 block atmosphere cache (sphere mode): transmittance, in-scatter rgb, cloud alpha and brightness, and the frame it was computed in
+var g_ab = []float{}
+var g_abf = []int{}
+// per-frame fog factor of chart mode (set by splat_plan)
+var g_dens = []float{0.5}
+func splat_atmo(cam, x, y, px, py, pz, dd, c) (r) {
+    if g_mode[0] == 1 {
+        // the air between the camera and the surface point, as in the ray march: surface * transmittance + in-scatter along the ray, plus the
+        // cloud layer. It varies smoothly, so it is computed once per 2x2 pixel block (by the first surface pixel of the block) and shared.
+        d := V3{px / dd, py / dd, pz / dd}
+        bi := (y / 2) * ((g_fw[0] + 1) / 2) + x / 2
+        if g_abf[bi] != g_frame[0] {
+            ah := rsphere(cam.pos, d, PR() + ATM())
+            ta := 0.0
+            if ah.t0 > 0.0 { ta = ah.t0 }
+            k2 := tau(cam.pos, d, ta, dd)
+            sk0 := sky_col(cam.pos, d, dd)
+            cl := clouds(cam.pos, d, dd)
+            g_ab[bi * 6] = exp(0.0 - k2 / 30000.0)
+            g_ab[bi * 6 + 1] = sk0.x
+            g_ab[bi * 6 + 2] = sk0.y
+            g_ab[bi * 6 + 3] = sk0.z
+            g_ab[bi * 6 + 4] = cl.a
+            g_ab[bi * 6 + 5] = cl.b
+            g_abf[bi] = g_frame[0]
+        }
+        trans := g_ab[bi * 6]
+        sk := V3{g_ab[bi * 6 + 1], g_ab[bi * 6 + 2], g_ab[bi * 6 + 3]}
+        sc := c
+        if c.x < 0.0 {
+            // sea: the baked colour is the lit water; add the sky reflection (Fresnel) and the sun glint, which depend on the view
+            sc = V3{0.0 - c.x, 0.0 - c.y, 0.0 - c.z}
+            sd := sun_dir()
+            sp := vnorm(vadd(cam.pos, V3{px, py, pz}))
+            cosv := fcl(0.0 - vdot(d, sp), 0.0, 1.0)
+            fr := pow(1.0 - cosv, 5.0) * 0.9 + 0.04
+            refl := vsub(d, vmul(sp, 2.0 * vdot(d, sp)))
+            gl := pow(fcl(vdot(refl, sd), 0.0, 1.0), 220.0) * 6.0
+            term := sstep(-0.12, 0.12, vdot(sp, sd))
+            skc := vmul(V3{0.35, 0.55, 0.9}, 0.25 + 0.75 * term)
+            sc = vadd(cmix(sc, skc, fr), V3{gl * term, gl * term * 0.95, gl * term * 0.8})
+        }
+        r = vadd(vmul(sc, trans), sk)
+        ca := g_ab[bi * 6 + 4]
+        cb := g_ab[bi * 6 + 5]
+        r = vadd(vmul(r, 1.0 - ca), vmul(V3{cb, cb, cb * 1.02}, ca))
+        return
+    }
+    fg := 1.0 - exp(0.0 - dd * g_dens[0] / 30000.0)
+    hzc := V3{g_hzf[y * 3], g_hzf[y * 3 + 1], g_hzf[y * 3 + 2]}
+    r = V3{c.x * (1.0 - fg) + hzc.x * fg, c.y * (1.0 - fg) + hzc.y * fg, c.z * (1.0 - fg) + hzc.z * fg}
 }

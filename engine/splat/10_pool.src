@@ -51,7 +51,7 @@ func filled(n, v) (a) {
     }
 }
 
-func brick_key(l, ix, iz) (k) { k = ((l * 4194304 + ix + 2097152) * 4194304) + iz + 2097152 }
+func brick_key(l, ix, iz) (k) { k = ((l * 67108864 + ix + 33554432) * 67108864) + iz + 33554432 }
 
 // pending bricks of the frame: reserved (indices and table slot assigned in order, serially), filled afterwards (possibly in parallel)
 var g_pl = []int{}

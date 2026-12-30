@@ -58,6 +58,37 @@ func main() {
         println("wrote " + out + " frames=" + str(n) + " hash=" + frame_hash(f))
         return
     }
+    if verb == "orbit-shot" || verb == "orbit-flight" {
+        chart_init()
+        g_mode[0] = 1
+        g_thr[0] = parse_int(popt(a, "--threads", "1"))
+        g_budget[0] = parse_int(popt(a, "--budget", "0"))
+        if verb == "orbit-shot" {
+            s := parse_float(popt(a, "--s", "0.5"))
+            t0 := now_ms()
+            sv := splat_frame(flight_cam(s), f, w, h)
+            t1 := now_ms()
+            sv = splat_frame(flight_cam(s), f, w, h)
+            write_file_bytes(popt(a, "-o", "orbit.png"), upscale_png(f, scl))
+            println("s=" + str(s) + " hash=" + frame_hash(f) + " first_ms=" + str(t1 - t0) + " cached_ms=" + str(now_ms() - t1) + " bricks=" + str(sv.bricks) + " cache=" + str(g_nbrick[0]))
+            return
+        }
+        out := popt(a, "--out", "orbit-out")
+        i0 := parse_int(popt(a, "--from", "0"))
+        i1 := parse_int(popt(a, "--to", str(frames - 1)))
+        i := i0
+        while i <= i1 {
+            s := float(i) / float(frames - 1)
+            t0 := now_ms()
+            sv := splat_frame(flight_cam(s), f, w, h)
+            nm := "0000" + str(i)
+            nm = nm[len(nm) - 4:len(nm)]
+            write_file_bytes(out + "/f_" + nm + ".png", upscale_png(f, scl))
+            println("f " + str(i) + " " + frame_hash(f) + " " + str(now_ms() - t0) + "ms bricks=" + str(sv.bricks) + " cache=" + str(g_nbrick[0]))
+            i = i + 1
+        }
+        return
+    }
     if verb == "splat-serve" {
         g_thr[0] = parse_int(popt(a, "--threads", "1"))
         g_budget[0] = parse_int(popt(a, "--budget", "0"))

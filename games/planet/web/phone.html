@@ -16,20 +16,38 @@ canvas{width:100vw;height:calc(100vw*192/352);max-height:100vh;max-width:calc(10
 .btns{position:fixed;right:max(18px,env(safe-area-inset-right));bottom:max(30px,env(safe-area-inset-bottom));display:grid;grid-template-columns:repeat(2,58px);gap:10px}
 .b{height:58px;border-radius:14px;border:1.5px solid rgba(255,255,255,.35);background:rgba(10,16,26,.5);color:var(--fg);display:flex;align-items:center;justify-content:center;font-size:20px}
 .b.on{background:rgba(88,166,255,.55)}
+body[data-mode=desktop] #stick,body[data-mode=desktop] .touchonly,body[data-mode=desktop] #tip{display:none}
+body[data-mode=touch] #deskhelp{display:none}
+#deskhelp{position:fixed;left:50%;bottom:34px;transform:translateX(-50%);background:rgba(5,7,11,.7);padding:8px 14px;border-radius:10px;text-align:center;pointer-events:none;font-size:13px;line-height:1.6;transition:opacity 1s}
+#deskhelp kbd{background:rgba(255,255,255,.14);border:1px solid rgba(255,255,255,.3);border-radius:4px;padding:0 5px;font:inherit}
+body[data-mode=desktop] .btns{grid-template-columns:repeat(2,64px)}
+#rot{display:none;position:fixed;inset:0;background:rgba(5,7,11,.92);align-items:center;justify-content:center;text-align:center;font-size:18px;z-index:9}
+@media (orientation:portrait){body[data-mode=touch] #rot{display:flex}}
 #tip{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);background:rgba(5,7,11,.72);padding:10px 16px;border-radius:12px;text-align:center;pointer-events:none;transition:opacity 1s}
 </style></head><body>
 <div id="view"><canvas id="c" width="352" height="192"></canvas></div>
 <div id="hud"></div>
 <div id="tip">left stick moves &middot; drag the right side to look<br>&#9650; &#9660; change height &middot; RUN speeds up<br>start: orbit over the Alps &mdash; hold &#9660; to dive</div>
+<div id="rot">Turn the phone to landscape<br><small>(the picture is wide)</small></div>
+<div id="deskhelp"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> move &middot; <kbd>Space</kbd>/<kbd>C</kbd> up / down &middot; <kbd>Shift</kbd> run &middot; mouse: click the picture to look, <kbd>Esc</kbd> releases &middot; wheel = height &middot; <kbd>F</kbd> fade &middot; <kbd>H</kbd> hide this</div>
 <div id="stick"><div id="knob"></div></div>
-<div class="btns"><div class="b" id="bup">&#9650;</div><div class="b" id="bdn">&#9660;</div><div class="b" id="brun">RUN</div><div class="b on" id="bfade">FADE</div></div>
+<div class="btns"><div class="b touchonly" id="bup">&#9650;</div><div class="b touchonly" id="bdn">&#9660;</div><div class="b" id="brun">RUN</div><div class="b on" id="bfade">FADE</div></div>
 <div id="credit">Earth: Terrarium (SRTM, ETOPO1&hellip;), NASA Blue Marble &middot; Bauges: IGN LiDAR HD, BD ORTHO (Licence Ouverte 2.0)</div>
 <script>
 var cv=document.getElementById('c'),cx=cv.getContext('2d'),hud=document.getElementById('hud'),stick=document.getElementById('stick'),knob=document.getElementById('knob');
+// the page adapts to what it is opened on: touch layout on a phone or tablet, keyboard + mouse layout on a desktop, and it switches by itself
+// when the other kind of input shows up (a tablet with a keyboard, a touch laptop)
+var MODE=(matchMedia('(pointer: coarse)').matches||(navigator.maxTouchPoints>0&&!matchMedia('(pointer: fine)').matches))?'touch':'desktop', lastTouch=0;
+var FORCED=new URLSearchParams(location.search).get('mode');if(FORCED==='touch'||FORCED==='desktop')MODE=FORCED;else FORCED=null;
+function setMode(m){if(FORCED)return;if(MODE===m&&document.body.dataset.mode===m)return;MODE=m;document.body.dataset.mode=m;if(m==='touch'&&document.pointerLockElement)document.exitPointerLock();}
+document.body.dataset.mode=MODE;
+document.addEventListener('touchstart',function(){lastTouch=Date.now();setMode('touch');},{passive:true,capture:true});
+document.addEventListener('keydown',function(e){if(e.code&&e.code!=='')setMode('desktop');},true);
+document.addEventListener('mousemove',function(){if(Date.now()-lastTouch>1500)setMode('desktop');},true);
 var SID=Math.random().toString(36).slice(2,10), S={fw:0,sd:0,up:0,yw:0,pt:0,run:0,fade:1}, keys={}, fps=0, fc=0, ft=performance.now(), info='';
 var sT=null, lT=null, lx=0, ly=0;
 function setKnob(dx,dy){var r=45,m=Math.hypot(dx,dy);if(m>r){dx*=r/m;dy*=r/m}knob.style.transform='translate('+dx+'px,'+dy+'px)';S.sd=Math.round(dx/r*100);S.fw=Math.round(-dy/r*100);}
-function fade(){document.getElementById('tip').style.opacity=0;}
+function fade(){document.getElementById('tip').style.opacity=0;var d=document.getElementById('deskhelp');if(d&&MODE==='desktop'&&!d.dataset.t){d.dataset.t=1;setTimeout(function(){d.style.opacity=0.0;},12000);}}
 stick.addEventListener('touchstart',function(e){e.preventDefault();sT=e.changedTouches[0].identifier;fade();upd(e.changedTouches[0]);},{passive:false});
 function upd(t){var r=stick.getBoundingClientRect();setKnob(t.clientX-(r.left+r.width/2),t.clientY-(r.top+r.height/2));}
 document.addEventListener('touchmove',function(e){e.preventDefault();for(var i=0;i<e.changedTouches.length;i++){var t=e.changedTouches[i];
@@ -46,13 +64,21 @@ var runEl=document.getElementById('brun'),fadeEl=document.getElementById('bfade'
 function tog(el,fn){var f=function(e){e.preventDefault();fn();};el.addEventListener('touchstart',f,{passive:false});el.addEventListener('click',function(e){if(e.detail!==0&&!('ontouchstart' in window))fn();});}
 tog(runEl,function(){S.run=1-S.run;runEl.classList.toggle('on',!!S.run);});
 tog(fadeEl,function(){S.fade=1-S.fade;fadeEl.classList.toggle('on',!!S.fade);});
-document.addEventListener('keydown',function(e){keys[e.code]=true;fade();});document.addEventListener('keyup',function(e){keys[e.code]=false;});
-var drag=false,dx0=0,dy0=0;cv.addEventListener('mousedown',function(e){drag=true;dx0=e.clientX;dy0=e.clientY;});document.addEventListener('mouseup',function(){drag=false;});
-document.addEventListener('mousemove',function(e){if(drag){S.yw+=Math.round((e.clientX-dx0)*22);S.pt+=Math.round(-(e.clientY-dy0)*22);dx0=e.clientX;dy0=e.clientY;}});
-function kb(){if(sT!==null)return;var f=(keys.KeyW?1:0)-(keys.KeyS?1:0),s=(keys.KeyD?1:0)-(keys.KeyA?1:0);if(f||s||keys.__k){S.fw=f*100;S.sd=s*100;keys.__k=!!(f||s);}
+document.addEventListener('keydown',function(e){keys[e.code]=true;fade();if(['Space','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].indexOf(e.code)>=0)e.preventDefault();});document.addEventListener('keyup',function(e){keys[e.code]=false;});
+var drag=false,dx0=0,dy0=0,locked=false;
+cv.addEventListener('mousedown',function(e){if(MODE!=='desktop')return;if(cv.requestPointerLock){var p=cv.requestPointerLock();if(p&&p.catch)p.catch(function(){});}drag=true;dx0=e.clientX;dy0=e.clientY;});
+document.addEventListener('pointerlockchange',function(){locked=document.pointerLockElement===cv;});
+document.addEventListener('mouseup',function(){drag=false;});
+document.addEventListener('mousemove',function(e){if(MODE!=='desktop')return;
+  if(locked){S.yw+=Math.round(e.movementX*18);S.pt+=Math.round(-e.movementY*18);}
+  else if(drag){S.yw+=Math.round((e.clientX-dx0)*22);S.pt+=Math.round(-(e.clientY-dy0)*22);dx0=e.clientX;dy0=e.clientY;}});
+var wheelUp=0;document.addEventListener('wheel',function(e){if(MODE==='desktop'){wheelUp+=e.deltaY<0?100:-100;e.preventDefault();}},{passive:false});
+document.addEventListener('keydown',function(e){if(MODE!=='desktop')return;if(e.code==='KeyF'&&!e.repeat){S.fade=1-S.fade;fadeEl.classList.toggle('on',!!S.fade);}if(e.code==='KeyH'){var d=document.getElementById('deskhelp');d.style.opacity=d.style.opacity==='0'?1:0;}});
+function kb(){if(MODE==='touch')return;if(sT!==null)return;var f=(keys.KeyW?1:0)-(keys.KeyS?1:0),s=(keys.KeyD?1:0)-(keys.KeyA?1:0);if(f||s||keys.__k){S.fw=f*100;S.sd=s*100;keys.__k=!!(f||s);}
   if(!(sT!==null)&&!f&&!s&&keys.__k===false){S.fw=0;S.sd=0;}
-  var u=(keys.Space?1:0)-(keys.KeyC?1:0);if(u)S.up=u*100;else if(!document.getElementById('bup').classList.contains('on')&&!document.getElementById('bdn').classList.contains('on'))S.up=0;
-  if(keys.ArrowLeft)S.yw-=300;if(keys.ArrowRight)S.yw+=300;if(keys.ArrowUp)S.pt+=200;if(keys.ArrowDown)S.pt-=200;S.run=keys.ShiftLeft?1:S.run;}
+  var u=(keys.Space?1:0)-(keys.KeyC?1:0);if(u)S.up=u*100;else if(MODE==='touch'&&!document.getElementById('bup').classList.contains('on')&&!document.getElementById('bdn').classList.contains('on'))S.up=0;
+  if(keys.ArrowLeft)S.yw-=300;if(keys.ArrowRight)S.yw+=300;if(keys.ArrowUp)S.pt+=200;if(keys.ArrowDown)S.pt-=200;if(MODE==='desktop'){S.run=(keys.ShiftLeft||keys.ShiftRight)?1:0;runEl.classList.toggle('on',!!S.run);if(wheelUp){S.up=wheelUp>0?100:-100;wheelUp=0;wheelHold=6;}else if(wheelHold>0){wheelHold--;}else if(!u){S.up=0;}}}
+var wheelHold=0;
 var busy=false;
 function frame(){
   if(busy)return;busy=true;kb();var t0=performance.now();

@@ -9,7 +9,8 @@ pass=0; fail=0
 G=0; L="$TD/pl_log.$$"; mkdir -p "$L"; trap 'rm -rf "$L"' EXIT
 ok()  { echo "ok   $1" >> "$L/$G"; }
 bad() { echo "FAIL $1" >> "$L/$G"; }
-./build-planet.sh native >/dev/null 2>&1 && ok "planet builds" || { echo "FAIL planet builds"; exit 1; }
+# a ./planet newer than every source is used as it is
+{ { [ -x planet ] && [ -z "$(find engine/*.src engine/splat games/planet/*.src build-planet.sh -newer planet)" ]; } || ./build-planet.sh native >/dev/null 2>&1; } && ok "planet builds" || { echo "FAIL planet builds"; exit 1; }
 h() { echo "$1" | grep -o 'hash=[0-9a-f]*' | head -1 | cut -d= -f2; }
 g1() { G=1
 R=$(./planet shot --s 0.5 -o $TD/pl_ray.png);                     [ "$(h "$R")" = "6d8e6dc12b00f19b" ] && ok "ray march frame s=0.5 pinned" || bad "ray march hash $(h "$R")"
@@ -70,9 +71,10 @@ SS=$($TD/pl_safe splat-shot --s 0.6 --threads 4 -o $TD/pl_ss.png 2>&1; $TD/pl_sa
 g9() { G=9
 ./build.sh >/dev/null 2>&1 && ok "eng-read still builds without the opt-in modules" || bad "eng-read build"
 }
-g1 & g2 & g3 & g8 & wait
+# the two long compiles (g8, g9) run beside the frame checks
+g8 & g9 &
+g1 & a=$!; g2 & b=$!; g3 & c=$!; wait $a $b $c
 g4 & g5 & g6 & g7 & wait
-g9
 cat "$L"/*
 pass=$(cat "$L"/* | grep -c '^ok'); fail=$(cat "$L"/* | grep -c '^FAIL')
 echo "$pass passed, $fail failed"; [ $fail -eq 0 ]

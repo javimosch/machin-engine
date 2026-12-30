@@ -7,7 +7,7 @@ DEC=games/alley/alley.dec; PLAN=games/alley/out
 T=$(mktemp -d); pass=0; fail=0; skipped=0
 ok(){ pass=$((pass+1)); echo "ok   $1"; }
 bad(){ fail=$((fail+1)); echo "FAIL $1"; }
-skip(){ skipped=$((skipped+1)); echo "skip $1 (needs ./data, which is not in the repository)"; }
+skip(){ skipped=$((skipped+1)); echo "skip $1 (needs ${2:-./data, which is not in the repository})"; }
 # four checks compare with pictures made from ./data: without it they are skipped, not failed
 DATA=0; [ -d data/world ] && [ -f data/fx/smoke_a.png ] && [ -f data/glb/ped_coat.glb ] && DATA=1
 rm -f /tmp/eng-walk.rr
@@ -69,7 +69,7 @@ done
 # the sim builds without the renderer, and that build reaches the same state (a draw call in sim code breaks it)
 ./build-headless.sh $T/eng-sim >/dev/null 2>&1 && $T/eng-sim fly-trace --scn land --bot lswalk --ticks 300 --every 299 2>/dev/null | grep -q ' h=8fd0ab90 ' && ok "headless build: the sim compiles without a renderer and reaches the pinned land hash" || bad "headless build (run ./build-headless.sh)"
 # eng, the build loop tool
-./build-eng.sh $T/eng >/dev/null 2>&1 && o=$(tests/eng.sh $T/eng 2>&1) && ok "eng: loops run, time their steps and fail with typed errors" || bad "eng: $o"
+if o=$(./build-eng.sh $T/eng 2>&1) && o=$(tests/eng.sh $T/eng 2>&1); then ok "eng: loops run, time their steps and fail with typed errors"; else bad "eng: $(echo "$o" | tail -15)"; fi
 # serve path: the same journal through the real HTTP server (separate requests, arena freed in between) must end in the CLI's state hash
 P=$((8900 + $$ % 90)); $E fly-serve x y --port $P --peers $P >/dev/null 2>&1 & SP=$!
 n=0; while [ $n -lt 15 ]; do curl -s -m 2 -o /dev/null http://127.0.0.1:$P/ && break; n=$((n+1)); sleep 1; done
@@ -104,6 +104,8 @@ if [ -x "$DECOR" ]; then
     $DECOR compose games/flight/scenarios/$n.dec -o $T/dp-$n >/dev/null 2>&1
     python3 -c "import json,sys;a=json.load(open('$T/dp-$n/plan.json'))['instances'];b=json.load(open('games/flight/scenarios/plans/$n/plan.json'))['instances'];sys.exit(0 if a==b else 1)" && ok "decor recomposes games/flight/scenarios/$n.dec to the committed plan" || bad "committed plan for $n is stale: run games/flight/scenarios/compose.sh"
   done
+else
+  for n in land_spike air_spike; do skip "decor recomposes games/flight/scenarios/$n.dec to the committed plan" "the decor tool, github.com/javimosch/decor"; done
 fi
 # rigged humanoid: the SKN1 loads (22 bones, 13,020 vertices, 12 clips), a pose renders deterministically
 o=$($E skin-shot --clip walk --frame 8 --yaw 200 --team 1 -o $T/sk1.png); o2=$($E skin-shot --clip walk --frame 8 --yaw 200 --team 1 -o $T/sk2.png)

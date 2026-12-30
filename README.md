@@ -17,9 +17,11 @@ What is in the repo:
 
 ## Quick start
 
-Needs machin >= 0.153 on PATH, a C/C++ compiler, cmake, git, curl and python3. To get machin:
+Needs machin >= 0.153 on PATH, a C/C++ compiler, cmake, git, curl, python3 and the zlib and OpenSSL headers. On Debian or Ubuntu:
 
+    sudo apt install build-essential cmake git curl python3 zlib1g-dev libssl-dev
     curl -fsSL https://raw.githubusercontent.com/javimosch/machin/main/install.sh | sh
+    export PATH="$HOME/.local/bin:$PATH"     # where the installer puts machin
 
     git clone https://github.com/javimosch/machin-engine && cd machin-engine
     sh jolt/build-jolt.sh       # once: clones JoltPhysics v5.2.0 to ../jolt-src, builds ../jolt-build/libJolt.a

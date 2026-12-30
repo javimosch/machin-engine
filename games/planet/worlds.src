@@ -3,8 +3,9 @@
 //   kind 1 earth, 2 dry (red, mesas and dunes), 3 ice, 4 jungle.  world_use(kind, seed) switches; up to 8 worlds share the brick pool (each has
 //   its own range of brick codes).
 // Terrain: warped continents -> mountain belts -> ridged octaves (each octave is strong only where the coarser one is a ridge, so valleys stay
-// smooth) -> river valleys (contour lines of a noise) -> lakes (one possible lake per cell of a 6 x 256 x 256 grid, level = the lowest point of
+// smooth) -> river valleys (contour lines of a noise) -> lakes (one possible lake per cell of a 6 x LKN x LKN grid, level = the lowest point of
 // its rim). Climate: temperature = latitude + altitude + noise, moisture = latitude bands + noise; colours and plants are functions of both.
+// The game brings the radius PR(), the sun, the noise and the hooks of worlds_hooks.src.
 var g_wk = []int{0}
 var g_wseed = []int{0}
 var g_wslot = []int{0}
@@ -17,9 +18,10 @@ var g_wp = []float{}
 var g_lk = []float{}
 var g_lkw = []int{}
 var g_wn = []int{0}
+// a levelled building site: direction x, y, z, height, flat radius, radius where the land is untouched again (0 = no site)
+var g_site = []float{0.0, 0.0, 0.0, 0.0, 0.0, 0.0}
 
-func LKN() (r) { r = 256 }
-func LKS() (r) { r = 6 * 256 * 256 * 5 }
+func LKS() (r) { r = 6 * LKN() * LKN() * 5 }
 func WSLOTS() (r) { r = 8 }
 
 type WS struct {
@@ -69,8 +71,8 @@ func world_land(u, foot) (s) {
     x := V3{u.x, u.y, u.z}
     // bends of the ridges, 18 km and 5 km
     if foot < 20000.0 {
-        b1 := wn(u, 350.0, 12) * 0.0011
-        b2 := wn(u, 350.0, 13) * 0.0011
+        b1 := wn(u, 350.0 * WSC(), 12) * 0.0011 / WSC()
+        b2 := wn(u, 350.0 * WSC(), 13) * 0.0011 / WSC()
         x = V3{x.x + b1, x.y + b2, x.z - b1}
     }
     wgt := 1.0
@@ -81,7 +83,7 @@ func world_land(u, foot) (s) {
         if w <= 0.0 || i > 17 {
             go_on = 0
         } else {
-            n := wn(x, 6371000.0 / cell, 14 + i)
+            n := wn(x, PR() / cell, 14 + i)
             if i < 8 {
                 r := 1.0 - fabs(n) * 1.55
                 if r < 0.0 { r = 0.0 }
@@ -118,9 +120,10 @@ func world_land(u, foot) (s) {
     if h > 8.0 && g_wp[6] > 0.0 && foot < 900.0 {
         dm := world_dune(u, h, mk)
         if dm > 0.0 {
-            d1 := 1.0 - fabs(vn(u.x * 9000.0 + 5.0 * wn(u, 2500.0, 33), u.y * 3500.0, u.z * 9000.0)) * 1.7
+            k := WSC()
+            d1 := 1.0 - fabs(vn(u.x * 9000.0 * k + 5.0 * wn(u, 2500.0 * k, 33), u.y * 3500.0 * k, u.z * 9000.0 * k)) * 1.7
             if d1 < 0.0 { d1 = 0.0 }
-            h = h + dm * (55.0 * d1 * d1 + 0.25 * wn(u, 900000.0, 34) * fcl(6.0 / foot - 1.0, 0.0, 1.0))
+            h = h + dm * (55.0 * d1 * d1 + 0.25 * wn(u, 900000.0 * k, 34) * fcl(6.0 / foot - 1.0, 0.0, 1.0))
         }
     }
     s = WS{h, 0, mk}
@@ -136,15 +139,32 @@ func world_dune(u, h, mk) (d) {
     }
 }
 
+func site_dist(u) (d) {
+    dx := u.x - g_site[0]
+    dy := u.y - g_site[1]
+    dz := u.z - g_site[2]
+    d = sqrt(dx * dx + dy * dy + dz * dz) * PR()
+}
+
 // full terrain: h = the surface (water surfaces included), w = 1 fresh water. The sea is h <= 0
 func world_at(u, foot) (s) {
+    s = world_wild(u, foot)
+    if g_site[5] > 0.0 {
+        d := site_dist(u)
+        if d < g_site[5] {
+            s = WS{fmix(g_site[3], s.h, sstep(g_site[4], g_site[5], d)), s.w, s.mk}
+            if d < g_site[4] { s = WS{s.h, 0, s.mk} }
+        }
+    }
+}
+func world_wild(u, foot) (s) {
     s = world_land(u, foot)
     if s.h <= 0.0 || foot > 4000.0 { return }
     // rivers: the zero line of a noise, bent by finer octaves; only in the lowlands
     if s.mk < 0.3 && g_wp[3] > 0.0 - 0.3 {
-        n := wn(u, 62.0, 36) + 0.35 * wn(u, 250.0, 37)
+        n := wn(u, 62.0 * WSC(), 36) + 0.35 * wn(u, 250.0 * WSC(), 37)
         if fabs(n) < 0.16 {
-            n = n + 0.05 * wn(u, 1500.0, 38) + 0.012 * wn(u, 7000.0, 39)
+            n = n + 0.05 * wn(u, 1500.0 * WSC(), 38) + 0.012 * wn(u, 7000.0 * WSC(), 39)
             d := fabs(n) * 60000.0
             k := (1.0 - sstep(0.12, 0.3, s.mk)) * (1.0 - sstep(500.0, 900.0, s.h))
             if d < 3500.0 && k > 0.0 {
@@ -163,9 +183,9 @@ func world_at(u, foot) (s) {
     }
     // lakes
     fc := face_of(u)
-    ci := clampi(int((fc.a + 1.0) * 128.0), 0, 255)
-    cj := clampi(int((fc.b + 1.0) * 128.0), 0, 255)
-    o := (g_wslot[0] - 1) * LKS() + ((fc.face * 256 + cj) * 256 + ci) * 5
+    ci := clampi(int((fc.a + 1.0) * float(LKN()) * 0.5), 0, LKN() - 1)
+    cj := clampi(int((fc.b + 1.0) * float(LKN()) * 0.5), 0, LKN() - 1)
+    o := (g_wslot[0] - 1) * LKS() + ((fc.face * LKN() + cj) * LKN() + ci) * 5
     rad := g_lk[o + 4]
     if rad > 0.0 {
         dx := u.x - g_lk[o]
@@ -173,7 +193,7 @@ func world_at(u, foot) (s) {
         dz := u.z - g_lk[o + 2]
         t := sqrt(dx * dx + dy * dy + dz * dz) * PR() / rad
         if t < 1.7 {
-            t = t * (1.0 + 0.26 * wn(u, 1500.0, 40) + 0.07 * wn(u, 6000.0, 41))
+            t = t * (1.0 + 0.26 * wn(u, 1500.0 * WSC(), 40) + 0.07 * wn(u, 6000.0 * WSC(), 41))
             if t < 1.3 {
                 lv := g_lk[o + 3]
                 tg := lv + (t - 0.75) * rad * 0.05
@@ -192,7 +212,7 @@ func world_at(u, foot) (s) {
 // how far from a river line, in noise units (60 km each); the same noise as in world_at
 func river_n(u) (d) {
     d = 1.0
-    if g_wp[3] > 0.0 - 0.3 { d = fabs(wn(u, 62.0, 36) + 0.35 * wn(u, 250.0, 37) + 0.05 * wn(u, 1500.0, 38) + 0.012 * wn(u, 7000.0, 39)) }
+    if g_wp[3] > 0.0 - 0.3 { d = fabs(wn(u, 62.0 * WSC(), 36) + 0.35 * wn(u, 250.0 * WSC(), 37) + 0.05 * wn(u, 1500.0 * WSC(), 38) + 0.012 * wn(u, 7000.0 * WSC(), 39)) }
 }
 
 func world_height(u, foot) (h) {
@@ -209,20 +229,20 @@ func world_temp(u, h) (t) {
 
 func world_moist(u) (m) {
     y := fabs(u.y)
-    m = fcl(0.52 + 0.17 * cos(y * 7.4) + 0.55 * wn(u, 3.3, 43) + 0.25 * wn(u, 12.0, 44) + 0.12 * wn(u, 55.0, 45) + g_wp[3], 0.0, 1.0)
+    m = fcl(0.52 + 0.17 * wcos(y * 7.4) + 0.55 * wn(u, 3.3, 43) + 0.25 * wn(u, 12.0, 44) + 0.12 * wn(u, 55.0, 45) + g_wp[3], 0.0, 1.0)
 }
 
 // lake cells of one face for the current world (a worker)
 func lake_worker(slot, seed, face, ch) {
     j := 0
-    while j < 256 {
+    while j < LKN() {
         arena {
             i := 0
-            while i < 256 {
-                o := (slot - 1) * LKS() + ((face * 256 + j) * 256 + i) * 5
+            while i < LKN() {
+                o := (slot - 1) * LKS() + ((face * LKN() + j) * LKN() + i) * 5
                 g_lk[o + 4] = 0.0
                 if hv(i + face * 1000, j, seed * 3 + 501) > 0.1 {
-                    du := 2.0 / 256.0
+                    du := 2.0 / float(LKN())
                     a := 0.0 - 1.0 + du * (float(i) + 0.5 + 0.08 * hv(i, j + face * 1000, 502))
                     b := 0.0 - 1.0 + du * (float(j) + 0.5 + 0.08 * hv(i, j + face * 1000, 503))
                     c := face_dir(face, a, b)
@@ -254,7 +274,7 @@ func lake_worker(slot, seed, face, ch) {
                         k := 0
                         while k < 10 {
                             an := float(k) * 0.6283
-                            p := vnorm(vadd(c, vadd(vmul(e, cos(an) * rad * 1.05 / PR()), vmul(n, sin(an) * rad * 1.05 / PR()))))
+                            p := vnorm(vadd(c, vadd(vmul(e, wcos(an) * rad * 1.05 / PR()), vmul(n, wsin(an) * rad * 1.05 / PR()))))
                             q := world_land(p, 1500.0)
                             if q.h < lo { lo = q.h }
                             hi = hi + q.h * 0.1
@@ -365,7 +385,7 @@ func world_rock() (c) {
 func wgrain(u, cell, o, sp) (r) {
     r = 0.0
     w := fcl(1.6 * cell / sp - 0.8, 0.0, 1.0)
-    if w > 0.0 { r = wn(u, 6371000.0 / cell, o) * w }
+    if w > 0.0 { r = wn(u, PR() / cell, o) * w }
 }
 
 // ground colour. slope = 1 - cos(angle); far = 1: forests are painted (splats bigger than trees)
@@ -425,8 +445,12 @@ type Flora struct {
 func flora(u, h, t, m, slope, sp) (f) {
     dry := 1.0 - sstep(0.12, 0.26, slope)
     // clearings
-    cl := sstep(0.0 - 0.42, 0.05, wn(u, 6371000.0 / 520.0, 47) + 0.4 * wgrain(u, 130.0, 46, sp)) * dry
+    cl := sstep(0.0 - 0.42, 0.05, wn(u, PR() / 520.0, 47) + 0.4 * wgrain(u, 130.0, 46, sp)) * dry
     if h < 4.0 { cl = 0.0 }
+    if g_site[5] > 0.0 && site_dist(u) < g_site[4] {
+        cl = 0.0
+        dry = 0.0
+    }
     f = Flora{0.80 * cl * sstep(0.0 - 3.5, 0.5, t) * (1.0 - sstep(8.0, 13.0, t)) * sstep(0.28, 0.48, m), 0.72 * cl * sstep(6.0, 10.0, t) * (1.0 - sstep(18.0, 23.0, t)) * sstep(0.40, 0.60, m), 0.85 * cl * sstep(17.0, 22.0, t) * sstep(0.52, 0.72, m), 0.10 * dry * sstep(14.0, 19.0, t) * sstep(0.18, 0.32, m) * (1.0 - sstep(0.52, 0.66, m)), 0.22 * dry * sstep(3.0, 9.0, t) * sstep(0.10, 0.24, m) * (1.0 - sstep(0.42, 0.6, m)), 0.07 * dry * sstep(13.0, 18.0, t) * (1.0 - sstep(0.20, 0.34, m)) * sstep(0.02, 0.10, m)}
 }
 
@@ -438,7 +462,6 @@ func WTJUN() (c) { c = V3{0.050, 0.175, 0.040} }
 // of n splats (this is number `part`): more, smaller splats
 func emit_plant(kind, gp, u, ht, n, part, parts, a, snow, b0, cnt0) (cnt) {
     cnt = cnt0
-    sd := sun_dir()
     ref := V3{0.0, 1.0, 0.0}
     if fabs(u.y) > 0.999 { ref = V3{1.0, 0.0, 0.0} }
     e := vnorm(vcross(ref, u))
@@ -465,11 +488,11 @@ func emit_plant(kind, gp, u, ht, n, part, parts, a, snow, b0, cnt0) (cnt) {
         // bark: splats around the stem, lighter towards the sun, in vertical streaks
         ta := hv(a, q * 16 + part, 62) * 3.14159265
         bd := vadd(vmul(e, cos(ta)), vmul(no, sin(ta)))
-        l := 0.24 + 0.34 * fcl(vdot(bd, sd) + 0.25, 0.0, 1.0) + 0.05 * hv(a, int(ta * 5.0), 60)
+        tone := 0.05 * hv(a, int(ta * 5.0), 60)
         if parts == 1 {
-            put_splat(b0 + cnt, p, V3{0.24 * l, 0.17 * l, 0.11 * l}, fmax(tw, th / float(nt) * 0.55))
+            lit_bark(b0 + cnt, p, bd, tone, fmax(tw, th / float(nt) * 0.55))
         } else {
-            put_splat(b0 + cnt, vadd(p, vmul(bd, tw * 0.62)), V3{0.24 * l, 0.17 * l, 0.11 * l}, fmax(tw * 0.42, th / float(nt * parts) * 1.1))
+            lit_bark(b0 + cnt, vadd(p, vmul(bd, tw * 0.62)), bd, tone, fmax(tw * 0.42, th / float(nt * parts) * 1.1))
         }
         cnt = cnt + 1
         q = q + 1
@@ -586,14 +609,9 @@ func emit_plant(kind, gp, u, ht, n, part, parts, a, snow, b0, cnt0) (cnt) {
         if kind == 4 { pb = top }
         p := vadd(pb, vadd(vmul(e, o.x), vadd(vmul(no, o.z), vmul(u, o.y))))
         nw := vnorm(vadd(vmul(e, nr.x), vadd(vmul(no, nr.z), vmul(u, nr.y))))
-        ndl := fcl(vdot(nw, sd) * 0.8 + 0.2, 0.0, 1.0)
-        term := sstep(0.0 - 0.12, 0.12, vdot(u, sd))
-        l := ndl * term * 1.30 * fmin(occ * 1.25, 1.0)
-        am := (0.12 + 0.10 * term) * occ
-        tone := 0.82 + 0.36 * h3
-        c := vmul(base, tone)
+        c := vmul(base, 0.82 + 0.36 * h3)
         if snow > 0.0 && up > 0.35 { c = cmix(c, V3{0.85, 0.88, 0.95}, snow) }
-        put_splat(b0 + cnt, p, V3{c.x * (l + am * 0.8), c.y * (l * 0.96 + am), c.z * (l * 0.85 + am * 1.35)}, sr * (0.8 + 0.4 * h2))
+        lit_leaf(b0 + cnt, p, c, nw, u, occ, sr * (0.8 + 0.4 * h2))
         cnt = cnt + 1
         q = q + 1
     }
@@ -657,7 +675,7 @@ func fill_brick_world(face, lv, ix, iz, start) {
         gs[k] = 1.0
         k = k + 1
     }
-    if lv >= 18 { plant_shadows(face, lv, ix, iz, sp, gh, gw, gs, tc, mc, u0, v0, du, uc) }
+    if lv + WLS() >= 18 { plant_shadows(face, lv + WLS(), ix, iz, sp, gh, gw, gs, tc, mc, u0, v0, du, uc) }
     k = 1
     while k <= n {
         j := 1
@@ -729,11 +747,10 @@ func fill_brick_world(face, lv, ix, iz, start) {
                 cv := ((gh[i - 1] + gh[i + 1] + gh[i - m] + gh[i + m]) * 0.25 - h) / sp
                 ao = fcl(1.0 - cv * 1.6, 0.62, 1.15)
             }
-            ndl := fcl(vdot(nrm, sd), 0.0, 1.0)
-            if h > 0.0 && ndl > 0.0 {
+            vis := 1.0
+            if h > 0.0 && vdot(nrm, sd) > 0.0 {
                 bi := ((k - 1) / bst) * 16 + (j - 1) / bst
                 if vsb[bi] < 0.0 {
-                    vis := 1.0
                     st := sp * 2.5 + 3.0
                     sk := 0
                     while sk < smax && vis > 0.0 {
@@ -749,21 +766,15 @@ func fill_brick_world(face, lv, ix, iz, start) {
                     }
                     vsb[bi] = vis
                 }
-                ndl = ndl * vsb[bi]
+                vis = vsb[bi]
             }
-            term := sstep(0.0 - 0.12, 0.12, vdot(u, sd))
-            su2 := ndl * term * 1.30 * gs[(k - 1) * 32 + j - 1]
-            amb := (0.42 + 0.42 * term) * ao
-            su2 = su2 * (0.55 + 0.45 * fmin(ao, 1.0))
-            sgn := 1.0
-            if water == 1 { sgn = 0.0 - 1.0 }
             si := start + (k - 1) * n + (j - 1)
-            put_splat(si, vadd(p, vmul(u, lift)), V3{sgn * col.x * (su2 + 0.11 * amb), sgn * col.y * (0.95 * su2 + 0.15 * amb), sgn * col.z * (0.84 * su2 + 0.23 * amb)}, sp * 0.8 / fcl(nu, 0.35, 1.0))
+            lit_ground(si, vadd(p, vmul(u, lift)), col, nrm, u, vis, gs[(k - 1) * 32 + j - 1], ao, water, sp * 0.8 / fcl(nu, 0.35, 1.0))
             j = j + 1
         }
         k = k + 1
     }
-    world_plants(face, lv, ix, iz, start, sp, gp, gh, gw, tc, mc, u0, v0, du)
+    world_plants(face, lv + WLS(), ix, iz, start, sp, gp, gh, gw, tc, mc, u0, v0, du)
     }
 }
 
@@ -821,7 +832,7 @@ func plant_at(face, cx, cz, h, slope, tc, mc) (p) {
         return
     }
     x = x - fl.cac
-    if x < 0.03 + 0.22 * sstep(0.03, 0.12, slope) { p = Pl{8, 0.5 + 2.6 * siz * siz * siz, pa, pb} }
+    if x < 0.03 + 0.22 * sstep(0.03, 0.12, slope) && (g_site[5] <= 0.0 || site_dist(face_dir(face, pa, pb)) > g_site[4]) { p = Pl{8, 0.5 + 2.6 * siz * siz * siz, pa, pb} }
 }
 
 // the plant of a cell judged from the terrain itself (bricks smaller than a cell must all come to the same answer)
@@ -854,6 +865,7 @@ func grid_slope(gh, m, jx, jz, sp) (s) {
     s = 1.0 - 1.0 / sqrt(1.0 + s1 * s1 + s2 * s2)
 }
 
+// (from here on lv counts as on a 6371 km planet: level 20 = one cell of plants per brick)
 // shadows of the plants on the ground of a brick with splats under 1.6 m: gs[k * 32 + j] = the light that is left
 func plant_shadows(face, lv, ix, iz, sp, gh, gw, gs, tc, mc, u0, v0, du, uc) {
     m := SPN() + 3
@@ -1043,7 +1055,6 @@ func world_plants(face, lv, ix, iz, start, sp, gp, gh, gw, tc, mc, u0, v0, du) {
 func world_grass(lv, ix, iz, sp, gp, gh, gw, tc, mc, b0, cnt0) (cnt) {
     cnt = cnt0
     m := SPN() + 3
-    sd := sun_dir()
     q := 0
     while q < 200 && cnt + 4 < TSLOT() {
         // tufts of five blades
@@ -1056,17 +1067,19 @@ func world_grass(lv, ix, iz, sp, gp, gh, gw, tc, mc, b0, cnt0) (cnt) {
         h := gh[g]
         t := tc - 6.3 * h / 1000.0
         sl := fabs(gh[g + 1] - h) + fabs(gh[g + m] - h)
-        if h > 6.0 && gw[g] == 0 && t > 0.5 && sl < sp * 0.8 {
-            p := V3{gp[g * 3], gp[g * 3 + 1], gp[g * 3 + 2]}
+        p := V3{gp[g * 3], gp[g * 3 + 1], gp[g * 3 + 2]}
+        // nothing grows in the middle of a building site
+        bare := 0
+        if g_site[5] > 0.0 && site_dist(vnorm(p)) < g_site[4] * 0.6 { bare = 1 }
+        if h > 6.0 && gw[g] == 0 && t > 0.5 && sl < sp * 0.8 && bare == 0 {
             ex := V3{gp[g * 3 + 3] - p.x, gp[g * 3 + 4] - p.y, gp[g * 3 + 5] - p.z}
             ez := V3{gp[(g + m) * 3] - p.x, gp[(g + m) * 3 + 1] - p.y, gp[(g + m) * 3 + 2] - p.z}
             p = vadd(p, vadd(vmul(ex, fx - float(jx)), vmul(ez, fz - float(jz))))
             u := vnorm(p)
-            pt := wn(u, 6371000.0 / 5.0, 47)
+            pt := wn(u, PR() / 5.0, 47)
             if pt + mc * 1.3 > 0.45 {
                 c := vmul(world_biome(t, fcl(mc + pt * 0.1, 0.0, 1.0)), 1.05 + 0.45 * hv(ix + q, iz, 73))
                 tall := (0.14 + 0.26 * (hv(ix, iz + q, 74) * 0.5 + 0.5)) * (0.7 + 0.6 * pt)
-                l := fcl(vdot(u, sd), 0.0, 1.0) * 1.15 + 0.12
                 fl := 0
                 if q % 5 == 0 && mc > 0.4 && t > 5.0 && hv(ix + q * 5, iz, 75) > 0.70 { fl = 1 }
                 bx := hv(ix + q, iz * 5, 79) * 0.5
@@ -1074,16 +1087,18 @@ func world_grass(lv, ix, iz, sp, gp, gh, gw, tc, mc, b0, cnt0) (cnt) {
                 k := 0
                 while k < 4 {
                     s := float(k) * 0.333
-                    cc := vmul(c, l * (0.50 + 0.65 * s))
+                    cc := c
+                    kd := 0.50 + 0.65 * s
                     rr := 0.020 - 0.010 * s
                     if k == 3 && fl == 1 {
-                        cc = V3{0.75 * l, 0.62 * l, 0.12 * l}
-                        if hv(ix, iz + q * 5, 76) > 0.0 { cc = V3{0.70 * l, 0.68 * l, 0.74 * l} }
+                        cc = V3{0.75, 0.62, 0.12}
+                        kd = 1.0
+                        if hv(ix, iz + q * 5, 76) > 0.0 { cc = V3{0.70, 0.68, 0.74} }
                         rr = 0.026
                     }
                     if lv == 21 { rr = rr * 1.5 }
                     // blades bend outwards
-                    put_splat(b0 + cnt, vadd(p, vadd(vmul(u, tall * s), vadd(vmul(ex, bx * s * s * tall / sp), vmul(ez, bz * s * s * tall / sp)))), cc, rr)
+                    lit_blade(b0 + cnt, vadd(p, vadd(vmul(u, tall * s), vadd(vmul(ex, bx * s * s * tall / sp), vmul(ez, bz * s * s * tall / sp)))), cc, u, kd, rr)
                     cnt = cnt + 1
                     k = k + 1
                 }
@@ -1133,7 +1148,7 @@ func world_place(kind, turn) (b) {
         u := vnorm(V3{hv(q, turn, 81), hv(q, turn, 82), hv(q, turn, 83)})
         up := vdot(u, sd)
         if kind == 3 {
-            o := (g_wslot[0] - 1) * LKS() + (ih(q, turn, 84) % (6 * 256 * 256)) * 5
+            o := (g_wslot[0] - 1) * LKS() + (ih(q, turn, 84) % (6 * LKN() * LKN())) * 5
             if g_lk[o + 4] > 1500.0 {
                 u = V3{g_lk[o], g_lk[o + 1], g_lk[o + 2]}
                 up = vdot(u, sd)

@@ -146,10 +146,15 @@ func brick_reserve(l, ix, iz) (start) {
     }
 }
 
+// fill_brick as a stored value: the compiler checks a named function anew on every call path that leads to it, a stored one once. Named, the
+// brick code (the heaviest there is) took a build of games/planet to 9.6 GB
+var g_ff = []func{}
+
 func fill_worker(t, nt, ch) {
+    f := g_ff[0]
     q := t
     while q < g_np[0] {
-        fill_brick(g_pl[q], g_pix[q], g_piz[q], g_pst[q])
+        f(g_pl[q], g_pix[q], g_piz[q], g_pst[q])
         q = q + nt
     }
     ch <- 1
@@ -157,25 +162,18 @@ func fill_worker(t, nt, ch) {
 
 // fill every pending brick, on nt threads (the result does not depend on nt: each brick is a pure function of its key)
 func fill_pending() {
+    if g_np[0] == 0 { return }
     nt := g_thr[0]
-    if nt <= 1 || g_np[0] < 2 {
-        q := 0
-        while q < g_np[0] {
-            fill_brick(g_pl[q], g_pix[q], g_piz[q], g_pst[q])
-            q = q + 1
-        }
-    } else {
-        ch := make(chan int)
-        t := 0
-        while t < nt {
-            go fill_worker(t, nt, ch)
-            t = t + 1
-        }
-        t = 0
-        while t < nt {
-            dn := <-ch
-            t = t + 1
-        }
+    if nt < 1 || g_np[0] < 2 { nt = 1 }
+    ch := make(chan int)
+    t := 0
+    while t < nt && g_np[0] > 0 {
+        go fill_worker(t, nt, ch)
+        t = t + 1
+    }
+    while t > 0 {
+        dn := <-ch
+        t = t - 1
     }
     g_np[0] = 0
 }
@@ -185,6 +183,7 @@ func TOT() (r) { r = NB() * 1024 + EXTRA() }
 // allocate the pools once
 func pool_init() {
     if len(g_r) == 0 {
+        g_ff = []func{func(l, ix, iz, start) { fill_brick(l, ix, iz, start) }}
         g_p = make([]float, TOT() * 3)
         g_c = make([]float, TOT() * 3)
         g_r = make([]float, TOT())

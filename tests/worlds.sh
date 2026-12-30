@@ -6,7 +6,7 @@ cd "$(dirname "$0")/.."
 D=$(mktemp -d "${TMPDIR:-/tmp}/worlds.XXXXXX"); srv=; trap '[ -n "$srv" ] && kill $srv 2>/dev/null; rm -rf "$D"' EXIT; trap 'exit 1' TERM INT
 CORE="engine/06_util.src engine/10_png.src engine/20_soft.src engine/104_font.src engine/splat/00_base.src engine/splat/10_pool.src engine/splat/20_draw.src engine/splat/30_trace.src"
 P=games/planet
-machin encode $CORE $P/planet.src $P/chart.src $P/cube.src $P/trees.src $P/worlds.src $P/real.src $P/earth.src $P/serve.src $P/cli.src > "$D/w.mfl" || exit 1
+machin encode $CORE $P/planet.src $P/chart.src $P/cube.src $P/trees.src $P/worlds_hooks.src $P/worlds.src $P/real.src $P/earth.src $P/serve.src $P/cli.src > "$D/w.mfl" || exit 1
 # ./planet is used as it is when it is newer than every source; the bounds-checked copy is always built
 cp "$D/w.mfl" "$D/s.mfl"
 if [ -x planet ] && [ -z "$(find $CORE $P/*.src -newer planet)" ]; then cp planet "$D/fast"

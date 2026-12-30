@@ -1,0 +1,155 @@
+// planet desktop app (Windows): a native window, software rendered on the CPU only (no GPU, no GL), splat renderer on all cores.
+// Keys: W A S D move, Space / C up / down, Shift fast, arrows or mouse (click to capture, Esc to release) look,
+// 1..8 number of threads, H help, P save a PNG, Esc twice or the window button quits.
+extern "ps" {
+    header "win_shim.h"
+    cflags "-Ispikes/planet"
+    link "user32"
+    link "gdi32"
+    fn ps_open(i32, i32, string) i32
+    fn ps_poll() i32
+    fn ps_blit(ptr, i32, i32)
+    fn ps_key(i32) i32
+    fn ps_dx() i32
+    fn ps_dy() i32
+    fn ps_capture(i32)
+    fn ps_captured() i32
+    fn ps_cpus() i32
+    fn ps_title(string)
+    fn ps_sleep(i32)
+    fn ps_focused() i32
+}
+
+func kd(vk) (r) {
+    r = 0
+    if ps_key(vk) != 0 { r = 1 }
+}
+
+func main() {
+    a := args()
+    chart_init()
+    ncpu := ps_cpus()
+    thr := ncpu
+    k := 0
+    while k + 1 < len(a) {
+        if a[k] == "--threads" { thr = parse_int(a[k + 1]) }
+        k = k + 1
+    }
+    selftest := parse_int(popt(a, "--selftest", "0"))
+    g_thr[0] = thr
+    if ps_open(1408, 768, "Planet splats") == 0 {
+        println("window creation failed")
+        exit(2)
+    }
+    println("window ok, cpus=" + str(ncpu) + " threads=" + str(thr))
+    w := 352
+    h := 192
+    f := canvas_new(w, h)
+    raw := alloc(w * h * 4)
+    x := 0
+    z := 0
+    ag := 1800
+    yaw := 3000
+    pit := 0 - 300
+    help := 1
+    last := now_ms()
+    fpsT := last
+    frames := 0
+    fps := 0.0
+    sms := 0
+    shots := 0
+    shown := 0
+    prevEsc := 0
+    prevNum := 0
+    total := 0
+    while ps_poll() != 0 {
+        fstart := now_ms()
+        now := fstart
+        dt := float(now - last) / 1000.0
+        last = now
+        if dt > 0.25 { dt = 0.25 }
+        // keys 1..8 set the number of threads (the picture does not change, only the speed)
+        n := 0
+        kk := 1
+        while kk <= 8 {
+            if kd(48 + kk) == 1 { n = kk }
+            kk = kk + 1
+        }
+        if n > 0 && n != prevNum { g_thr[0] = n }
+        prevNum = n
+        escd := kd(27)
+        if escd == 1 && prevEsc == 0 && ps_captured() != 0 { ps_capture(0) }
+        prevEsc = escd
+        if kd(72) == 1 { help = 0 }
+        fast := 1
+        if kd(16) == 1 { fast = 4 }
+        agm := float(ag) / 1000.0
+        v := 4.0
+        if agm > 25.0 { v = agm * 0.7 }
+        v = v * float(fast)
+        yaw = (yaw + ps_dx() * 15 + 36000) % 36000
+        pit = pit - ps_dy() * 15
+        if kd(37) == 1 { yaw = (yaw - int(9000.0 * dt) + 36000) % 36000 }
+        if kd(39) == 1 { yaw = (yaw + int(9000.0 * dt)) % 36000 }
+        if kd(38) == 1 { pit = pit + int(6000.0 * dt) }
+        if kd(40) == 1 { pit = pit - int(6000.0 * dt) }
+        if pit > 8900 { pit = 8900 }
+        if pit < 0 - 8900 { pit = 0 - 8900 }
+        yr := float(yaw) / 100.0 * 3.14159265 / 180.0
+        fw := float(kd(87) - kd(83))
+        sd := float(kd(68) - kd(65))
+        dn := (fw * cos(yr) - sd * sin(yr)) * v * dt
+        de := (fw * sin(yr) + sd * cos(yr)) * v * dt
+        z = z + int(dn * 1000.0)
+        x = x + int(de * 1000.0)
+        up := float(kd(32) - kd(67))
+        rate := agm * 0.9
+        if rate < 3.0 { rate = 3.0 }
+        if fast > 1 { rate = rate * 3.0 }
+        ag = ag + int(up * rate * dt * 1000.0)
+        if ag < 300 { ag = 300 }
+        if ag > 4000000 { ag = 4000000 }
+        cam := state_cam(x, z, ag, yaw, pit)
+        t0 := now_ms()
+        sv := splat_frame(cam, f, w, h)
+        sms = now_ms() - t0
+        // HUD
+        if help == 1 {
+            draw_text(f, 4, 4, "HEIGHT " + str(ag / 1000) + " M   FPS " + str(int(fps)) + "   " + str(sms) + " MS   THREADS " + str(g_thr[0]) + "/" + str(ncpu), rgb(255, 255, 255), 1, 255)
+            draw_text(f, 4, 182, "WASD MOVE  SPACE/C UP/DOWN  SHIFT FAST  CLICK=MOUSE LOOK  1-8 THREADS  H HIDE", rgb(230, 230, 230), 1, 255)
+        }
+        i := 0
+        while i < w * h {
+            poke_i32(raw, i * 4, f.px[i])
+            i = i + 1
+        }
+        ps_blit(raw, w, h)
+        frames = frames + 1
+        total = total + 1
+        tn := now_ms()
+        if tn - fpsT >= 500 {
+            fps = float(frames) * 1000.0 / float(tn - fpsT)
+            frames = 0
+            fpsT = tn
+            ps_title("Planet splats  " + str(int(fps)) + " fps  " + str(sms) + " ms  " + str(g_thr[0]) + " threads  height " + str(ag / 1000) + " m")
+        }
+        if kd(80) == 1 && shown == 0 {
+            shots = shots + 1
+            write_file_bytes("planet-shot-" + str(shots) + ".png", png_bytes(w, h, f.px))
+            shown = 1
+        }
+        if kd(80) == 0 { shown = 0 }
+        // cap at 60 fps, and idle (10 fps) when the window is not the foreground one: the threads are used when needed, not burned
+        el := now_ms() - fstart
+        if selftest == 0 {
+            tgt := 16
+            if ps_focused() == 0 { tgt = 100 }
+            if el < tgt { ps_sleep(tgt - el) }
+        }
+        if selftest > 0 && total >= selftest {
+            println("selftest frames=" + str(total) + " last_fps=" + str(int(fps)) + " last_ms=" + str(sms) + " hash=" + frame_hash(f) + " bricks=" + str(sv.bricks) + " splats=" + str(len(g_r)))
+            return
+        }
+    }
+    println("closed")
+}

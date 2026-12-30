@@ -71,9 +71,8 @@ func land_albedo(u, h, slope, foot) (col) {
 
 func brick_key(l, ix, iz) (k) { k = ((l * 4194304 + ix + 2097152) * 4194304) + iz + 2097152 }
 
-// generate the splats of a brick; returns the index of its first splat
-func gen_brick(l, ix, iz) (start) {
-    start = len(g_r)
+// generate the splats of a brick into the slots reserved for it
+func fill_brick(l, ix, iz, start) {
     n := SPN()
     sp := 0.05
     q := 0
@@ -154,20 +153,29 @@ func gen_brick(l, ix, iz) (start) {
             lr := 1.0 * (ndl * term * 1.25 * 1.0 + 0.10 * (0.45 + 0.3 * term))
             lg := 0.95 * (ndl * term * 1.25) + 0.14 * (0.45 + 0.3 * term)
             lb := 0.85 * (ndl * term * 1.25) + 0.22 * (0.45 + 0.3 * term)
-            g_p = append(g_p, p.x)
-            g_p = append(g_p, p.y)
-            g_p = append(g_p, p.z)
-            g_c = append(g_c, col.x * lr)
-            g_c = append(g_c, col.y * lg)
-            g_c = append(g_c, col.z * lb)
-            g_r = append(g_r, sp * 0.8 / fcl(nu, 0.35, 1.0))
+            ox := (start + (k - 1) * n + (j - 1)) * 3
+            g_p[ox] = p.x
+            g_p[ox + 1] = p.y
+            g_p[ox + 2] = p.z
+            g_c[ox] = col.x * lr
+            g_c[ox + 1] = col.y * lg
+            g_c[ox + 2] = col.z * lb
+            g_r[start + (k - 1) * n + (j - 1)] = sp * 0.8 / fcl(nu, 0.35, 1.0)
             j = j + 1
         }
         k = k + 1
     }
 }
 
-func brick_get(l, ix, iz) (start) {
+
+// pending bricks of the frame: reserved (indices and table slot assigned in order, serially), filled afterwards (possibly in parallel)
+var g_pl = []int{}
+var g_pix = []int{}
+var g_piz = []int{}
+var g_pst = []int{}
+var g_thr = []int{1}
+
+func brick_reserve(l, ix, iz) (start) {
     key := brick_key(l, ix, iz)
     slot := ((key % 1000003) * 40503 + (key / 1000003) % 65521) & 65535
     found := 0
@@ -178,10 +186,25 @@ func brick_get(l, ix, iz) (start) {
             start = g_bs[slot]
             found = 1
         } else if kk < 0 {
-            start = gen_brick(l, ix, iz)
+            start = len(g_r)
+            i := 0
+            while i < SPN() * SPN() {
+                g_p = append(g_p, 0.0)
+                g_p = append(g_p, 0.0)
+                g_p = append(g_p, 0.0)
+                g_c = append(g_c, 0.0)
+                g_c = append(g_c, 0.0)
+                g_c = append(g_c, 0.0)
+                g_r = append(g_r, 0.0)
+                i = i + 1
+            }
             g_bk[slot] = key
             g_bs[slot] = start
             g_nbrick[0] = g_nbrick[0] + 1
+            g_pl = append(g_pl, l)
+            g_pix = append(g_pix, ix)
+            g_piz = append(g_piz, iz)
+            g_pst = append(g_pst, start)
             found = 1
         } else {
             slot = (slot + 1) & 65535
@@ -189,8 +212,44 @@ func brick_get(l, ix, iz) (start) {
     }
 }
 
-func draw_run(cam, ib, zb, w, h, th, tv, foc, dens, hz, st, cnt) (drawn) {
-    drawn = 0
+func fill_worker(t, nt, ch) {
+    q := t
+    while q < len(g_pl) {
+        fill_brick(g_pl[q], g_pix[q], g_piz[q], g_pst[q])
+        q = q + nt
+    }
+    ch <- 1
+}
+
+// fill every pending brick, on nt threads (the result does not depend on nt: each brick is a pure function of its key)
+func fill_pending() {
+    nt := g_thr[0]
+    if nt <= 1 || len(g_pl) < 2 {
+        q := 0
+        while q < len(g_pl) {
+            fill_brick(g_pl[q], g_pix[q], g_piz[q], g_pst[q])
+            q = q + 1
+        }
+    } else {
+        ch := make(chan int)
+        t := 0
+        while t < nt {
+            go fill_worker(t, nt, ch)
+            t = t + 1
+        }
+        t = 0
+        while t < nt {
+            dn := <-ch
+            t = t + 1
+        }
+    }
+    g_pl = []int{}
+    g_pix = []int{}
+    g_piz = []int{}
+    g_pst = []int{}
+}
+
+func draw_run(cam, ib, zb, ob, w, h, th, tv, foc, st, cnt) {
     e := st
     while e < st + cnt {
         px := g_p[e * 3] - cam.pos.x
@@ -208,10 +267,10 @@ func draw_run(cam, ib, zb, w, h, th, tv, foc, dens, hz, st, cnt) (drawn) {
                     xi := int(sx)
                     yy2 := int(sy)
                     if xi >= 0 && xi < w && yy2 >= 0 && yy2 < h {
-                        if zc < zb[yy2 * w + xi] {
-                            zb[yy2 * w + xi] = zc
-                            ib[yy2 * w + xi] = e
-                            drawn = drawn + 1
+                        k := ob + yy2 * w + xi
+                        if zc < zb[k] || (zc == zb[k] && e < ib[k]) {
+                            zb[k] = zc
+                            ib[k] = e
                         }
                     }
                 } else {
@@ -231,23 +290,22 @@ func draw_run(cam, ib, zb, w, h, th, tv, foc, dens, hz, st, cnt) (drawn) {
                         while xq <= xb {
                             ddx := float(xq) + 0.5 - sx
                             if ddx * ddx + ddy * ddy <= r2 {
-                                if zc < zb[yq * w + xq] {
-                                    zb[yq * w + xq] = zc
-                                    ib[yq * w + xq] = e
+                                k := ob + yq * w + xq
+                                if zc < zb[k] || (zc == zb[k] && e < ib[k]) {
+                                    zb[k] = zc
+                                    ib[k] = e
                                 }
                             }
                             xq = xq + 1
                         }
                         yq = yq + 1
                     }
-                    drawn = drawn + 1
                 }
             }
         }
         e = e + 1
     }
 }
-
 
 // trees: one cell per 12 m of the chart; a trunk of 12 splats and a canopy of up to ~150, cached like bricks (an empty cell is cached too)
 var g_tk = []int{}
@@ -364,8 +422,10 @@ func fmax(a, b) (r) {
     if b > a { r = b }
 }
 
-func draw_trees(cam, f, zb, w, h, th, tv, foc, dens, hz, cpx, cpz, clr) (drawn) {
-    drawn = 0
+var g_rs = []int{}
+var g_rc = []int{}
+
+func plan_trees(cam, w, h, th, cpx, cpz, clr) {
     cs := 12.0
     rr := 300.0
     cx0 := int(floor((cpx - rr) / cs))
@@ -399,7 +459,8 @@ func draw_trees(cam, f, zb, w, h, th, tv, foc, dens, hz, cpx, cpz, clr) (drawn) 
                     st := tree_get(cx, cz)
                     nn := g_last_tn[0]
                     if nn > 0 {
-                        drawn = drawn + draw_run(cam, f, zb, w, h, th, tv, foc, dens, hz, st, nn)
+                        g_rs = append(g_rs, st)
+                        g_rc = append(g_rc, nn)
                     }
                 }
             }
@@ -414,21 +475,16 @@ type Sv struct {
     bricks int
 }
 
-// draw the cache around the camera into f; returns counts. zb = depth buffer (floats), haze = per-row sky colour
-func splat_draw(cam, f, zb, w, h, hfov, hz) (sv) {
+// choose the bricks and trees to draw this frame (reserving what is missing); fills g_rs / g_rc with runs of splats
+func splat_plan(cam, w, h, hfov) (sv) {
     th := tan(hfov * 3.14159265 / 360.0)
-    tv := th * float(h) / float(w)
-    foc := float(w) * 0.5 / th
-    drawn := 0
     bricks := 0
-    ccu := vnorm(cam.pos)
-    calt := vlen(cam.pos) - PR()
-    if calt < 0.0 { calt = 0.0 }
-    dens := 0.5 * (exp(0.0 - calt / 8500.0) + 1.0)
-    // camera in chart coordinates
+    g_rs = []int{}
+    g_rc = []int{}
     cpx := vdot(cam.pos, ch_e())
     cpz := vdot(cam.pos, ch_n())
-    // ground clearance, for choosing the level by 3D distance
+    calt := vlen(cam.pos) - PR()
+    if calt < 0.0 { calt = 0.0 }
     cuh := chart_dir(cpx, cpz)
     gh0 := height(cuh, 0.5)
     if gh0 < 0.0 { gh0 = 0.0 }
@@ -443,11 +499,10 @@ func splat_draw(cam, f, zb, w, h, hfov, hz) (sv) {
         rin := 0.0
         if l > 0 { rin = 4.4 * pow(2.0, float(l)) }
         rout := 8.8 * pow(2.0, float(l))
-        rh := rout
-        ix0 := int(floor((cpx - rh) / side))
-        ix1 := int(floor((cpx + rh) / side))
-        iz0 := int(floor((cpz - rh) / side))
-        iz1 := int(floor((cpz + rh) / side))
+        ix0 := int(floor((cpx - rout) / side))
+        ix1 := int(floor((cpx + rout) / side))
+        iz0 := int(floor((cpz - rout) / side))
+        iz1 := int(floor((cpz + rout) / side))
         iz := iz0
         while iz <= iz1 {
             ix := ix0
@@ -456,26 +511,24 @@ func splat_draw(cam, f, zb, w, h, hfov, hz) (sv) {
                 bz := (float(iz) + 0.5) * side
                 dxz := sqrt((bx - cpx) * (bx - cpx) + (bz - cpz) * (bz - cpz))
                 d3 := sqrt(dxz * dxz + clr * clr)
-                if d3 + side * 0.75 >= rin && d3 - side * 0.75 < rout {
-                    // choose by the brick centre distance so the rings tile
-                    if d3 >= rin - side * 0.6 && d3 < rout + side * 0.6 {
-                        bu := chart_dir(bx, bz)
-                        bp := vmul(bu, PR())
-                        v := vsub(bp, cam.pos)
-                        dist := vlen(v)
-                        br := side * 0.75 + 6500.0
-                        vis := 1
-                        if dist > br {
-                            cosang := vdot(v, cam.fwd) / dist
-                            sb := fcl(br / dist, 0.0, 1.0)
-                            cbv := sqrt(1.0 - sb * sb)
-                            if cosang < ca * cbv - sa * sb { vis = 0 }
-                        }
-                        if vis == 1 {
-                            st := brick_get(l, ix, iz)
-                            bricks = bricks + 1
-                            drawn = drawn + draw_run(cam, f, zb, w, h, th, tv, foc, dens, hz, st, SPN() * SPN())
-                        }
+                if d3 >= rin - side * 0.6 && d3 < rout + side * 0.6 {
+                    bu := chart_dir(bx, bz)
+                    bp := vmul(bu, PR())
+                    v := vsub(bp, cam.pos)
+                    dist := vlen(v)
+                    br := side * 0.75 + 6500.0
+                    vis := 1
+                    if dist > br {
+                        cosang := vdot(v, cam.fwd) / dist
+                        sb := fcl(br / dist, 0.0, 1.0)
+                        cbv := sqrt(1.0 - sb * sb)
+                        if cosang < ca * cbv - sa * sb { vis = 0 }
+                    }
+                    if vis == 1 {
+                        st := brick_reserve(l, ix, iz)
+                        g_rs = append(g_rs, st)
+                        g_rc = append(g_rc, SPN() * SPN())
+                        bricks = bricks + 1
                     }
                 }
                 ix = ix + 1
@@ -485,10 +538,9 @@ func splat_draw(cam, f, zb, w, h, hfov, hz) (sv) {
         l = l + 1
         sp = sp * 2.0
     }
-    drawn = drawn + draw_trees(cam, f, zb, w, h, th, tv, foc, dens, hz, cpx, cpz, clr)
-    sv = Sv{drawn, bricks}
+    plan_trees(cam, w, h, th, cpx, cpz, clr)
+    sv = Sv{0, bricks}
 }
-
 
 // tone map through a 2048-entry table (c in [0,8) in 1/256 steps): the same curve as tonemap(), without 6 transcendentals per pixel
 var g_tm = []int{}
@@ -534,46 +586,202 @@ func cache_reset() {
     g_nbrick[0] = 0
 }
 
+var g_zbt = []float{}
+var g_ibt = []int{}
+var g_cam = []float{0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0}
+var g_hzf = []float{}
+var g_out = []int{}
+
+// goroutines get numbers and channels only (a struct passed by value to a goroutine arrived garbled): the camera travels in globals
+func cam_store(c) {
+    g_cam[0] = c.pos.x
+    g_cam[1] = c.pos.y
+    g_cam[2] = c.pos.z
+    g_cam[3] = c.fwd.x
+    g_cam[4] = c.fwd.y
+    g_cam[5] = c.fwd.z
+    g_cam[6] = c.rgt.x
+    g_cam[7] = c.rgt.y
+    g_cam[8] = c.rgt.z
+    g_cam[9] = c.upv.x
+    g_cam[10] = c.upv.y
+    g_cam[11] = c.upv.z
+}
+func cam_load() (c) {
+    c = Cam{V3{g_cam[0], g_cam[1], g_cam[2]}, V3{g_cam[3], g_cam[4], g_cam[5]}, V3{g_cam[6], g_cam[7], g_cam[8]}, V3{g_cam[9], g_cam[10], g_cam[11]}}
+}
+
+func draw_part(w, h, th, tv, foc, t, nt) {
+    cam := cam_load()
+    n := w * h
+    ob := t * n
+    i := 0
+    while i < n {
+        g_zbt[ob + i] = 1.0e30
+        g_ibt[ob + i] = 0 - 1
+        i = i + 1
+    }
+    j := t
+    while j < len(g_rs) {
+        draw_run(cam, g_ibt, g_zbt, ob, w, h, th, tv, foc, g_rs[j], g_rc[j])
+        j = j + nt
+    }
+}
+func draw_worker(w, h, th, tv, foc, t, nt, ch) {
+    draw_part(w, h, th, tv, foc, t, nt)
+    ch <- 1
+}
+
+// one shading per pixel from the splat that won it; sky and clouds where nothing did. Rows y0..y1-1 (y0 even, so 2x2 sky blocks stay in one band)
+func shade_rows(w, h, th, tv, dens, y0, y1) {
+    cam := cam_load()
+    zb := g_zb
+    ib := g_ib
+    y := y0
+    while y < y1 {
+        x := 0
+        while x < w {
+            k := y * w + x
+            e := ib[k]
+            if e < 0 && g_out[k] <= 0 - 2 {
+                e = ib[0 - 2 - g_out[k]]
+            }
+            if e >= 0 {
+                px := g_p[e * 3] - cam.pos.x
+                py := g_p[e * 3 + 1] - cam.pos.y
+                pz := g_p[e * 3 + 2] - cam.pos.z
+                dd := sqrt(px * px + py * py + pz * pz)
+                fg := 1.0 - exp(0.0 - dd * dens / 30000.0)
+                hzc := V3{g_hzf[y * 3], g_hzf[y * 3 + 1], g_hzf[y * 3 + 2]}
+                g_out[k] = tmap(V3{g_c[e * 3] * (1.0 - fg) + hzc.x * fg, g_c[e * 3 + 1] * (1.0 - fg) + hzc.y * fg, g_c[e * 3 + 2] * (1.0 - fg) + hzc.z * fg})
+            } else {
+                // sky is smooth: shade one pixel of each 2x2 block and copy it to its neighbours
+                if x % 2 == 1 && zb[k - 1] < 0.0 {
+                    g_out[k] = g_out[k - 1]
+                } else if y % 2 == 1 && y > y0 && zb[k - w] < 0.0 {
+                    g_out[k] = g_out[k - w]
+                } else {
+                    u := (float(x) + 0.5) / float(w) * 2.0 - 1.0
+                    v := 1.0 - (float(y) + 0.5) / float(h) * 2.0
+                    d := vnorm(vadd(cam.fwd, vadd(vmul(cam.rgt, u * th), vmul(cam.upv, v * tv))))
+                    c := sky_col(cam.pos, d, 1.0e13)
+                    cl := clouds(cam.pos, d, 1.0e13)
+                    c = vadd(vmul(c, 1.0 - cl.a), vmul(V3{cl.b, cl.b, cl.b * 1.02}, cl.a))
+                    g_out[k] = tmap(c)
+                }
+                zb[k] = 0.0 - 1.0
+            }
+            x = x + 1
+        }
+        y = y + 1
+    }
+}
+func shade_worker(w, h, th, tv, dens, y0, y1, ch) {
+    shade_rows(w, h, th, tv, dens, y0, y1)
+    ch <- 1
+}
+
 func splat_frame(cam, f, w, h) (sv) {
     hfov := 70.0
     th := tan(hfov * 3.14159265 / 360.0)
     tv := th * float(h) / float(w)
+    foc := float(w) * 0.5 / th
+    n := w * h
+    nt := g_thr[0]
+    if nt < 1 { nt = 1 }
     tm_init()
     if len(g_r) > SPMAX() { cache_reset() }
-    if len(g_zb) != w * h {
+    if len(g_out) != n {
+        g_out = []int{}
+        g_hzf = []float{}
+        q := 0
+        while q < n {
+            g_out = append(g_out, 0)
+            q = q + 1
+        }
+        q = 0
+        while q < h * 3 {
+            g_hzf = append(g_hzf, 0.0)
+            q = q + 1
+        }
+    }
+    cam_store(cam)
+    if len(g_zb) != n || len(g_ibt) != nt * n {
         g_zb = []float{}
         g_ib = []int{}
+        g_zbt = []float{}
+        g_ibt = []int{}
         q := 0
-        while q < w * h {
+        while q < n {
             g_zb = append(g_zb, 1.0e30)
             g_ib = append(g_ib, 0 - 1)
             q = q + 1
         }
+        q = 0
+        while q < nt * n {
+            g_zbt = append(g_zbt, 1.0e30)
+            g_ibt = append(g_ibt, 0 - 1)
+            q = q + 1
+        }
     }
-    zb := g_zb
-    ib := g_ib
-    i := 0
-    while i < w * h {
-        zb[i] = 1.0e30
-        ib[i] = 0 - 1
-        i = i + 1
-    }
+    sv = splat_plan(cam, w, h, hfov)
+    fill_pending()
     // sky colour per row, towards the middle column (this is also the haze colour)
-    hz := []V3{}
     y := 0
     while y < h {
         v := 1.0 - (float(y) + 0.5) / float(h) * 2.0
         d := vnorm(vadd(cam.fwd, vmul(cam.upv, v * tv)))
-        hz = append(hz, sky_col(cam.pos, d, 1.0e13))
+        hzv := sky_col(cam.pos, d, 1.0e13)
+        g_hzf[y * 3] = hzv.x
+        g_hzf[y * 3 + 1] = hzv.y
+        g_hzf[y * 3 + 2] = hzv.z
         y = y + 1
     }
-    sv = splat_draw(cam, ib, zb, w, h, hfov, hz)
+    // draw the runs on nt threads into private depth/id buffers, then keep the nearest (ties: the lower splat index), so the result is the same for any nt
+    if nt == 1 {
+        draw_part(w, h, th, tv, foc, 0, 1)
+    } else {
+        ch := make(chan int)
+        t := 0
+        while t < nt {
+            go draw_worker(w, h, th, tv, foc, t, nt, ch)
+            t = t + 1
+        }
+        t = 0
+        while t < nt {
+            dn := <-ch
+            t = t + 1
+        }
+    }
+    zb := g_zb
+    ib := g_ib
+    k := 0
+    while k < n {
+        bz := 1.0e30
+        bi := 0 - 1
+        t := 0
+        while t < nt {
+            kk := t * n + k
+            e := g_ibt[kk]
+            if e >= 0 {
+                z := g_zbt[kk]
+                if z < bz || (z == bz && e < bi) {
+                    bz = z
+                    bi = e
+                }
+            }
+            t = t + 1
+        }
+        zb[k] = bz
+        ib[k] = bi
+        k = k + 1
+    }
     // close one-pixel holes (a splat gap) from their neighbours
     y = 1
     while y < h - 1 {
         x := 1
         while x < w - 1 {
-            k := y * w + x
+            k = y * w + x
             if ib[k] < 0 {
                 best := 1.0e30
                 bi := 0
@@ -585,58 +793,44 @@ func splat_frame(cam, f, w, h) (sv) {
                     bi = k - w }
                 if ib[k + w] >= 0 && zb[k + w] < best { best = zb[k + w]
                     bi = k + w }
-                n := 0
-                if ib[k - 1] >= 0 { n = n + 1 }
-                if ib[k + 1] >= 0 { n = n + 1 }
-                if ib[k - w] >= 0 { n = n + 1 }
-                if ib[k + w] >= 0 { n = n + 1 }
-                if n >= 3 { f.px[k] = 0 - 2 - bi }
+                cn := 0
+                if ib[k - 1] >= 0 { cn = cn + 1 }
+                if ib[k + 1] >= 0 { cn = cn + 1 }
+                if ib[k - w] >= 0 { cn = cn + 1 }
+                if ib[k + w] >= 0 { cn = cn + 1 }
+                if cn >= 3 { g_out[k] = 0 - 2 - bi }
             }
             x = x + 1
         }
         y = y + 1
     }
-    // colour: one shading per pixel, from the splat that won it; sky and clouds where nothing did
     calt := vlen(cam.pos) - PR()
     if calt < 0.0 { calt = 0.0 }
     dens := 0.5 * (exp(0.0 - calt / 8500.0) + 1.0)
-    y = 0
-    while y < h {
-        x := 0
-        while x < w {
-            k := y * w + x
-            e := ib[k]
-            if e < 0 && f.px[k] <= 0 - 2 {
-                e = ib[0 - 2 - f.px[k]]
-            }
-            if e >= 0 {
-                px := g_p[e * 3] - cam.pos.x
-                py := g_p[e * 3 + 1] - cam.pos.y
-                pz := g_p[e * 3 + 2] - cam.pos.z
-                dd := sqrt(px * px + py * py + pz * pz)
-                fg := 1.0 - exp(0.0 - dd * dens / 30000.0)
-                hzc := hz[y]
-                f.px[k] = tmap(V3{g_c[e * 3] * (1.0 - fg) + hzc.x * fg, g_c[e * 3 + 1] * (1.0 - fg) + hzc.y * fg, g_c[e * 3 + 2] * (1.0 - fg) + hzc.z * fg})
-            } else {
-                // sky is smooth: shade one pixel of each 2x2 block and copy it to its neighbours
-                if x % 2 == 1 && zb[k - 1] < 0.0 {
-                    f.px[k] = f.px[k - 1]
-                } else if y % 2 == 1 && zb[k - w] < 0.0 {
-                    f.px[k] = f.px[k - w]
-                } else {
-                    u := (float(x) + 0.5) / float(w) * 2.0 - 1.0
-                    v := 1.0 - (float(y) + 0.5) / float(h) * 2.0
-                    d := vnorm(vadd(cam.fwd, vadd(vmul(cam.rgt, u * th), vmul(cam.upv, v * tv))))
-                    c := sky_col(cam.pos, d, 1.0e13)
-                    cl := clouds(cam.pos, d, 1.0e13)
-                    c = vadd(vmul(c, 1.0 - cl.a), vmul(V3{cl.b, cl.b, cl.b * 1.02}, cl.a))
-                    f.px[k] = tmap(c)
-                }
-                zb[k] = 0.0 - 1.0
-            }
-            x = x + 1
+    if nt == 1 {
+        shade_rows(w, h, th, tv, dens, 0, h)
+    } else {
+        band := ((h / nt + 2) / 2) * 2
+        ch2 := make(chan int)
+        cnt := 0
+        y0 := 0
+        while y0 < h {
+            y1 := y0 + band
+            if y1 > h { y1 = h }
+            go shade_worker(w, h, th, tv, dens, y0, y1, ch2)
+            cnt = cnt + 1
+            y0 = y1
         }
-        y = y + 1
+        j := 0
+        while j < cnt {
+            dn2 := <-ch2
+            j = j + 1
+        }
+    }
+    k = 0
+    while k < n {
+        f.px[k] = g_out[k]
+        k = k + 1
     }
 }
 

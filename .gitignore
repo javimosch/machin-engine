@@ -25,3 +25,5 @@ eng-sim
 spikes/planet/planet
 spikes/planet/planet.exe
 spikes/planet/run8.bat
+spikes/planet/planet-app.exe
+spikes/planet/*.exe

@@ -92,6 +92,12 @@ func land_albedo(u, h, slope, foot) (col) {
     col = cmix(col, rock, sstep(0.12, 0.34, slope + grain * 0.08))
     col = cmix(col, V3{0.93, 0.95, 1.0}, sstep(snowline - 250.0, snowline + 250.0, h) * (1.0 - sstep(0.30, 0.6, slope)))
     col = vmul(col, 0.85 + grain * 0.4)
+    if g_earth[0] == 1 {
+        // the real colour of the Earth (Blue Marble: deserts, forests, ice), with grain, steep ground greyed
+        ecc := earth_color(u)
+        el := V3{(ecc.x / 255.0) * (ecc.x / 255.0), (ecc.y / 255.0) * (ecc.y / 255.0), (ecc.z / 255.0) * (ecc.z / 255.0)}
+        col = cmix(vmul(el, 0.9 + 0.35 * grain), rock, sstep(0.25, 0.55, slope) * 0.55)
+    }
     if g_real[0] == 1 {
         rcq := real_coords(u)
         if rcq.ok == 1 && rcq.w > 0.0 {

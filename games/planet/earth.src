@@ -1,0 +1,309 @@
+// the rest of the Earth, cheap and coarse. Elevation: AWS "Terrarium" tiles (zoom 5, about 5 km, land and ocean floor; built from SRTM, ETOPO1 and
+// other public datasets, https://registry.opendata.aws/terrain-tiles/). Colour: NASA GIBS Blue Marble Next Generation (4096 x 2048, NASA open data).
+// `planet earth-urls` writes a curl config, `planet bake-earth` turns the tiles into data/earth/{height.i16, color.rgb, meta.txt} (equirectangular,
+// 8192 x 4096 int16 metres and 4096 x 2048 RGB, row 0 = north). The planet's longitude runs the other way round the pole axis (our frame is
+// y-up and its east is the mirror of the Earth's), so real longitude = - atan2(z, x). Inside the grid the surface is the real coarse shape plus the
+// procedural octaves below ~10 km, scaled by the local relief (calm plains, rough ranges, a smooth sea floor): the planet from orbit is the real
+// Earth, close to the ground it is believable detail on a real shape. Off by default (pinned test frames use no data).
+var g_earth = []int{0}
+var g_ep = []int{0, 0}
+var g_ef = []float{0.0, 0.0, 0.0, 0.0}
+
+func earth_urls_cfg(z, cdir) (s) {
+    n := 1 << z
+    s = ""
+    x := 0
+    while x < n {
+        y := 0
+        while y < n {
+            s = s + "url = \"https://s3.amazonaws.com/elevation-tiles-prod/terrarium/" + str(z) + "/" + str(x) + "/" + str(y) + ".png\"\noutput = \"" + cdir + "/t/" + str(x) + "_" + str(y) + ".png\"\n"
+            y = y + 1
+        }
+        x = x + 1
+    }
+    s = s + "url = \"https://gibs.earthdata.nasa.gov/wms/epsg4326/best/wms.cgi?SERVICE=WMS&REQUEST=GetMap&VERSION=1.1.1&LAYERS=BlueMarble_NextGeneration&SRS=EPSG:4326&BBOX=-180,-90,180,90&WIDTH=4096&HEIGHT=2048&FORMAT=image/png&STYLES=\"\noutput = \"" + cdir + "/bm.png\"\n"
+}
+
+func merc_y(lat, mw) (y) {
+    p := lat * 3.14159265358979 / 180.0
+    y = (1.0 - log(tan(0.785398163397448 + p * 0.5)) / 3.14159265358979) * 0.5 * mw
+}
+
+func bake_earth(src, out) (ok) {
+    ok = 0
+    ew := 8192
+    eh := 4096
+    n := 32
+    ts := 256
+    mw := n * ts
+    hb := alloc(ew * eh * 2)
+    first := 0 - 1
+    last := 0 - 1
+    ty := 0
+    while ty < n {
+        band := make([]float, ts * mw)
+        tx := 0
+        while tx < n {
+            im := png_decode(read_file_bytes(src + "/t/" + str(tx) + "_" + str(ty) + ".png"))
+            if im.w != ts || im.h != ts {
+                println("bad or missing tile " + str(tx) + "_" + str(ty))
+                return
+            }
+            yy := 0
+            while yy < ts {
+                xx := 0
+                while xx < ts {
+                    v := im.px[yy * ts + xx]
+                    band[yy * mw + tx * ts + xx] = float(((v / 65536) % 256) * 256 + (v / 256) % 256) + float(v % 256) / 256.0 - 32768.0
+                    xx = xx + 1
+                }
+                yy = yy + 1
+            }
+            tx = tx + 1
+        }
+        r := 0
+        while r < eh {
+            lat := 90.0 - (float(r) + 0.5) * 180.0 / float(eh)
+            if lat < 85.0511 && lat > 0.0 - 85.0511 {
+                my := merc_y(lat, float(mw))
+                if my >= float(ty * ts) && my < float((ty + 1) * ts) {
+                    yy := int(my) - ty * ts
+                    if yy > ts - 1 { yy = ts - 1 }
+                    c := 0
+                    while c < ew {
+                        q := int(floor(band[yy * mw + c] + 0.5))
+                        if q > 32767 { q = 32767 }
+                        if q < 0 - 32768 { q = 0 - 32768 }
+                        if q < 0 { q = q + 65536 }
+                        poke_u8(hb, (r * ew + c) * 2, q % 256)
+                        poke_u8(hb, (r * ew + c) * 2 + 1, q / 256)
+                        c = c + 1
+                    }
+                    if first < 0 || r < first { first = r }
+                    if r > last { last = r }
+                }
+            }
+            r = r + 1
+        }
+        println("tile row " + str(ty) + " done")
+        ty = ty + 1
+    }
+    // the poles beyond the tiles' 85.05 degrees: repeat the last row
+    r := 0
+    while r < first {
+        c := 0
+        while c < ew * 2 {
+            poke_u8(hb, r * ew * 2 + c, peek_u8(hb, first * ew * 2 + c))
+            c = c + 1
+        }
+        r = r + 1
+    }
+    r = last + 1
+    while r < eh {
+        c := 0
+        while c < ew * 2 {
+            poke_u8(hb, r * ew * 2 + c, peek_u8(hb, last * ew * 2 + c))
+            c = c + 1
+        }
+        r = r + 1
+    }
+    mkdir(out)
+    write_file_bytes(out + "/height.i16", ptr_bytes(hb, ew * eh * 2))
+    bm := png_decode(read_file_bytes(src + "/bm.png"))
+    if bm.w == 0 {
+        println("bad or missing bm.png")
+        return
+    }
+    cb := alloc(bm.w * bm.h * 3)
+    i := 0
+    while i < bm.w * bm.h {
+        v := bm.px[i]
+        poke_u8(cb, i * 3, (v / 65536) % 256)
+        poke_u8(cb, i * 3 + 1, (v / 256) % 256)
+        poke_u8(cb, i * 3 + 2, v % 256)
+        i = i + 1
+    }
+    write_file_bytes(out + "/color.rgb", ptr_bytes(cb, bm.w * bm.h * 3))
+    write_file(out + "/meta.txt", "ew " + str(ew) + "\neh " + str(eh) + "\ncw " + str(bm.w) + "\nch " + str(bm.h) + "\n")
+    println("baked " + out + ": height " + str(ew) + "x" + str(eh) + " (rows " + str(first) + ".." + str(last) + " from the tiles), colour " + str(bm.w) + "x" + str(bm.h))
+    ok = 1
+}
+
+func earth_init(dir) (ok) {
+    ok = 0
+    mt := read_file(dir + "/meta.txt")
+    if len(mt) < 10 { return }
+    hp, hsz := mmap_file(dir + "/height.i16")
+    cp, csz := mmap_file(dir + "/color.rgb")
+    if hp == 0 || cp == 0 { return }
+    lines := split(mt, "\n")
+    k := 0
+    while k < len(lines) {
+        kv := split(lines[k], " ")
+        if len(kv) == 2 {
+            v := parse_float(kv[1])
+            if kv[0] == "ew" { g_ef[0] = v }
+            if kv[0] == "eh" { g_ef[1] = v }
+            if kv[0] == "cw" { g_ef[2] = v }
+            if kv[0] == "ch" { g_ef[3] = v }
+        }
+        k = k + 1
+    }
+    g_ep[0] = hp
+    g_ep[1] = cp
+    g_earth[0] = 1
+    ok = 1
+}
+
+func eh_cell(i, j) (m) {
+    ew := int(g_ef[0])
+    ii := i % ew
+    if ii < 0 { ii = ii + ew }
+    jj := j
+    if jj < 0 { jj = 0 }
+    if jj > int(g_ef[1]) - 1 { jj = int(g_ef[1]) - 1 }
+    off := (jj * ew + ii) * 2
+    q := peek_u8(g_ep[0], off) + peek_u8(g_ep[0], off + 1) * 256
+    if q >= 32768 { q = q - 65536 }
+    m = float(q)
+}
+
+// real longitude / latitude of a direction as fractional cells of the elevation grid
+func earth_fx(u) (fx) {
+    lon := 0.0 - atan2(u.z, u.x)
+    fx = (lon + 3.14159265358979) / 6.28318530717959 * g_ef[0] - 0.5
+}
+func earth_fy(u) (fy) {
+    fy = (1.5707963267949 - asin(fcl(u.y, 0.0 - 1.0, 1.0))) / 3.14159265358979 * g_ef[1] - 0.5
+}
+
+func earth_h(u) (h) {
+    fx := earth_fx(u)
+    fy := earth_fy(u)
+    i := int(floor(fx))
+    j := int(floor(fy))
+    tx := fx - float(i)
+    ty := fy - float(j)
+    h = (eh_cell(i, j) * (1.0 - tx) + eh_cell(i + 1, j) * tx) * (1.0 - ty) + (eh_cell(i, j + 1) * (1.0 - tx) + eh_cell(i + 1, j + 1) * tx) * ty
+}
+
+// relief of the neighbourhood (m): max minus min of the centre and its four neighbours
+func earth_relief(u) (r) {
+    fx := earth_fx(u)
+    fy := earth_fy(u)
+    i := int(floor(fx + 0.5))
+    j := int(floor(fy + 0.5))
+    c0 := eh_cell(i, j)
+    lo := c0
+    hi := c0
+    c1 := eh_cell(i + 1, j)
+    c2 := eh_cell(i - 1, j)
+    c3 := eh_cell(i, j + 1)
+    c4 := eh_cell(i, j - 1)
+    if c1 < lo { lo = c1 }
+    if c2 < lo { lo = c2 }
+    if c3 < lo { lo = c3 }
+    if c4 < lo { lo = c4 }
+    if c1 > hi { hi = c1 }
+    if c2 > hi { hi = c2 }
+    if c3 > hi { hi = c3 }
+    if c4 > hi { hi = c4 }
+    r = hi - lo
+}
+
+// colour of the Blue Marble at a direction, sRGB 0..255 (bilinear)
+func earth_color(u) (c) {
+    cw := int(g_ef[2])
+    chh := int(g_ef[3])
+    lon := 0.0 - atan2(u.z, u.x)
+    fx := (lon + 3.14159265358979) / 6.28318530717959 * g_ef[2] - 0.5
+    fy := (1.5707963267949 - asin(fcl(u.y, 0.0 - 1.0, 1.0))) / 3.14159265358979 * g_ef[3] - 0.5
+    x := int(floor(fx))
+    y := int(floor(fy))
+    tx := fx - float(x)
+    ty := fy - float(y)
+    x0 := x % cw
+    if x0 < 0 { x0 = x0 + cw }
+    x1 := (x0 + 1) % cw
+    y0 := y
+    if y0 < 0 { y0 = 0 }
+    if y0 > chh - 1 { y0 = chh - 1 }
+    y1 := y + 1
+    if y1 < 0 { y1 = 0 }
+    if y1 > chh - 1 { y1 = chh - 1 }
+    o00 := (y0 * cw + x0) * 3
+    o10 := (y0 * cw + x1) * 3
+    o01 := (y1 * cw + x0) * 3
+    o11 := (y1 * cw + x1) * 3
+    r := (float(peek_u8(g_ep[1], o00)) * (1.0 - tx) + float(peek_u8(g_ep[1], o10)) * tx) * (1.0 - ty) + (float(peek_u8(g_ep[1], o01)) * (1.0 - tx) + float(peek_u8(g_ep[1], o11)) * tx) * ty
+    g := (float(peek_u8(g_ep[1], o00 + 1)) * (1.0 - tx) + float(peek_u8(g_ep[1], o10 + 1)) * tx) * (1.0 - ty) + (float(peek_u8(g_ep[1], o01 + 1)) * (1.0 - tx) + float(peek_u8(g_ep[1], o11 + 1)) * tx) * ty
+    b := (float(peek_u8(g_ep[1], o00 + 2)) * (1.0 - tx) + float(peek_u8(g_ep[1], o10 + 2)) * tx) * (1.0 - ty) + (float(peek_u8(g_ep[1], o01 + 2)) * (1.0 - tx) + float(peek_u8(g_ep[1], o11 + 2)) * tx) * ty
+    c = V3{r, g, b}
+}
+
+// forest strength 0..1 from the Blue Marble (dark and green)
+func earth_forest(u) (f) {
+    p := earth_color(u)
+    tot := p.x + p.y + p.z + 1.0
+    f = sstep(0.385, 0.425, p.y / tot) * (1.0 - sstep(0.16, 0.27, tot / 765.0))
+}
+
+// the procedural octaves from index i0 on (wavelength < 10 km for i0 = 12), with a mountain factor mkv in 0..1
+func height_oct(u, foot, i0, mkv) (h) {
+    h = 0.0
+    f := 10.4
+    wl := 3850000.0
+    ac := 691.2
+    k := 3
+    while k < i0 {
+        f = f * 2.0
+        wl = wl * 0.5
+        ac = ac * 0.6
+        k = k + 1
+    }
+    i := i0
+    go_on := 1
+    while go_on == 1 {
+        w := fcl(wl / (foot * 2.0) - 1.0, 0.0, 1.0)
+        if w <= 0.0 || i > 26 {
+            go_on = 0
+        } else {
+            mo := wl * 0.03
+            if mo > 2300.0 { mo = 2300.0 }
+            amp := ac * 0.5 + mo * (0.05 + 0.95 * mkv)
+            o := float(i) * 17.31
+            h = h + vn(u.x * f + o, u.y * f - o, u.z * f + o * 0.5) * amp * w
+            f = f * 2.0
+            wl = wl * 0.5
+            ac = ac * 0.6
+            i = i + 1
+        }
+    }
+}
+
+func earth_height(u, foot) (h) {
+    b := earth_h(u)
+    // the tiles hold the bedrock under Greenland and Antarctica (below sea level): where the Blue Marble is ice white near the poles, raise an ice sheet
+    if fabs(u.y) > 0.85 && b < 1800.0 {
+        ec := earth_color(u)
+        mn := ec.x
+        if ec.y < mn { mn = ec.y }
+        if ec.z < mn { mn = ec.z }
+        ice := sstep(200.0, 235.0, mn)
+        if ice * 1800.0 > b { b = ice * 1800.0 }
+    }
+    rel := earth_relief(u)
+    mkv := fcl(rel / 1500.0, 0.0, 1.0)
+    d := height_oct(u, foot, 12, mkv)
+    // sea floor: gentle; land: full detail scaled by the relief; the coast stays where the data puts it
+    k := sstep(0.0 - 40.0, 60.0, b)
+    h = b + d * (0.08 + 0.92 * k)
+}
+
+func height_base(u, foot) (h) {
+    if g_earth[0] == 1 {
+        h = earth_height(u, foot)
+    } else {
+        h = height_proc(u, foot)
+    }
+}

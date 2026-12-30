@@ -118,7 +118,7 @@ func height(u, foot) (h) {
     if g_real[0] == 1 {
         h = real_height(u, foot)
     } else {
-        h = height_proc(u, foot)
+        h = height_base(u, foot)
     }
 }
 

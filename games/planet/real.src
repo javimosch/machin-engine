@@ -46,7 +46,7 @@ func real_init(dir) (ok) {
     g_rp[0] = dp
     g_rp[1] = pp
     lat := g_rf[8] * 3.14159265358979 / 180.0
-    lon := g_rf[7] * 3.14159265358979 / 180.0
+    lon := 0.0 - g_rf[7] * 3.14159265358979 / 180.0
     uc := V3{cos(lat) * cos(lon), sin(lat), cos(lat) * sin(lon)}
     e := vnorm(vcross(V3{0.0, 1.0, 0.0}, uc))
     n := vcross(uc, e)
@@ -107,13 +107,13 @@ func real_height(u, foot) (h) {
     rc := real_coords(u)
     h = 0.0
     if rc.ok == 0 || rc.w <= 0.0 {
-        h = height_proc(u, foot)
+        h = height_base(u, foot)
     } else {
         hr := dem_bilinear(rc.fi, rc.fj) + height_fine(u, foot)
         if rc.w >= 1.0 {
             h = hr
         } else {
-            hp := height_proc(u, foot)
+            hp := height_base(u, foot)
             h = hp + rc.w * (hr - hp)
         }
     }

@@ -32,8 +32,17 @@ if [ -f data/bauges/meta.txt ]; then
 else
   echo "skip real-terrain checks (no data/bauges: run games/planet/tools/bauges.sh)"
 fi
+# the rest of the Earth (only when data/earth has been baked by games/planet/tools/earth.sh)
+if [ -f data/earth/meta.txt ]; then
+  EP=$(./planet earth-probe --earth data/earth 2>&1)
+  echo "$EP" | grep -q "Mariana Trench: height -10205 m" && echo "$EP" | grep -q "Dead Sea: height -442 m" && echo "$EP" | grep -q "Greenland ice: height 1800 m" && ok "earth data: known places (Mariana -10205 m, Dead Sea -442 m, Greenland ice sheet 1800 m)" || bad "earth probe: $EP"
+  E1=$(./planet orbit-view --earth data/earth --lat 0.611 --lon -0.2618 --alt 12000000 --pitch -90 --yaw 0 --threads 1 -o /tmp/pl_e1.png | grep -o 'hash=[0-9a-f]*' | tail -1); E8=$(./planet orbit-view --earth data/earth --lat 0.611 --lon -0.2618 --alt 12000000 --pitch -90 --yaw 0 --threads 8 -o /tmp/pl_e8.png | grep -o 'hash=[0-9a-f]*' | tail -1)
+  [ -n "$E1" ] && [ "$E1" = "$E8" ] && ok "earth view from orbit: same frame on 1 and 8 threads ($E1)" || bad "earth frames $E1 / $E8"
+else
+  echo "skip earth checks (no data/earth: run games/planet/tools/earth.sh)"
+fi
 # bounds-checked build: the Windows --safe build found an overflow and an out-of-range read that release builds hid
-machin encode engine/06_util.src engine/10_png.src engine/20_soft.src engine/104_font.src engine/splat/00_base.src engine/splat/10_pool.src engine/splat/20_draw.src engine/splat/30_trace.src games/planet/planet.src games/planet/chart.src games/planet/cube.src games/planet/trees.src games/planet/real.src games/planet/cli.src > /tmp/pl_safe.mfl 2>/dev/null && machin build /tmp/pl_safe.mfl --safe -o /tmp/pl_safe >/dev/null 2>&1
+machin encode engine/06_util.src engine/10_png.src engine/20_soft.src engine/104_font.src engine/splat/00_base.src engine/splat/10_pool.src engine/splat/20_draw.src engine/splat/30_trace.src games/planet/planet.src games/planet/chart.src games/planet/cube.src games/planet/trees.src games/planet/real.src games/planet/earth.src games/planet/serve.src games/planet/cli.src > /tmp/pl_safe.mfl 2>/dev/null && machin build /tmp/pl_safe.mfl --safe -o /tmp/pl_safe >/dev/null 2>&1
 SS=$(/tmp/pl_safe splat-shot --s 0.6 --threads 4 -o /tmp/pl_ss.png 2>&1; /tmp/pl_safe orbit-shot --s 0.6 --threads 4 -o /tmp/pl_ss2.png 2>&1; /tmp/pl_safe orbit-view --alt 60 --pitch -8 --yaw 30 --threads 4 -o /tmp/pl_ss3.png 2>&1); echo "$SS" | grep -q "panic" && bad "bounds-checked run panicked: $SS" || ok "bounds-checked (--safe) chart and planet runs, 4 threads, no panic"
 ./build.sh >/dev/null 2>&1 && ok "eng-read still builds without the opt-in modules" || bad "eng-read build"
 echo "$pass passed, $fail failed"; [ $fail -eq 0 ]

@@ -6,6 +6,9 @@ func main() {
         exit(1)
     }
     verb := a[1]
+    if len(popt(a, "--earth", "")) > 0 {
+        if earth_init(popt(a, "--earth", "")) == 1 { println("earth data on: " + popt(a, "--earth", "")) } else { println("earth data NOT found in " + popt(a, "--earth", "")) }
+    }
     if len(popt(a, "--real", "")) > 0 {
         if real_init(popt(a, "--real", "")) == 1 { println("real data on: " + popt(a, "--real", "")) } else { println("real data NOT found in " + popt(a, "--real", "")) }
     }
@@ -59,6 +62,35 @@ func main() {
         }
         trace_flush(out)
         println("wrote " + out + " frames=" + str(n) + " hash=" + frame_hash(f))
+        return
+    }
+    if verb == "planet-serve" {
+        planet_serve_cmd(a)
+        return
+    }
+    if verb == "earth-urls" {
+        write_file(popt(a, "--out", "earth-urls.cfg"), earth_urls_cfg(parse_int(popt(a, "--z", "5")), popt(a, "--dir", "data/earth-src")))
+        println("wrote " + popt(a, "--out", "earth-urls.cfg"))
+        return
+    }
+    if verb == "bake-earth" {
+        if bake_earth(popt(a, "--src", "data/earth-src"), popt(a, "--out", "data/earth")) == 0 { exit(1) }
+        return
+    }
+    if verb == "earth-probe" {
+        // known places: real longitude east positive. height is the grid + detail at a 1 km foot; colour is the Blue Marble
+        names := []string{"Everest", "Mont Blanc", "Mariana Trench", "Dead Sea", "Greenland ice", "Amazon", "Sahara", "Atlantic", "Netherlands", "Tibet plateau", "Cordillera (Aconcagua)", "Antarctica"}
+        las := []float{27.99, 45.83, 11.35, 31.5, 72.0, 0.0 - 3.0, 23.0, 30.0, 52.2, 33.0, 0.0 - 32.65, 0.0 - 80.0}
+        los := []float{86.93, 6.86, 142.2, 35.5, 0.0 - 40.0, 0.0 - 60.0, 10.0, 0.0 - 40.0, 5.0, 88.0, 0.0 - 70.0, 0.0}
+        k9 := 0
+        while k9 < len(names) {
+            la9 := las[k9] * 3.14159265 / 180.0
+            lo9 := 0.0 - los[k9] * 3.14159265 / 180.0
+            pu := V3{cos(la9) * cos(lo9), sin(la9), cos(la9) * sin(lo9)}
+            pc := earth_color(pu)
+            println(names[k9] + ": height " + str(int(height(pu, 1000.0))) + " m, relief " + str(int(earth_relief(pu))) + " m, colour " + str(int(pc.x)) + "," + str(int(pc.y)) + "," + str(int(pc.z)) + ", forest " + str(earth_forest(pu)))
+            k9 = k9 + 1
+        }
         return
     }
     if verb == "real-probe" {

@@ -1,0 +1,145 @@
+// planet-serve: a small HTTP server for a phone or any browser. The server renders (all the threads, all the data); the page sends touch / keyboard
+// input once per frame and gets a PNG back. State lives in the server, one session per page (?s=ID), so the page needs no maths.
+//   GET /            the touch page (games/planet/web/phone.html)
+//   GET /f?s=ID&fw=&sd=&up=&yw=&pt=&run=   fw, sd, up: -100..100 (forward, strafe, height), yw, pt: look delta in 1/100 degree, run: 0|1
+var g_sv_id = []string{}
+var g_sv_st = []int{}
+
+func sv_find(id) (k) {
+    k = 0 - 1
+    i := 0
+    while i < len(g_sv_id) {
+        if g_sv_id[i] == id { k = i }
+        i = i + 1
+    }
+    if k < 0 {
+        tu := target_unit()
+        if len(g_sv_id) >= 8 {
+            g_sv_id = []string{}
+            g_sv_st = []int{}
+        }
+        g_sv_id = append(g_sv_id, id)
+        g_sv_st = append(g_sv_st, int(tu.x * PR() * 1000.0))
+        g_sv_st = append(g_sv_st, int(tu.y * PR() * 1000.0))
+        g_sv_st = append(g_sv_st, int(tu.z * PR() * 1000.0))
+        g_sv_st = append(g_sv_st, 5000000000)
+        g_sv_st = append(g_sv_st, 0)
+        g_sv_st = append(g_sv_st, 0 - 7000)
+        g_sv_st = append(g_sv_st, 0)
+        g_sv_st = append(g_sv_st, 0)
+        k = len(g_sv_id) - 1
+    }
+}
+
+// a connection that never sends anything (a browser's speculative connect) must not stall the frames: accepting and reading happen on goroutines,
+// the render loop only sees complete request lines. Numbers and strings only cross to the main loop (a struct by value to a goroutine arrives garbled).
+func sv_reader(conn, ch) {
+    req := read(conn)
+    line := split(req, "\n")[0]
+    ch <- str(conn) + " " + line
+}
+func sv_acceptor(server, ch) {
+    while true {
+        conn := accept(server)
+        go sv_reader(conn, ch)
+    }
+}
+
+func planet_serve_cmd(a) {
+    chart_init()
+    g_mode[0] = 1
+    g_thr[0] = parse_int(popt(a, "--threads", "4"))
+    g_budget[0] = parse_int(popt(a, "--budget", "16"))
+    port := parse_int(popt(a, "--port", "8851"))
+    host := popt(a, "--host", "127.0.0.1")
+    server := listen_on(host, port)
+    if server < 0 {
+        println("cannot bind " + host + ":" + str(port))
+        exit(95)
+    }
+    w := 352
+    h := 192
+    f := canvas_new(w, h)
+    page := read_file("games/planet/web/phone.html")
+    t0 := now_ms()
+    tu0 := target_unit()
+    sv0 := splat_frame(sphere_cam(tu0.x, tu0.y, tu0.z, 5000000.0, 0.0, 0.0 - 70.0), f, w, h)
+    println("{\"serving\":\"http://" + host + ":" + str(port) + "/\",\"warm_ms\":" + str(now_ms() - t0) + ",\"threads\":" + str(g_thr[0]) + "}")
+    flush()
+    ch := make(chan string)
+    go sv_acceptor(server, ch)
+    while true {
+        msg := <-ch
+        sp := split(msg, " ")
+        conn := parse_int(sp[0])
+        line := msg[len(sp[0]) + 1:len(msg)]
+        if len(line) > 7 && line[0:7] == "GET /f?" {
+            k := sv_find(qget(line, "s"))
+            b := k * 8
+            now := now_ms()
+            dt := 0.033
+            if g_sv_st[b + 6] > 0 { dt = float(now - g_sv_st[b + 6]) / 1000.0 }
+            if dt > 0.2 { dt = 0.2 }
+            if dt < 0.001 { dt = 0.001 }
+            g_sv_st[b + 6] = now
+            gx := g_sv_st[b]
+            gy := g_sv_st[b + 1]
+            gz := g_sv_st[b + 2]
+            ag := g_sv_st[b + 3]
+            yaw := g_sv_st[b + 4]
+            pit := g_sv_st[b + 5]
+            fw := float(parse_int(qget(line, "fw"))) / 100.0
+            sd := float(parse_int(qget(line, "sd"))) / 100.0
+            upv := float(parse_int(qget(line, "up"))) / 100.0
+            yaw = (yaw + parse_int(qget(line, "yw")) + 36000) % 36000
+            pit = pit + parse_int(qget(line, "pt"))
+            if pit > 8900 { pit = 8900 }
+            if pit < 0 - 8900 { pit = 0 - 8900 }
+            run := 1.0
+            if parse_int(qget(line, "run")) == 1 { run = 4.0 }
+            if parse_int(qget(line, "fade")) == 0 { g_fade[0] = 0 } else { g_fade[0] = 1 }
+            agm := float(ag) / 1000.0
+            v := 4.0
+            if agm > 25.0 { v = agm * 0.7 }
+            v = v * run
+            if v > 2000000.0 { v = 2000000.0 }
+            yr := float(yaw) / 100.0 * 3.14159265 / 180.0
+            u := vnorm(V3{float(gx), float(gy), float(gz)})
+            ref := V3{0.0, 1.0, 0.0}
+            if fabs(u.y) > 0.999 { ref = V3{1.0, 0.0, 0.0} }
+            le := vnorm(vcross(ref, u))
+            ln := vcross(u, le)
+            hvv := vadd(vmul(ln, cos(yr)), vmul(le, sin(yr)))
+            rgv := vcross(hvv, u)
+            mv := vadd(vmul(hvv, fw * v * dt), vmul(rgv, sd * v * dt))
+            ng := vnorm(vadd(vmul(u, PR()), mv))
+            gx = int(ng.x * PR() * 1000.0)
+            gy = int(ng.y * PR() * 1000.0)
+            gz = int(ng.z * PR() * 1000.0)
+            rate := agm * 0.9
+            if rate < 3.0 { rate = 3.0 }
+            if run > 1.0 { rate = rate * 3.0 }
+            ag = ag + int(upv * rate * dt * 1000.0)
+            if ag < 300 { ag = 300 }
+            if ag > 12000000000 { ag = 12000000000 }
+            g_sv_st[b] = gx
+            g_sv_st[b + 1] = gy
+            g_sv_st[b + 2] = gz
+            g_sv_st[b + 3] = ag
+            g_sv_st[b + 4] = yaw
+            g_sv_st[b + 5] = pit
+            g_sv_st[b + 7] = g_sv_st[b + 7] + 1
+            ta := now_ms()
+            sv := splat_frame(sphere_cam(float(gx), float(gy), float(gz), float(ag) / 1000.0, float(yaw) / 100.0, float(pit) / 100.0), f, w, h)
+            ms := now_ms() - ta
+            arena {
+                pb := png_bytes(w, h, f.px)
+                write(conn, "HTTP/1.1 200 OK\r\nContent-Type: image/png\r\nContent-Length: " + str(len(pb)) + "\r\nCache-Control: no-store\r\nX-Info: " + fmt_h(ag) + "|" + str(ms) + "|" + str(sv.bricks) + "\r\nConnection: close\r\n\r\n")
+                write_bytes(conn, pb)
+            }
+        } else {
+            write(conn, "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: " + str(len(page)) + "\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n" + page)
+        }
+        close(conn)
+    }
+}

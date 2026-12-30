@@ -31,7 +31,7 @@ body[data-mode=desktop] .btns{grid-template-columns:repeat(2,64px)}
 <div id="rot">Turn the phone to landscape<br><small>(the picture is wide)</small></div>
 <div id="deskhelp"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> move &middot; <kbd>Space</kbd>/<kbd>C</kbd> up / down &middot; <kbd>Shift</kbd> run &middot; mouse: click the picture to look, <kbd>Esc</kbd> releases &middot; wheel = height &middot; <kbd>F</kbd> fade &middot; <kbd>H</kbd> hide this</div>
 <div id="stick"><div id="knob"></div></div>
-<div class="btns"><div class="b touchonly" id="bup">&#9650;</div><div class="b touchonly" id="bdn">&#9660;</div><div class="b" id="brun">RUN</div><div class="b on" id="bfade">FADE</div></div>
+<div class="btns"><div class="b touchonly" id="bup">&#9650;</div><div class="b touchonly" id="bdn">&#9660;</div><div class="b" id="brun">RUN</div><div class="b on" id="bfade">FADE</div><div class="b" id="bgo">BAUGES</div></div>
 <div id="credit">Earth: Terrarium (SRTM, ETOPO1&hellip;), NASA Blue Marble &middot; Bauges: IGN LiDAR HD, BD ORTHO (Licence Ouverte 2.0)</div>
 <script>
 var cv=document.getElementById('c'),cx=cv.getContext('2d'),hud=document.getElementById('hud'),stick=document.getElementById('stick'),knob=document.getElementById('knob');
@@ -44,7 +44,7 @@ document.body.dataset.mode=MODE;
 document.addEventListener('touchstart',function(){lastTouch=Date.now();setMode('touch');},{passive:true,capture:true});
 document.addEventListener('keydown',function(e){if(e.code&&e.code!=='')setMode('desktop');},true);
 document.addEventListener('mousemove',function(){if(Date.now()-lastTouch>1500)setMode('desktop');},true);
-var SID=Math.random().toString(36).slice(2,10), S={fw:0,sd:0,up:0,yw:0,pt:0,run:0,fade:1}, keys={}, fps=0, fc=0, ft=performance.now(), info='';
+var SID=Math.random().toString(36).slice(2,10), S={fw:0,sd:0,up:0,yw:0,pt:0,run:0,fade:1,go:0}, keys={}, fps=0, fc=0, ft=performance.now(), info='';
 var sT=null, lT=null, lx=0, ly=0;
 function setKnob(dx,dy){var r=45,m=Math.hypot(dx,dy);if(m>r){dx*=r/m;dy*=r/m}knob.style.transform='translate('+dx+'px,'+dy+'px)';S.sd=Math.round(dx/r*100);S.fw=Math.round(-dy/r*100);}
 function fade(){document.getElementById('tip').style.opacity=0;var d=document.getElementById('deskhelp');if(d&&MODE==='desktop'&&!d.dataset.t){d.dataset.t=1;setTimeout(function(){d.style.opacity=0.0;},12000);}}
@@ -60,6 +60,7 @@ document.addEventListener('touchend',end);document.addEventListener('touchcancel
 function hold(id,fn){var el=document.getElementById(id);var on=function(e){e.preventDefault();fade();fn(1);el.classList.add('on');};var off=function(e){e.preventDefault();fn(0);el.classList.remove('on');};
   el.addEventListener('touchstart',on,{passive:false});el.addEventListener('touchend',off,{passive:false});el.addEventListener('touchcancel',off,{passive:false});el.addEventListener('mousedown',on);el.addEventListener('mouseup',off);el.addEventListener('mouseleave',off);}
 hold('bup',function(v){S.up=v?100:0;});hold('bdn',function(v){S.up=v?-100:0;});
+document.getElementById('bgo').addEventListener('click',function(){S.go=2500;});document.addEventListener('keydown',function(e){if(e.code==='KeyB'&&!e.repeat)S.go=2500;});
 var runEl=document.getElementById('brun'),fadeEl=document.getElementById('bfade');
 function tog(el,fn){var f=function(e){e.preventDefault();fn();};el.addEventListener('touchstart',f,{passive:false});el.addEventListener('click',function(e){if(e.detail!==0&&!('ontouchstart' in window))fn();});}
 tog(runEl,function(){S.run=1-S.run;runEl.classList.toggle('on',!!S.run);});
@@ -94,7 +95,7 @@ function frame(){
 // connection and a round trip per frame) ran at ~1 fps on a phone; this runs at the server's pace. A browser that cannot read a response body as a
 // stream falls back to the old loop.
 var nrecv=0, streamOK=false, inIn=0, dfps=0, dfc=0, dft=performance.now();
-function sendInput(){if(!streamOK||inIn>5)return;kb();var q='/i?s='+SID+'&fw='+S.fw+'&sd='+S.sd+'&up='+S.up+'&yw='+S.yw+'&pt='+S.pt+'&run='+S.run+'&fade='+S.fade+'&ack='+nrecv;S.yw=0;S.pt=0;inIn++;
+function sendInput(){if(!streamOK||inIn>5)return;kb();var q='/i?s='+SID+'&fw='+S.fw+'&sd='+S.sd+'&up='+S.up+'&yw='+S.yw+'&pt='+S.pt+'&run='+S.run+'&fade='+S.fade+'&ack='+nrecv+(S.go?'&go='+S.go:'');S.go=0;S.yw=0;S.pt=0;inIn++;
   fetch(q,{cache:'no-store'}).then(function(){inIn--;}).catch(function(){inIn--;});}
 setInterval(sendInput,100);
 function shown(){dfc++;var n=performance.now();if(n-dft>1000){dfps=dfc*1000/(n-dft);dfc=0;dft=n;}

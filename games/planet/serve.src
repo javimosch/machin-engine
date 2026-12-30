@@ -305,6 +305,17 @@ func planet_serve_cmd(a) {
             g_sv_st[b + 16] = parse_int(qget(line, "fade"))
             g_sv_st[b + 17] = g_sv_st[b + 17] + parse_int(qget(line, "yw"))
             g_sv_st[b + 18] = g_sv_st[b + 18] + parse_int(qget(line, "pt"))
+            gom := parse_int(qget(line, "go"))
+            if gom > 0 && g_real[0] == 1 {
+                // jump to the real Bauges terrain: above its centre at gom metres, looking a little down, north up
+                rc0 := real_centre()
+                g_sv_st[b] = int(rc0.x * PR() * 1000.0)
+                g_sv_st[b + 1] = int(rc0.y * PR() * 1000.0)
+                g_sv_st[b + 2] = int(rc0.z * PR() * 1000.0)
+                g_sv_st[b + 3] = gom * 1000
+                g_sv_st[b + 4] = 0
+                g_sv_st[b + 5] = 0 - 2500
+            }
             sv_ring_init()
             sv_ack(b, parse_int(qget(line, "ack")), now_ms())
             g_sv_st[b + 19] = now_ms()

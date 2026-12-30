@@ -21,7 +21,7 @@ button{background:#14202f;color:var(--fg);border:1px solid #27374d;border-radius
 <script>
 var N=240, i=0, playing=true, imgs=[], img=document.getElementById('img'), sl=document.getElementById('sl'), info=document.getElementById('info'), pp=document.getElementById('pp');
 sl.max=N-1;
-function name(k){return 'out/f_'+('0000'+k).slice(-4)+'.png';}
+function name(k){return 'out/f_'+('0000'+k).slice(-4)+'.png?v=2';}
 for(var k=0;k<N;k++){var m=new Image();m.src=name(k);imgs.push(m);}
 function alt(k){var s=k/(N-1);return 12000000*Math.exp(Math.log(1.8/12000000)*s);}
 function fmt(m){return m>=1000?(m>=100000?(m/1000).toFixed(0):(m/1000).toFixed(1))+' km':m>=10?m.toFixed(0)+' m':m.toFixed(1)+' m';}

@@ -24,6 +24,10 @@ func fcl(v, lo, hi) (r) {
     if r < lo { r = lo }
     if r > hi { r = hi }
 }
+func fmin(a, b) (r) {
+    r = a
+    if b < a { r = b }
+}
 func fabs(v) (r) {
     r = v
     if r < 0.0 { r = 0.0 - r }
@@ -73,9 +77,13 @@ func vn(x, y, z) (r) {
 // under 2 pixels is not computed, one under 4 fades in (so zooming never pops).
 func height(u, foot) (h) {
     h = -250.0
-    mk := sstep(-0.1, 0.5, vn(u.x * 2.7 + 9.0, u.y * 2.7 - 4.0, u.z * 2.7 + 1.0))
-    f := 1.3
-    i := 0
+    // continents: three big octaves decide land and sea; mountain belts only stand on land
+    cont := vn(u.x * 1.3, u.y * 1.3, u.z * 1.3) * 5200.0 + vn(u.x * 2.6 + 17.3, u.y * 2.6 - 17.3, u.z * 2.6 + 8.6) * 3000.0 + vn(u.x * 5.2 + 34.6, u.y * 5.2 - 34.6, u.z * 5.2 + 17.2) * 1500.0
+    land := sstep(-600.0, 1200.0, cont)
+    mk := sstep(-0.1, 0.5, vn(u.x * 2.7 + 9.0, u.y * 2.7 - 4.0, u.z * 2.7 + 1.0)) * (0.1 + 0.9 * land)
+    h = h + cont
+    f := 1.3 * 8.0
+    i := 3
     go_on := 1
     while go_on == 1 {
         wl := 30800000.0 / f * 1.3
@@ -87,7 +95,7 @@ func height(u, foot) (h) {
             if i >= 4 {
                 mo := wl * 0.03
                 if mo > 2300.0 { mo = 2300.0 }
-                amp = amp + mo * (0.12 + 0.88 * mk)
+                amp = amp * 0.5 + mo * (0.05 + 0.95 * mk)
             }
             o := float(i) * 17.31
             h = h + vn(u.x * f + o, u.y * f - o, u.z * f + o * 0.5) * amp * w
@@ -243,6 +251,24 @@ func shade(p, d, t, foot, h) (c) {
     }
     // light
     ndl := fcl(vdot(nrm, sd), 0.0, 1.0)
+    if ocean == 0 && ndl > 0.0 {
+        vis := 1.0
+        st := foot * 2.5 + 3.0
+        q := 0
+        while q < 14 && vis > 0.0 {
+            sq := vadd(p, vadd(vmul(u, foot * 1.5 + 1.0), vmul(sd, st)))
+            sr := vlen(sq)
+            su := V3{sq.x / sr, sq.y / sr, sq.z / sr}
+            sf := st * 0.02 + foot
+            hs := height(su, sf)
+            if hs < 0.0 { hs = 0.0 }
+            ab := sr - PR() - hs
+            vis = fmin(vis, fcl(ab / (st * 0.12), 0.0, 1.0))
+            st = st * 1.7
+            q = q + 1
+        }
+        ndl = ndl * vis
+    }
     term := sstep(-0.12, 0.12, vdot(u, sd))
     amb := V3{0.10, 0.14, 0.22}
     sunc := V3{1.0, 0.95, 0.85}
@@ -262,6 +288,33 @@ type Cam struct {
     upv V3
 }
 
+// thin cloud layer at 8 km: returns (alpha, brightness) of the first crossing in front of tlim
+type Cl struct {
+    a float
+    b float
+}
+func clouds(o, d, tlim) (r) {
+    rc := PR() + 8000.0
+    ch := rsphere(o, d, rc)
+    r = Cl{0.0, 0.0}
+    if ch.t1 < 0.0 { return }
+    tc := ch.t0
+    if vlen(o) < rc { tc = ch.t1 }
+    if tc <= 0.0 || tc >= tlim { return }
+    p := vadd(o, vmul(d, tc))
+    u := vnorm(p)
+    fo := tc * 0.003
+    nz := vn(u.x * 9.0, u.y * 9.0, u.z * 9.0) * 0.55
+    if fo < 150000.0 { nz = nz + vn(u.x * 38.0 + 3.0, u.y * 38.0, u.z * 38.0 - 5.0) * 0.28 }
+    if fo < 30000.0 { nz = nz + vn(u.x * 160.0, u.y * 160.0 + 9.0, u.z * 160.0) * 0.14 }
+    if fo < 6000.0 { nz = nz + vn(u.x * 700.0 - 4.0, u.y * 700.0, u.z * 700.0 + 2.0) * 0.07 }
+    al := sstep(0.05, 0.50, nz) * 0.92
+    sd := sun_dir()
+    day := sstep(-0.10, 0.25, vdot(u, sd))
+    shade := 0.75 + 0.25 * fcl(vdot(u, sd) * 2.0, 0.0, 1.0) - nz * 0.25
+    r = Cl{al, fcl(shade, 0.25, 1.1) * (0.05 + 0.95 * day)}
+}
+
 // the ray march. returns the colour of the pixel ray
 func trace(cam, d, pa) (c) {
     o := cam.pos
@@ -270,6 +323,8 @@ func trace(cam, d, pa) (c) {
     c = V3{0.0, 0.0, 0.0}
     if sh.t1 < 0.0 {
         c = sky_col(o, d, 1.0e13)
+        cl := clouds(o, d, 1.0e13)
+        c = vadd(vmul(c, 1.0 - cl.a), vmul(V3{cl.b, cl.b, cl.b * 1.02}, cl.a))
         return
     }
     t := sh.t0
@@ -312,6 +367,8 @@ func trace(cam, d, pa) (c) {
     if hit == 0 {
         // missed the ground: the sky (and the air in front of the far limb)
         c = sky_col(o, d, 1.0e13)
+        cl := clouds(o, d, 1.0e13)
+        c = vadd(vmul(c, 1.0 - cl.a), vmul(V3{cl.b, cl.b, cl.b * 1.02}, cl.a))
         return
     }
     // refine between the last point above ground and this one
@@ -346,6 +403,8 @@ func trace(cam, d, pa) (c) {
     trans := exp(0.0 - k2 / 30000.0)
     sk := sky_col(o, d, t)
     c = vadd(vmul(sc, trans), sk)
+    cl2 := clouds(o, d, t)
+    c = vadd(vmul(c, 1.0 - cl2.a), vmul(V3{cl2.b, cl2.b, cl2.b * 1.02}, cl2.a))
 }
 
 func tonemap(c) (v) {

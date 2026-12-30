@@ -4,6 +4,7 @@
 // Bricks live in the engine pool under key code SBASE + face * 32 + level. Directions use the gnomonic cube map (normalised cube point); the
 // splat spacing is measured from the grid, so no mapping constants leak into lighting. Hooks: fill_brick, splat_plan, splat_atmo, splat_sky.
 var g_mode = []int{0}
+var g_fade = []int{1}
 func SBASE() (r) { r = 64 }
 func SLMAX() (r) { r = 22 }
 
@@ -76,8 +77,8 @@ func sphere_plan(cam, w, h, hfov) (sv) {
     newb := 0
     deferred := 0
     holes := 0
-    g_rs = []int{}
-    g_rc = []int{}
+    fades := 0
+    runs_reset()
     rc := vlen(cam.pos)
     cu := V3{cam.pos.x / rc, cam.pos.y / rc, cam.pos.z / rc}
     // visible angle from the camera's nadir: its horizon plus the horizon of the tallest mountain
@@ -87,6 +88,7 @@ func sphere_plan(cam, w, h, hfov) (sv) {
     // splats about 2 px wide from high up (few bricks, cheap) and about 3 px near the ground, where the brick count would explode
     kref := 3.0 - 1.7 * sstep(20000.0, 200000.0, rc - PR())
     gzmin := 0.25 + 0.6 * sstep(20000.0, 200000.0, rc - PR())
+    // stack entries: face, level, ix, iz, parent's height (x4), dither window lo and hi (x 1e6)
     stack := []int{}
     f := 0
     while f < 6 {
@@ -95,16 +97,20 @@ func sphere_plan(cam, w, h, hfov) (sv) {
         stack = append(stack, 0)
         stack = append(stack, 0)
         stack = append(stack, 0)
+        stack = append(stack, 0)
+        stack = append(stack, 1000000)
         f = f + 1
     }
     while len(stack) > 0 {
         n := len(stack)
-        face := stack[n - 5]
-        lv := stack[n - 4]
-        ix := stack[n - 3]
-        iz := stack[n - 2]
-        hpar := float(stack[n - 1]) / 4.0
-        stack = stack[0:n - 5]
+        face := stack[n - 7]
+        lv := stack[n - 6]
+        ix := stack[n - 5]
+        iz := stack[n - 4]
+        hpar := float(stack[n - 3]) / 4.0
+        lo := float(stack[n - 2]) / 1000000.0
+        hi := float(stack[n - 1]) / 1000000.0
+        stack = stack[0:n - 7]
         du := 2.0 / float(1 << lv)
         uc := 0.0 - 1.0 + du * (float(ix) + 0.5)
         vc := 0.0 - 1.0 + du * (float(iz) + 0.5)
@@ -140,22 +146,53 @@ func sphere_plan(cam, w, h, hfov) (sv) {
                 dmin := dist - br
                 if dmin < 0.0 { dmin = 0.0 }
                 spn := PR() * du / 32.0
-                refine := 0
                 // a surface seen at a grazing angle needs coarser splats across the view (the pixel footprint along it is much larger)
                 gz := fabs(vdot(v, cd)) / dist
                 if gz < gzmin { gz = gzmin }
-                if lv < SLMAX() && spn * gz > kref * pa * dmin { refine = 1 }
-                if refine == 1 {
+                // rr = how far this node is past "good enough": < 0.7 it stands alone, >= 1 it is replaced by its children, in between both are
+                // drawn and a dither mask hands the pixels over (parent keeps [lo, mid), children get [mid, hi)): a cross-fade that depends only
+                // on the distance, so it cannot pop and needs no state
+                den := kref * pa * dmin
+                rr := 1000000000.0
+                if den > 0.000001 { rr = spn * gz / den }
+                emit := 1
+                pushc := 0
+                ehi := hi
+                clo := lo
+                if lv >= SLMAX() {
+                    emit = 1
+                } else if rr >= 1.0 {
+                    emit = 0
+                    pushc = 1
+                } else if rr >= 0.7 && g_fade[0] == 1 {
+                    // the children must be there (resident or generated now, within the budget) or the parent stays whole
+                    ready := 1
                     c0 := 0
                     while c0 < 4 {
-                        stack = append(stack, face)
-                        stack = append(stack, lv + 1)
-                        stack = append(stack, ix * 2 + c0 % 2)
-                        stack = append(stack, iz * 2 + c0 / 2)
-                        stack = append(stack, int(hc * 4.0))
+                        ccode := SBASE() + face * 32 + lv + 1
+                        cix := ix * 2 + c0 % 2
+                        ciz := iz * 2 + c0 / 2
+                        cs := brick_peek(ccode, cix, ciz)
+                        if cs < 0 {
+                            if g_budget[0] == 0 || newb < g_budget[0] {
+                                cs = brick_reserve(ccode, cix, ciz)
+                                newb = newb + 1
+                            } else {
+                                ready = 0
+                            }
+                        }
                         c0 = c0 + 1
                     }
-                } else {
+                    if ready == 1 {
+                        t := sstep(0.7, 1.0, rr)
+                        mid := lo + (hi - lo) * (1.0 - t)
+                        ehi = mid
+                        clo = mid
+                        pushc = 1
+                        fades = fades + 1
+                    }
+                }
+                if emit == 1 && ehi > lo {
                     code := SBASE() + face * 32 + lv
                     st := brick_peek(code, ix, iz)
                     if st < 0 {
@@ -180,13 +217,24 @@ func sphere_plan(cam, w, h, hfov) (sv) {
                     }
                     if st >= 0 && g_sd[st / 1024] != g_frame[0] {
                         g_sd[st / 1024] = g_frame[0]
-                        g_rs = append(g_rs, st)
-                        g_rc = append(g_rc, SPN() * SPN())
+                        add_run(st, SPN() * SPN(), lo, ehi)
                         bricks = bricks + 1
                         if lv >= 15 {
-                            g_rs = append(g_rs, STB() + (st / 1024) * TSLOT())
-                            g_rc = append(g_rc, TSLOT())
+                            add_run(STB() + (st / 1024) * TSLOT(), TSLOT(), lo, ehi)
                         }
+                    }
+                }
+                if pushc == 1 {
+                    c1 := 0
+                    while c1 < 4 {
+                        stack = append(stack, face)
+                        stack = append(stack, lv + 1)
+                        stack = append(stack, ix * 2 + c1 % 2)
+                        stack = append(stack, iz * 2 + c1 / 2)
+                        stack = append(stack, int(hc * 4.0))
+                        stack = append(stack, int(clo * 1000000.0))
+                        stack = append(stack, int(hi * 1000000.0))
+                        c1 = c1 + 1
                     }
                 }
             }
@@ -197,6 +245,7 @@ func sphere_plan(cam, w, h, hfov) (sv) {
     g_ct[0] = bricks
     g_ct[3] = deferred
     g_ct[4] = len(g_rs)
+    g_ct[6] = fades
     sv = Sv{0, bricks}
 }
 
@@ -279,4 +328,9 @@ func sauto_advance(i) {
 func fmt_h(agmm) (s) {
     s = str(agmm / 1000) + " M"
     if agmm >= 20000000 { s = str(agmm / 1000000) + " KM" }
+}
+
+func fade_txt() (s) {
+    s = "OFF"
+    if g_fade[0] == 1 { s = "ON" }
 }

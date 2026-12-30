@@ -58,6 +58,129 @@ func main() {
         println("wrote " + out + " frames=" + str(n) + " hash=" + frame_hash(f))
         return
     }
+    if verb == "pop-test" {
+        // popping score: along a descent, render each view and its twin 0.2% lower; the mean pixel difference is small and steady while the level
+        // of detail is smooth, and spikes where a brick changes detail between the two (a pop).
+        chart_init()
+        g_mode[0] = 1
+        g_thr[0] = parse_int(popt(a, "--threads", "4"))
+        g_fade[0] = parse_int(popt(a, "--fade", "1"))
+        g_budget[0] = 0
+        n := parse_int(popt(a, "--frames", "240"))
+        a0 := parse_float(popt(a, "--from", "600"))
+        a1 := parse_float(popt(a, "--to", "20"))
+        la := parse_float(popt(a, "--lat", "0.52"))
+        lo := parse_float(popt(a, "--lon", "0.9"))
+        ux := cos(la) * cos(lo)
+        uy := sin(la)
+        uz := cos(la) * sin(lo)
+        diffs := []float{}
+        raw := []float{}
+        i := 0
+        while i < n {
+            alt := a0 * exp(log(a1 / a0) * float(i) / float(n - 1))
+            cam := sphere_cam(ux, uy, uz, alt, 30.0, 0.0 - 8.0)
+            sv := splat_frame(cam, f, w, h)
+            ref := []int{}
+            k2 := 0
+            while k2 < w * h {
+                ref = append(ref, f.px[k2])
+                k2 = k2 + 1
+            }
+            // the twin: the same view 0.2% lower. A smooth level of detail changes a little; a pop changes a lot
+            cam2 := sphere_cam(ux, uy, uz, alt * 0.998, 30.0, 0.0 - 8.0)
+            sv = splat_frame(cam2, f, w, h)
+            // the worst 16 x 16 pixel block (a single brick popping changes one block a lot but the whole picture only a little)
+            worst := 0.0
+            blocks := []float{}
+            by := 0
+            while by + 16 <= h {
+                bx := 0
+                while bx + 16 <= w {
+                    sum := 0
+                    yy := by
+                    while yy < by + 16 {
+                        xx := bx
+                        while xx < bx + 16 {
+                            p := f.px[yy * w + xx]
+                            q := ref[yy * w + xx]
+                            sum = sum + iabs((p / 65536) % 256 - (q / 65536) % 256) + iabs((p / 256) % 256 - (q / 256) % 256) + iabs(p % 256 - q % 256)
+                            xx = xx + 1
+                        }
+                        yy = yy + 1
+                    }
+                    bd := float(sum) / 768.0
+                    blocks = append(blocks, bd)
+                    if bd > worst { worst = bd }
+                    bx = bx + 16
+                }
+                by = by + 16
+            }
+            // how much the worst block stands out from the frame's typical block: ~1.5-2 is grain, a pop is 3 and more
+            sb := sort(blocks)
+            diffs = append(diffs, worst / (sb[len(sb) / 2] + 0.5))
+            raw = append(raw, worst)
+            i = i + 1
+        }
+        if len(popt(a, "--csv", "")) > 0 {
+            csvt := ""
+            r0 := 0
+            while r0 < len(raw) {
+                csvt = csvt + str(raw[r0]) + "\n"
+                r0 = r0 + 1
+            }
+            write_file(popt(a, "--csv", ""), csvt)
+        }
+        // the worst frame as an amplified difference image (a pop is a bright block)
+        dd := popt(a, "--dumpdiff", "")
+        if len(dd) > 0 {
+            bi := 0
+            j0 := 0
+            while j0 < len(diffs) {
+                if diffs[j0] > diffs[bi] { bi = j0 }
+                j0 = j0 + 1
+            }
+            alt := a0 * exp(log(a1 / a0) * float(bi) / float(n - 1))
+            sv := splat_frame(sphere_cam(ux, uy, uz, alt, 30.0, 0.0 - 8.0), f, w, h)
+            ref := []int{}
+            k2 := 0
+            while k2 < w * h {
+                ref = append(ref, f.px[k2])
+                k2 = k2 + 1
+            }
+            sv = splat_frame(sphere_cam(ux, uy, uz, alt * 0.998, 30.0, 0.0 - 8.0), f, w, h)
+            img := canvas_new(w, h)
+            k3 := 0
+            while k3 < w * h {
+                p := f.px[k3]
+                q := ref[k3]
+                dv := iabs((p / 65536) % 256 - (q / 65536) % 256) + iabs((p / 256) % 256 - (q / 256) % 256) + iabs(p % 256 - q % 256)
+                g := clampi(dv * 4, 0, 255)
+                img.px[k3] = rgb(g, g, g)
+                k3 = k3 + 1
+            }
+            write_file_bytes(dd, upscale_png(img, 2))
+            println("worst frame " + str(bi) + " at alt " + str(alt) + " m, difference image " + dd)
+        }
+        srt := []float{}
+        j := 0
+        while j < len(diffs) {
+            srt = append(srt, diffs[j])
+            j = j + 1
+        }
+        srt = sort(srt)
+        med := srt[len(srt) / 2]
+        mx := srt[len(srt) - 1]
+        p95 := srt[len(srt) * 95 / 100]
+        over3 := 0
+        j = 0
+        while j < len(diffs) {
+            if diffs[j] > 3.0 { over3 = over3 + 1 }
+            j = j + 1
+        }
+        println("fade=" + str(g_fade[0]) + " frames=" + str(n) + " stand-out (worst block / typical block): median " + str(med) + " p95 " + str(p95) + " max " + str(mx) + "; frames with a block standing out more than 3x: " + str(over3))
+        return
+    }
     if verb == "orbit-view" {
         chart_init()
         g_mode[0] = 1

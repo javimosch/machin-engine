@@ -5,7 +5,9 @@
 // splat_sky(cam, d) (colour of a sky ray, linear) and splat_atmo(cam, x, y, px, py, pz, dd, c) (the surface colour c of a splat at pixel x,y,
 // offset (px,py,pz) from the camera, distance dd, after the air in between; the haze rows g_hzf[y*3..] are available to the game). Goroutines are given numbers and
 // channels only (a struct passed by value to a goroutine arrived garbled): the camera, haze rows and output travel in globals.
-func draw_run(cam, ib, zb, ob, w, h, th, tv, foc, st, cnt) {
+func draw_run(cam, ib, zb, ob, w, h, th, tv, foc, st, cnt, lo, hi) {
+    win := 0
+    if lo > 0.0 || hi < 1.0 { win = 1 }
     e := st
     while e < st + cnt {
         px := g_p[e * 3] - cam.pos.x
@@ -22,7 +24,7 @@ func draw_run(cam, ib, zb, ob, w, h, th, tv, foc, st, cnt) {
                 if rpx < 0.7 {
                     xi := int(sx)
                     yy2 := int(sy)
-                    if xi >= 0 && xi < w && yy2 >= 0 && yy2 < h {
+                    if xi >= 0 && xi < w && yy2 >= 0 && yy2 < h && (win == 0 || dith(xi, yy2, lo, hi) == 1) {
                         k := ob + yy2 * w + xi
                         if zc < zb[k] || (zc == zb[k] && e < ib[k]) {
                             zb[k] = zc
@@ -45,7 +47,7 @@ func draw_run(cam, ib, zb, ob, w, h, th, tv, foc, st, cnt) {
                         xq := xa
                         while xq <= xb {
                             ddx := float(xq) + 0.5 - sx
-                            if ddx * ddx + ddy * ddy <= r2 {
+                            if ddx * ddx + ddy * ddy <= r2 && (win == 0 || dith(xq, yq, lo, hi) == 1) {
                                 k := ob + yq * w + xq
                                 if zc < zb[k] || (zc == zb[k] && e < ib[k]) {
                                     zb[k] = zc
@@ -66,6 +68,30 @@ func draw_run(cam, ib, zb, ob, w, h, th, tv, foc, st, cnt) {
 var g_rs = []int{}
 
 var g_rc = []int{}
+
+// each run has a window [lo, hi) of the 4x4 ordered-dither mask: a pixel takes a splat of the run only if its mask value is inside. Two runs with
+// complementary windows (parent [0, a), children [a, 1)) share every pixel exactly once: a cross-fade between levels of detail that depends only on
+// the camera (no state, any thread count). The default window [0, 1) is the fast path.
+var g_rlo = []float{}
+var g_rhi = []float{}
+var g_bay = []int{0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5}
+func runs_reset() {
+    g_rs = []int{}
+    g_rc = []int{}
+    g_rlo = []float{}
+    g_rhi = []float{}
+}
+func add_run(st, cnt, lo, hi) {
+    g_rs = append(g_rs, st)
+    g_rc = append(g_rc, cnt)
+    g_rlo = append(g_rlo, lo)
+    g_rhi = append(g_rhi, hi)
+}
+func dith(x, y, lo, hi) (r) {
+    m := (float(g_bay[(y & 3) * 4 + (x & 3)]) + 0.5) / 16.0
+    r = 0
+    if m >= lo && m < hi { r = 1 }
+}
 
 type Sv struct {
     drawn int
@@ -119,7 +145,7 @@ func draw_part(w, h, th, tv, foc, t, nt) {
     }
     j := t
     while j < len(g_rs) {
-        draw_run(cam, g_ibt, g_zbt, ob, w, h, th, tv, foc, g_rs[j], g_rc[j])
+        draw_run(cam, g_ibt, g_zbt, ob, w, h, th, tv, foc, g_rs[j], g_rc[j], g_rlo[j], g_rhi[j])
         j = j + nt
     }
 }

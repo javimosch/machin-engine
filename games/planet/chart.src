@@ -399,8 +399,7 @@ func plan_trees(cam, w, h, th, cpx, cpz, clr, gh0) {
                     st := tree_get(cx, cz)
                     nn := g_last_tn[0]
                     if nn > 0 {
-                        g_rs = append(g_rs, st)
-                        g_rc = append(g_rc, nn)
+                        add_run(st, nn, 0.0, 1.0)
                     }
                 }
             }
@@ -418,8 +417,7 @@ func chart_plan(cam, w, h, hfov) (sv) {
     newb := 0
     deferred := 0
     holes := 0
-    g_rs = []int{}
-    g_rc = []int{}
+    runs_reset()
     cpx := vdot(cam.pos, ch_e())
     cpz := vdot(cam.pos, ch_n())
     calt := vlen(cam.pos) - PR()
@@ -489,8 +487,7 @@ func chart_plan(cam, w, h, hfov) (sv) {
                         }
                         if st >= 0 && g_sd[st / 1024] != g_frame[0] {
                             g_sd[st / 1024] = g_frame[0]
-                            g_rs = append(g_rs, st)
-                            g_rc = append(g_rc, SPN() * SPN())
+                            add_run(st, SPN() * SPN(), 0.0, 1.0)
                             bricks = bricks + 1
                         }
                     }

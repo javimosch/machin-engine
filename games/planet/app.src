@@ -1,6 +1,6 @@
 // planet desktop app (Windows): a native window, software rendered on the CPU only (no GPU, no GL), splat renderer on all cores.
 // Keys: W A S D move, Space / C up / down, Shift fast, arrows or mouse (click to capture, Esc to release) look,
-// 1..8 number of threads, H help, P save a PNG; the window button quits. A per-frame trace (phase times, new bricks...) is written to
+// 1..8 number of threads, F toggles the level-of-detail cross-fade (to compare), H help, P save a PNG; the window button quits. A per-frame trace (phase times, new bricks...) is written to
 // play-trace.csv in the app folder every 600 frames and on exit (--trace FILE to change, --trace "" to turn it off);
 // --autofly N flies a fixed fast script for N frames (the same one `planet splat-trace` flies); --budget N = bricks generated per frame (0 = unlimited).
 func main() {
@@ -57,6 +57,7 @@ func main() {
     shots := 0
     shown := 0
     prevEsc := 0
+    prevF := 0
     prevNum := 0
     total := 0
     prevns := 0
@@ -81,6 +82,9 @@ func main() {
         escd := kd(27)
         if escd == 1 && prevEsc == 0 && ps_captured() != 0 { ps_capture(0) }
         prevEsc = escd
+        fkey := kd(70)
+        if fkey == 1 && prevF == 0 { g_fade[0] = 1 - g_fade[0] }
+        prevF = fkey
         if kd(72) == 1 { help = 0 }
         fast := 1
         if kd(16) == 1 { fast = 4 }
@@ -166,7 +170,7 @@ func main() {
         // HUD
         if help == 1 {
             draw_text(f, 4, 4, "HEIGHT " + fmt_h(ag) + "   FPS " + str(int(fps)) + "   " + str(sms) + " MS   THREADS " + str(g_thr[0]) + "/" + str(ncpu), rgb(255, 255, 255), 1, 255)
-            draw_text(f, 4, 182, "WASD MOVE  SPACE/C UP/DOWN  SHIFT FAST  CLICK=MOUSE LOOK  1-8 THREADS  H HIDE", rgb(230, 230, 230), 1, 255)
+            draw_text(f, 4, 182, "WASD MOVE  SPACE/C UP/DOWN  SHIFT FAST  CLICK=MOUSE LOOK  1-8 THREADS  F FADE  H HIDE", rgb(230, 230, 230), 1, 255)
         }
         tb0 := mono_ns()
         i := 0

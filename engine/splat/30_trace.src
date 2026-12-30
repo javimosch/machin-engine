@@ -3,11 +3,11 @@
 // per-frame trace: phase times in ns (see PH_NAMES) and counters; filled by splat_frame, read by the CLI / app
 var g_ph = []int{0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}
 
-var g_ct = []int{0, 0, 0, 0, 0, 0}
+var g_ct = []int{0, 0, 0, 0, 0, 0, 0}
 
 func PH_NAMES() (s) { s = "plan,trees,fill,haze,draw,merge,holes,shade,copy,total,blit,loop" }
 
-func CT_NAMES() (s) { s = "bricks_vis,bricks_new,tree_cells_new,deferred,runs,flush_us" }
+func CT_NAMES() (s) { s = "bricks_vis,bricks_new,tree_cells_new,deferred,runs,flush_us,fades" }
 
 // ---- trace: one CSV row per frame
 var g_trows = []string{}

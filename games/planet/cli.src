@@ -58,6 +58,24 @@ func main() {
         println("wrote " + out + " frames=" + str(n) + " hash=" + frame_hash(f))
         return
     }
+    if verb == "orbit-view" {
+        chart_init()
+        g_mode[0] = 1
+        g_thr[0] = parse_int(popt(a, "--threads", "1"))
+        la := parse_float(popt(a, "--lat", "0.52"))
+        lo := parse_float(popt(a, "--lon", "0.9"))
+        ux := cos(la) * cos(lo)
+        uy := sin(la)
+        uz := cos(la) * sin(lo)
+        cam := sphere_cam(ux, uy, uz, parse_float(popt(a, "--alt", "1.8")), parse_float(popt(a, "--yaw", "30")), parse_float(popt(a, "--pitch", "-3")))
+        t0 := now_ms()
+        sv := splat_frame(cam, f, w, h)
+        t1 := now_ms()
+        sv = splat_frame(cam, f, w, h)
+        write_file_bytes(popt(a, "-o", "view.png"), upscale_png(f, scl))
+        println("hash=" + frame_hash(f) + " first_ms=" + str(t1 - t0) + " cached_ms=" + str(now_ms() - t1) + " bricks=" + str(sv.bricks) + " cache=" + str(g_nbrick[0]))
+        return
+    }
     if verb == "orbit-shot" || verb == "orbit-flight" {
         chart_init()
         g_mode[0] = 1

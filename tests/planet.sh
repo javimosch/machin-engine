@@ -16,12 +16,14 @@ done
 T=$(./planet splat-trace --threads 4 --frames 200 --out /tmp/pl_trace.csv); echo "$T" | grep -q "frames=200" && [ "$(head -1 /tmp/pl_trace.csv | cut -d, -f1-3)" = "frame,plan,trees" ] && [ "$(wc -l < /tmp/pl_trace.csv)" -eq 201 ] && ok "trace: 200 rows with header" || bad "trace output"
 T1=$(./planet splat-trace --threads 1 --frames 120 --out /tmp/pl_t1.csv | grep -o 'hash=[0-9a-f]*'); T8=$(./planet splat-trace --threads 8 --frames 120 --out /tmp/pl_t8.csv | grep -o 'hash=[0-9a-f]*')
 [ -n "$T1" ] && [ "$T1" = "$T8" ] && ok "scripted flight: same end frame on 1 and 8 threads" || bad "flight hashes $T1 / $T8"
-O0=$(./planet orbit-shot --s 0.0 --threads 4 -o /tmp/pl_o0.png); [ "$(h "$O0")" = "bda7d157b55b4992" ] && ok "whole planet from orbit pinned (cube-sphere splats)" || bad "orbit hash $(h "$O0")"
+O0=$(./planet orbit-shot --s 0.0 --threads 4 -o /tmp/pl_o0.png); [ "$(h "$O0")" = "47a56774c6d7bac7" ] && ok "whole planet from orbit pinned (cube-sphere splats)" || bad "orbit hash $(h "$O0")"
 O1=$(./planet orbit-shot --s 0.6 --threads 1 -o /tmp/pl_o1.png); O8=$(./planet orbit-shot --s 0.6 --threads 8 -o /tmp/pl_o8.png)
-[ "$(h "$O1")" = "2818ae2785fb8363" ] && [ "$(h "$O8")" = "2818ae2785fb8363" ] && ok "planet mode: same frame on 1 and 8 threads (s=0.6)" || bad "planet threads $(h "$O1") / $(h "$O8")"
-OG=$(./planet orbit-shot --s 1.0 --threads 4 -o /tmp/pl_og.png); [ "$(h "$OG")" = "cf03458568b989ec" ] && ok "planet mode at the ground pinned" || bad "ground hash $(h "$OG")"
+[ "$(h "$O1")" = "902bb5c04b64548c" ] && [ "$(h "$O8")" = "902bb5c04b64548c" ] && ok "planet mode: same frame on 1 and 8 threads (s=0.6)" || bad "planet threads $(h "$O1") / $(h "$O8")"
+OG=$(./planet orbit-shot --s 1.0 --threads 4 -o /tmp/pl_og.png); [ "$(h "$OG")" = "516628a336187ff7" ] && ok "planet mode at the ground pinned" || bad "ground hash $(h "$OG")"
+V1=$(./planet orbit-view --alt 60 --pitch -8 --yaw 30 --threads 1 -o /tmp/pl_v1.png); V8=$(./planet orbit-view --alt 60 --pitch -8 --yaw 30 --threads 8 -o /tmp/pl_v8.png)
+[ "$(h "$V1")" = "961964a88d55a776" ] && [ "$(h "$V8")" = "961964a88d55a776" ] && ok "forest view with tree impostors pinned, 1 and 8 threads" || bad "tree view $(h "$V1") / $(h "$V8")"
 # bounds-checked build: the Windows --safe build found an overflow and an out-of-range read that release builds hid
-machin encode engine/06_util.src engine/10_png.src engine/20_soft.src engine/104_font.src engine/splat/00_base.src engine/splat/10_pool.src engine/splat/20_draw.src engine/splat/30_trace.src games/planet/planet.src games/planet/chart.src games/planet/cube.src games/planet/cli.src > /tmp/pl_safe.mfl 2>/dev/null && machin build /tmp/pl_safe.mfl --safe -o /tmp/pl_safe >/dev/null 2>&1
-SS=$(/tmp/pl_safe splat-shot --s 0.6 --threads 4 -o /tmp/pl_ss.png 2>&1; /tmp/pl_safe orbit-shot --s 0.6 --threads 4 -o /tmp/pl_ss2.png 2>&1); echo "$SS" | grep -q "panic" && bad "bounds-checked run panicked: $SS" || ok "bounds-checked (--safe) chart and planet runs, 4 threads, no panic"
+machin encode engine/06_util.src engine/10_png.src engine/20_soft.src engine/104_font.src engine/splat/00_base.src engine/splat/10_pool.src engine/splat/20_draw.src engine/splat/30_trace.src games/planet/planet.src games/planet/chart.src games/planet/cube.src games/planet/trees.src games/planet/cli.src > /tmp/pl_safe.mfl 2>/dev/null && machin build /tmp/pl_safe.mfl --safe -o /tmp/pl_safe >/dev/null 2>&1
+SS=$(/tmp/pl_safe splat-shot --s 0.6 --threads 4 -o /tmp/pl_ss.png 2>&1; /tmp/pl_safe orbit-shot --s 0.6 --threads 4 -o /tmp/pl_ss2.png 2>&1; /tmp/pl_safe orbit-view --alt 60 --pitch -8 --yaw 30 --threads 4 -o /tmp/pl_ss3.png 2>&1); echo "$SS" | grep -q "panic" && bad "bounds-checked run panicked: $SS" || ok "bounds-checked (--safe) chart and planet runs, 4 threads, no panic"
 ./build.sh >/dev/null 2>&1 && ok "eng-read still builds without the opt-in modules" || bad "eng-read build"
 echo "$pass passed, $fail failed"; [ $fail -eq 0 ]

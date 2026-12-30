@@ -92,6 +92,11 @@ func land_albedo(u, h, slope, foot) (col) {
     col = cmix(col, rock, sstep(0.12, 0.34, slope + grain * 0.08))
     col = cmix(col, V3{0.93, 0.95, 1.0}, sstep(snowline - 250.0, snowline + 250.0, h) * (1.0 - sstep(0.30, 0.6, slope)))
     col = vmul(col, 0.85 + grain * 0.4)
+    if g_mode[0] == 1 && foot > 3.0 {
+        // far forest (splats larger than trees): darker, like the tree dots that exist closer
+        fa := sstep(0.45, 0.7, moist) * (1.0 - sstep(0.6, 0.85, lat)) * (1.0 - sstep(1200.0, 2200.0, h)) * (1.0 - sstep(0.3, 0.6, slope))
+        col = vmul(col, 1.0 - 0.38 * fa * sstep(3.0, 12.0, foot))
+    }
 }
 
 // generate the splats of a brick into the slots reserved for it
@@ -665,7 +670,7 @@ func auto_speed(i) (sp) {
 }
 
 // ---- hooks the splat module calls
-func EXTRA() (r) { r = NTR() * TSP() }
+func EXTRA() (r) { r = NTR() * TSP() + NB() * TSLOT() }
 func splat_plan(cam, w, h, hfov) (sv) {
     if g_mode[0] == 1 {
         sv = sphere_plan(cam, w, h, hfov)

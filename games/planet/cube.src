@@ -37,6 +37,10 @@ func fill_brick_sphere(code, ix, iz, start) {
         while j < m {
             u := face_dir(face, u0 + du * float(j - 1) / 32.0, v0 + du * float(k - 1) / 32.0)
             h := height(u, sp)
+            if sp > 3.0 && h > 25.0 {
+                // far forests: the canopy raises and darkens the surface once splats are tree-sized (trees themselves exist below ~10 m splats)
+                h = h + forest_amount(u, h) * 9.0 * sstep(3.0, 12.0, sp)
+            }
             hr := h
             if hr < 0.0 { hr = 0.0 }
             rr := PR() + hr
@@ -49,6 +53,7 @@ func fill_brick_sphere(code, ix, iz, start) {
         k = k + 1
     }
     bake_brick(gp, gh, sp, start)
+    bake_sphere_trees(face, lv, ix, iz, start)
 }
 
 // the engine calls this: chart bricks have codes < SBASE, sphere bricks >= SBASE
@@ -178,6 +183,10 @@ func sphere_plan(cam, w, h, hfov) (sv) {
                         g_rs = append(g_rs, st)
                         g_rc = append(g_rc, SPN() * SPN())
                         bricks = bricks + 1
+                        if lv >= 15 {
+                            g_rs = append(g_rs, STB() + (st / 1024) * TSLOT())
+                            g_rc = append(g_rc, TSLOT())
+                        }
                     }
                 }
             }

@@ -12,7 +12,7 @@ func draw_run(cam, ib, zb, ob, w, h, th, tv, foc, st, cnt) {
         py := g_p[e * 3 + 1] - cam.pos.y
         pz := g_p[e * 3 + 2] - cam.pos.z
         zc := px * cam.fwd.x + py * cam.fwd.y + pz * cam.fwd.z
-        if zc > 0.05 {
+        if zc > 0.05 && g_r[e] > 0.0 {
             xx := (px * cam.rgt.x + py * cam.rgt.y + pz * cam.rgt.z) / zc
             yy := (px * cam.upv.x + py * cam.upv.y + pz * cam.upv.z) / zc
             sx := (xx / th + 1.0) * 0.5 * float(w)

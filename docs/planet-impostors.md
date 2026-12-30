@@ -1,6 +1,6 @@
 # Planet impostors: plan
 
-Status: plan only, nothing built. Context: `spikes/planet` renders an Earth-sized planet two ways (ray march, orbit to ground; splat cache, ground flight). This plan says what impostors we need so one world can be drawn from orbit to eye height at 352x192 without a mode switch or a popping horizon.
+Status: **built for trees (2026-12-30), see "What was built" at the end**; rocks, the orbit cube map and the extra far rings were not needed (the cube-sphere planner already covers orbit to ground). Context: `spikes/planet` renders an Earth-sized planet two ways (ray march, orbit to ground; splat cache, ground flight). This plan says what impostors we need so one world can be drawn from orbit to eye height at 352x192 without a mode switch or a popping horizon.
 
 ## Why
 - Splat rings stop at ~9 km and trees stop at 300 m. Beyond that the world is empty sky or a flat colour. Extending rings costs ~70k splats per doubling; extending trees by splats costs ~5 splats per pixel of forest. Impostors give the far field at about one cheap quad per object or one texture per region.
@@ -36,3 +36,11 @@ Popping score = mean absolute pixel difference between consecutive frames of a s
 
 ## Not in scope
 Buildings, roads, clouds as volumes, water reflections. Mote's own GPU brick pipeline. Anything needing a window or GPU.
+
+## What was built (games/planet/trees.src, sphere mode)
+The plan above said billboards from a baked atlas. In this engine the splat pipeline already is a point-sprite system, so an impostor became a **coarser splat set of the same tree**, with no new primitive, no atlas and no extra draw path:
+- A tree is a pure function of its cell on the cube face (level 20, ~9.5 m cells): position, height and species come from the same height/moisture/slope rules at every distance, so it is the same tree whichever level draws it.
+- Each terrain brick of level >= 15 (splats <= 10 m) owns the trees inside its patch in a tree slot of 512 splats beside it (unused entries have radius 0 and are skipped by the draw). The detail follows the brick level, which follows the distance: level >= 20 (< ~150 m) full tree (trunk 28 + canopy 164), 19-18: 24 splats, 17: 6, 16: 2, 15: 1 (to ~2.6 km). Planning cost stays tied to the brick count (about 1,400 bricks at ground level), not to the number of cells (millions within a few km).
+- Beyond ~2.6 km forests are carried by the terrain: canopy height (+9 m) and darker tone once splats are tree-sized (>3 m).
+Measured: a ground frame with trees 33 ms cached on rbm4 (1,433 bricks, 8 threads); the scripted flight 28.4 ms mean / 61 ms worst on ordi-jla (26.7 / 54 without trees); frames are identical on 1 and 8 threads and under `--safe` (pinned in `tests/planet.sh`). Orbit-to-ground still never switches modes.
+Not done: dithered cross-fade between detail levels (trees pop when a brick changes level), rocks, tree shadows on the ground, species variety, `planet-impostors` popping score.

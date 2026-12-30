@@ -33,3 +33,6 @@ Measured (autofly script, 8 threads):
 | after, budget 0 | 8.2 / 15 / 347 ms | 16.9 / 29 / 703 ms |
 | after, budget 16 | 8.0 / 16 / 25 ms | 16.1 / 28 / 36 ms |
 Remaining cost per frame on ordi-jla: fill 5.9 ms (~1.35 ms per brick per thread), draw 5.8, shade 2.8, merge 1.0.
+
+### First human trace (5,670 frames, all heights 0-4000 m, ordi-jla)
+mean 14.5 ms, p99 24.5, worst 65.9; no stall over 100 ms in the render phases. The only long pauses were the trace writer itself: it rebuilt the whole CSV with string concatenation every 600 frames (a visible hitch at frames 4200, 4800, 5400). Fixed: `join` + a background goroutine (flush now ~1.3 ms off the loop), and the trace has a `loop` column (wall time between frames) and `flush_us`, so stalls outside the measured phases are visible. Scripted flight on ordi-jla after the fix: 3000 frames, wall gap mean 18.9 ms, max 36.6 ms, zero stalls over 50 ms.

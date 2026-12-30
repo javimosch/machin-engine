@@ -68,8 +68,12 @@ func main() {
     prevEsc := 0
     prevNum := 0
     total := 0
+    prevns := 0
     while ps_poll() != 0 {
         fstart := now_ms()
+        ns0 := mono_ns()
+        if prevns > 0 { g_ph[11] = ns0 - prevns }
+        prevns = ns0
         now := fstart
         dt := float(now - last) / 1000.0
         last = now
@@ -149,7 +153,7 @@ func main() {
             spd := 0
             if dt > 0.0 { spd = int(sqrt(dxm * dxm + dzm * dzm) / 1000.0 / dt) }
             trace_row(total, x, z, ag, spd, g_thr[0])
-            if total % 600 == 599 { trace_flush(tracef) }
+            if total % 600 == 599 { trace_flush_async(tracef) }
         }
         frames = frames + 1
         total = total + 1

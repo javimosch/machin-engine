@@ -727,9 +727,9 @@ var g_ib = []int{}
 
 // per-frame trace: phase times in ns (see PH_NAMES) and counters; filled by splat_frame, read by the CLI / app
 var g_ph = []int{0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}
-var g_ct = []int{0, 0, 0, 0, 0}
-func PH_NAMES() (s) { s = "plan,trees,fill,haze,draw,merge,holes,shade,copy,total,blit,spare" }
-func CT_NAMES() (s) { s = "bricks_vis,bricks_new,tree_cells_new,deferred,runs" }
+var g_ct = []int{0, 0, 0, 0, 0, 0}
+func PH_NAMES() (s) { s = "plan,trees,fill,haze,draw,merge,holes,shade,copy,total,blit,loop" }
+func CT_NAMES() (s) { s = "bricks_vis,bricks_new,tree_cells_new,deferred,runs,flush_us" }
 var g_zbt = []float{}
 var g_ibt = []int{}
 var g_cam = []float{0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0}
@@ -1134,14 +1134,25 @@ func trace_row(i, x, z, ag, spd, thr) {
     }
     g_trows = append(g_trows, r + "," + str(g_nbrick[0] * 1024) + "," + str(thr))
 }
-func trace_flush(path) {
-    out := trace_header() + "\n"
-    k := 0
-    while k < len(g_trows) {
-        out = out + g_trows[k] + "\n"
-        k = k + 1
+var g_fl = []int{0}
+// write the rows so far from a background goroutine (one at a time), so a long trace never stalls the frame loop
+func trace_flush_bg(path, n) {
+    t0 := mono_ns()
+    write_file(path, trace_header() + "\n" + join(g_trows[0:n], "\n") + "\n")
+    g_ct[5] = (mono_ns() - t0) / 1000
+    g_fl[0] = 0
+}
+func trace_flush_async(path) {
+    if g_fl[0] == 0 {
+        g_fl[0] = 1
+        go trace_flush_bg(path, len(g_trows))
     }
-    write_file(path, out)
+}
+func trace_flush(path) {
+    while g_fl[0] == 1 { sleep(5) }
+    t0 := mono_ns()
+    write_file(path, trace_header() + "\n" + join(g_trows, "\n") + "\n")
+    g_ct[5] = (mono_ns() - t0) / 1000
 }
 
 // scripted fast flight at different heights (fixed 1/30 s steps; speed = what the app gives with Shift held: max(4, agl*0.7) * 4)
@@ -1152,6 +1163,7 @@ func auto_agl(i) (a) {
     seg := i / 190
     if seg > 5 { seg = 5 }
     t := i - seg * 190
+    if t > 190 { t = 190 }
     a = hs[seg]
     if t >= 150 {
         a = hs[seg] + (hs[seg + 1] - hs[seg]) * (t - 150) / 40

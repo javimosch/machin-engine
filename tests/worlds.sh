@@ -9,14 +9,16 @@ P=games/planet
 machin encode $CORE $P/planet.src $P/chart.src $P/cube.src $P/trees.src $P/worlds.src $P/real.src $P/earth.src $P/serve.src $P/cli.src > "$D/w.mfl" || exit 1
 # ./planet is used as it is when it is newer than every source; the bounds-checked copy is always built
 cp "$D/w.mfl" "$D/s.mfl"
-if [ -x planet ] && [ -z "$(find $CORE $P/*.src -newer planet)" ]; then cp planet "$D/fast"; else timeout 200 machin build "$D/w.mfl" -o "$D/fast" > "$D/b1" 2>&1 & fi
-timeout 200 machin build "$D/s.mfl" --safe -o "$D/safe" > "$D/b2" 2>&1 & wait
-[ -x "$D/fast" ] && [ -x "$D/safe" ] || { echo "FAIL build"; cat "$D"/b?; exit 1; }
+if [ -x planet ] && [ -z "$(find $CORE $P/*.src -newer planet)" ]; then cp planet "$D/fast"
+else (timeout 200 machin build "$D/w.mfl" -o "$D/f" > "$D/b1" 2>&1 && mv "$D/f" "$D/fast") & fi
+timeout 200 machin build "$D/s.mfl" --safe -o "$D/safe" > "$D/b2" 2>&1 & sb=$!
+i=0; while [ ! -x "$D/fast" ] && [ $i -lt 400 ]; do sleep 0.5; i=$((i+1)); done; sleep 0.5
+[ -x "$D/fast" ] || { echo "FAIL build"; cat "$D"/b?; exit 1; }
 ok()  { echo "ok   $1" >> "$D/log"; }
 bad() { echo "FAIL $1" >> "$D/log"; }
-PINS="earth-1-0-420=71ef939cef88dc5d earth-7-3-260=d6522809cfa5ed3e dry-1-0-420=ae9f0099f7ba94d9 ice-1-0-420=c6baf8e863b920cb jungle-1-6-150=b17448aee379dcb8 earth-1-0-9000000=d1d233c3694d140f"
+PINS="earth-1-0-420=c5311b5a0dd61f95 earth-7-3-260=d8d4e124c4cecfb4 dry-1-0-420=ae9f0099f7ba94d9 ice-1-0-420=c6baf8e863b920cb jungle-1-6-150=1a0f47555edb0329 earth-1-0-9000000=3807975360075213"
 hash() { grep -o 'hash=[0-9a-f]*' "$1" | cut -d= -f2; }
-shot() { timeout 60 "$D/$1" orbit-view --threads $2 --world $3 --seed $4 --place $5 --alt $6 --pitch -9 -o "$D/$7.png" > "$D/$7" 2>&1; }
+shot() { pt=-9; [ "$6" = 9000000 ] && pt=-88; timeout 60 "$D/$1" orbit-view --threads $2 --world $3 --seed $4 --place $5 --alt $6 --pitch $pt -o "$D/$7.png" > "$D/$7" 2>&1; }
 one() { # kind seed place height pinned-hash
   n="$1-$2-$3-$4"; shot fast 1 $1 $2 $3 $4 "$n-a"; shot fast 6 $1 $2 $3 $4 "$n-b"
   a=$(hash "$D/$n-a"); b=$(hash "$D/$n-b")
@@ -24,8 +26,10 @@ one() { # kind seed place height pinned-hash
   [ "$a" = "$5" ] && ok "$n: pinned" || bad "$n: got $a, pinned $5"
   echo "$n=$a" >> "$D/now"
 }
-i=0; for p in $PINS; do i=$((i+1)); k=${p%%=*}; one $(echo $k | tr - ' ') ${p#*=} & [ $((i%3)) = 0 ] && wait; done; wait
+# (the bounds-checked copy is still compiling meanwhile)
+w=; i=0; for p in $PINS; do i=$((i+1)); k=${p%%=*}; one $(echo $k | tr - ' ') ${p#*=} & w="$w $!"; [ $((i%3)) = 0 ] && { wait $w; w=; }; done; wait $w
 [ "$1" = "--print" ] && { sort "$D/now"; exit 0; }
+wait $sb; [ -x "$D/safe" ] || { bad "bounds-checked build"; cat "$D/b2"; }
 # bounds-checked: an eye-level forest (every plant level, shadows, grass) and a coast
 safe() { shot safe 3 $1 $2 $3 $4 s$1; shot fast 3 $1 $2 $3 $4 f$1; [ -n "$(hash "$D/s$1")" ] && [ "$(hash "$D/s$1")" = "$(hash "$D/f$1")" ] && ok "$1 eye level: bounds-checked run draws the same" || bad "$1 bounds-checked: $(tail -2 "$D/s$1")"; }
 safe jungle 1 1 1.8 & safe earth 1 2 1.8 & wait

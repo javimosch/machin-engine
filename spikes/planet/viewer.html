@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Planet spike A</title>
+<style>
+:root{--bg:#05070b;--fg:#cfd8e6;--mut:#7d8aa0;--acc:#58a6ff}
+@media (prefers-color-scheme: light){:root{--bg:#0b0f16}}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--fg);font:14px/1.4 system-ui,Segoe UI,sans-serif}
+body{display:flex;flex-direction:column}
+#stage{flex:1;min-height:0;display:flex;align-items:center;justify-content:center}
+#img{max-width:100%;max-height:100%;image-rendering:pixelated;aspect-ratio:11/6;object-fit:contain}
+#bar{padding:10px 16px;display:flex;gap:14px;align-items:center;border-top:1px solid #1b2433}
+#bar input[type=range]{flex:1;accent-color:var(--acc)}
+button{background:#14202f;color:var(--fg);border:1px solid #27374d;border-radius:6px;padding:5px 12px;cursor:pointer;font:inherit}
+#info{min-width:360px;color:var(--mut);font-variant-numeric:tabular-nums}
+#info b{color:var(--fg);font-weight:600}
+#hint{position:fixed;right:14px;top:10px;color:var(--mut);font-size:12px}
+</style></head><body>
+<div id="hint">space play/pause &middot; &larr; &rarr; step &middot; Home/End</div>
+<div id="stage"><img id="img" alt="planet frame"></div>
+<div id="bar"><button id="pp">Pause</button><input id="sl" type="range" min="0" max="239" value="0"><div id="info"></div></div>
+<script>
+var N=240, i=0, playing=true, imgs=[], img=document.getElementById('img'), sl=document.getElementById('sl'), info=document.getElementById('info'), pp=document.getElementById('pp');
+sl.max=N-1;
+function name(k){return 'out/f_'+('0000'+k).slice(-4)+'.png';}
+for(var k=0;k<N;k++){var m=new Image();m.src=name(k);imgs.push(m);}
+function alt(k){var s=k/(N-1);return 12000000*Math.exp(Math.log(1.8/12000000)*s);}
+function fmt(m){return m>=1000?(m>=100000?(m/1000).toFixed(0):(m/1000).toFixed(1))+' km':m>=10?m.toFixed(0)+' m':m.toFixed(1)+' m';}
+function show(k){i=(k+N)%N;img.src=imgs[i].complete?imgs[i].src:name(i);sl.value=i;info.innerHTML='frame <b>'+i+'</b>/'+N+' &nbsp; altitude <b>'+fmt(alt(i))+'</b>';}
+sl.oninput=function(){playing=false;pp.textContent='Play';show(+sl.value);};
+pp.onclick=function(){playing=!playing;pp.textContent=playing?'Pause':'Play';};
+document.onkeydown=function(e){if(e.key===' '){pp.onclick();e.preventDefault();}else if(e.key==='ArrowRight'){playing=false;pp.textContent='Play';show(i+1);}else if(e.key==='ArrowLeft'){playing=false;pp.textContent='Play';show(i-1);}else if(e.key==='Home')show(0);else if(e.key==='End')show(N-1);};
+setInterval(function(){if(playing)show(i+1);},80);
+show(0);
+</script></body></html>

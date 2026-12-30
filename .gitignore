@@ -22,3 +22,6 @@ eng-sim
 /scene.d/
 /scene.view/
 /scene.win/
+spikes/planet/planet
+spikes/planet/planet.exe
+spikes/planet/run8.bat

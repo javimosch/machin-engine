@@ -1,0 +1,486 @@
+// planet spike A: an Earth-sized planet drawn by a software ray march of a procedural height field, one pure function of
+// (camera in integer mm, sun, frame size). Mote's ideas used: one field everywhere, detail added one octave at a time and only
+// while it is bigger than a pixel (continuous fade), integer hash noise, camera position as integers (mm) then f64 relative maths.
+type V3 struct {
+    x float
+    y float
+    z float
+}
+
+func v3(x, y, z) (r) { r = V3{x, y, z} }
+func vadd(a, b) (r) { r = V3{a.x + b.x, a.y + b.y, a.z + b.z} }
+func vsub(a, b) (r) { r = V3{a.x - b.x, a.y - b.y, a.z - b.z} }
+func vmul(a, k) (r) { r = V3{a.x * k, a.y * k, a.z * k} }
+func vdot(a, b) (r) { r = a.x * b.x + a.y * b.y + a.z * b.z }
+func vlen(a) (r) { r = sqrt(a.x * a.x + a.y * a.y + a.z * a.z) }
+func vnorm(a) (r) {
+    l := vlen(a)
+    if l < 0.000000001 { l = 1.0 }
+    r = V3{a.x / l, a.y / l, a.z / l}
+}
+func vcross(a, b) (r) { r = V3{a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x} }
+func fcl(v, lo, hi) (r) {
+    r = v
+    if r < lo { r = lo }
+    if r > hi { r = hi }
+}
+func fabs(v) (r) {
+    r = v
+    if r < 0.0 { r = 0.0 - r }
+}
+func fmix(a, b, t) (r) { r = a + (b - a) * t }
+func sstep(a, b, v) (r) {
+    t := fcl((v - a) / (b - a), 0.0, 1.0)
+    r = t * t * (3.0 - 2.0 * t)
+}
+func cmix(a, b, t) (r) { r = V3{fmix(a.x, b.x, t), fmix(a.y, b.y, t), fmix(a.z, b.z, t)} }
+
+func PR() (r) { r = 6371000.0 }
+func ATM() (r) { r = 100000.0 }
+func HMAX() (r) { r = 6500.0 }
+
+// integer hash, every product < 2^62; result in [-1, 1)
+func ih(a, b, c) (v) {
+    v = (a * 374761393 + b * 668265263 + c * 1274126177 + 1013904223) & 2147483647
+    v = ((v ^ (v >> 15)) * 1597334677) & 2147483647
+    v = ((v ^ (v >> 13)) * 1274126177) & 2147483647
+    v = v ^ (v >> 16)
+}
+func hv(a, b, c) (r) { r = float(ih(a, b, c) % 16777216) / 8388608.0 - 1.0 }
+
+// 3D value noise, smooth, in [-1, 1]
+func vn(x, y, z) (r) {
+    fx := floor(x)
+    fy := floor(y)
+    fz := floor(z)
+    ix := int(fx)
+    iy := int(fy)
+    iz := int(fz)
+    tx := x - fx
+    ty := y - fy
+    tz := z - fz
+    sx := tx * tx * (3.0 - 2.0 * tx)
+    sy := ty * ty * (3.0 - 2.0 * ty)
+    sz := tz * tz * (3.0 - 2.0 * tz)
+    a := fmix(hv(ix, iy, iz), hv(ix + 1, iy, iz), sx)
+    b := fmix(hv(ix, iy + 1, iz), hv(ix + 1, iy + 1, iz), sx)
+    c := fmix(hv(ix, iy, iz + 1), hv(ix + 1, iy, iz + 1), sx)
+    d := fmix(hv(ix, iy + 1, iz + 1), hv(ix + 1, iy + 1, iz + 1), sx)
+    r = fmix(fmix(a, b, sy), fmix(c, d, sy), sz)
+}
+
+// terrain height (m above the sea sphere) at unit direction u. foot = size of a pixel there (m): an octave whose wavelength is
+// under 2 pixels is not computed, one under 4 fades in (so zooming never pops).
+func height(u, foot) (h) {
+    h = -250.0
+    mk := sstep(-0.1, 0.5, vn(u.x * 2.7 + 9.0, u.y * 2.7 - 4.0, u.z * 2.7 + 1.0))
+    f := 1.3
+    i := 0
+    go_on := 1
+    while go_on == 1 {
+        wl := 30800000.0 / f * 1.3
+        w := fcl(wl / (foot * 2.0) - 1.0, 0.0, 1.0)
+        if w <= 0.0 || i > 26 {
+            go_on = 0
+        } else {
+            amp := 3200.0 * pow(0.6, float(i))
+            if i >= 4 {
+                mo := wl * 0.03
+                if mo > 2300.0 { mo = 2300.0 }
+                amp = amp + mo * (0.12 + 0.88 * mk)
+            }
+            o := float(i) * 17.31
+            h = h + vn(u.x * f + o, u.y * f - o, u.z * f + o * 0.5) * amp * w
+            f = f * 2.0
+            i = i + 1
+        }
+    }
+}
+
+func sun_dir() (s) { s = vnorm(V3{0.95, 0.12, -0.25}) }
+
+// ray / sphere (centre 0): returns t of the first and second hit, or t1 < 0 when missed
+type Hit2 struct {
+    t0 float
+    t1 float
+}
+func rsphere(o, d, rad) (r) {
+    b := vdot(o, d)
+    c := vdot(o, o) - rad * rad
+    disc := b * b - c
+    if disc < 0.0 {
+        r = Hit2{-1.0, -1.0}
+    } else {
+        sq := sqrt(disc)
+        r = Hit2{0.0 - b - sq, 0.0 - b + sq}
+    }
+}
+
+// optical depth of the air along o + t d for t in [ta, tb] (density e^(-h/8.5km)), 10 samples
+func tau(o, d, ta, tb) (k) {
+    k = 0.0
+    if tb <= ta { return }
+    n := 10
+    dt := (tb - ta) / float(n)
+    j := 0
+    while j < n {
+        p := vadd(o, vmul(d, ta + dt * (float(j) + 0.5)))
+        hh := vlen(p) - PR()
+        if hh < 0.0 { hh = 0.0 }
+        k = k + exp(0.0 - hh / 8500.0) * dt
+        j = j + 1
+    }
+}
+
+func sky_col(o, d, tmax) (c) {
+    // air along the ray up to tmax (m) or out of the atmosphere
+    sd := sun_dir()
+    ra := PR() + ATM()
+    ah := rsphere(o, d, ra)
+    c = V3{0.0, 0.0, 0.0}
+    if ah.t1 > 0.0 {
+        ta := ah.t0
+        if ta < 0.0 { ta = 0.0 }
+        tb := ah.t1
+        if tb > tmax { tb = tmax }
+        // do not integrate the part below the ground sphere
+        gh := rsphere(o, d, PR())
+        if gh.t0 > 0.0 && gh.t0 < tb { tb = gh.t0 }
+        k := tau(o, d, ta, tb)
+        e := 1.0 - exp(0.0 - k / 30000.0)
+        mid := vadd(o, vmul(d, (ta + tb) * 0.5))
+        up := vnorm(mid)
+        lit := sstep(-0.18, 0.30, vdot(up, sd))
+        glow := fcl(1.0 - fcl(vdot(up, sd) * 3.0, 0.0, 1.0), 0.0, 1.0) * sstep(-0.3, 0.1, vdot(up, sd))
+        blue := V3{0.28, 0.50, 0.95}
+        warm := V3{1.0, 0.45, 0.18}
+        sc := cmix(blue, warm, glow * (1.0 - lit * 0.5))
+        c = vmul(sc, e * (0.03 + 0.97 * lit) * 1.15)
+        // forward scatter near the sun
+        c = vadd(c, vmul(V3{1.0, 0.8, 0.5}, e * pow(fcl(vdot(d, sd), 0.0, 1.0), 12.0) * 0.35 * lit))
+        trans := exp(0.0 - k / 30000.0)
+        // stars and sun disc seen through the air that is left
+        bg := V3{0.0, 0.0, 0.0}
+        if tmax > 1.0e12 {
+            bg = bgspace(d, sd)
+        }
+        c = vadd(c, vmul(bg, trans))
+    } else {
+        c = bgspace(d, sd)
+    }
+}
+
+func bgspace(d, sd) (c) {
+    c = V3{0.0, 0.0, 0.0}
+    sx := hv(int(floor(d.x * 260.0)), int(floor(d.y * 260.0)), int(floor(d.z * 260.0)))
+    if sx > 0.9965 {
+        b := (sx - 0.9965) * 220.0
+        c = V3{b, b * 0.95, b * 0.9}
+    }
+    if vdot(d, sd) > 0.99985 { c = V3{3.0, 2.8, 2.4} }
+}
+
+// colour and surface data at a hit
+func shade(p, d, t, foot, h) (c) {
+    sd := sun_dir()
+    r := vlen(p)
+    u := V3{p.x / r, p.y / r, p.z / r}
+    ocean := 0
+    if h <= 0.0 { ocean = 1 }
+    col := V3{0.0, 0.0, 0.0}
+    nrm := u
+    if ocean == 1 {
+        // wavelets from the finest octaves that survive the footprint
+        wv := foot * 6.0
+        if wv < 3.0 { wv = 3.0 }
+        sc := 6371000.0 / wv
+        gx := vn(u.x * sc, u.y * sc, u.z * sc) * 0.18 / (1.0 + foot * 0.01)
+        gy := vn(u.x * sc + 31.0, u.y * sc, u.z * sc - 9.0) * 0.18 / (1.0 + foot * 0.01)
+        east := vnorm(vcross(V3{0.0, 1.0, 0.0}, u))
+        north := vcross(u, east)
+        nrm = vnorm(vadd(u, vadd(vmul(east, gx), vmul(north, gy))))
+        depth := fcl(0.0 - h / 900.0, 0.0, 1.0)
+        shallow := V3{0.10, 0.45, 0.50}
+        deep := V3{0.01, 0.06, 0.18}
+        col = cmix(shallow, deep, sqrt(depth))
+        // sky reflection and sun glint
+        cosv := fcl(0.0 - vdot(d, nrm), 0.0, 1.0)
+        fr := pow(1.0 - cosv, 5.0) * 0.9 + 0.04
+        refl := vsub(d, vmul(nrm, 2.0 * vdot(d, nrm)))
+        sp := pow(fcl(vdot(refl, sd), 0.0, 1.0), 220.0) * 6.0
+        sk := V3{0.35, 0.55, 0.9}
+        col = vadd(cmix(col, sk, fr), V3{sp, sp * 0.95, sp * 0.8})
+    } else {
+        // normal from the field
+        e := foot * 0.9
+        if e < 0.5 { e = 0.5 }
+        east := vnorm(vcross(V3{0.0, 1.0, 0.0}, u))
+        north := vcross(u, east)
+        pe := vnorm(vadd(u, vmul(east, e / r)))
+        pn := vnorm(vadd(u, vmul(north, e / r)))
+        he := height(pe, foot)
+        hn := height(pn, foot)
+        nrm = vnorm(vsub(vsub(u, vmul(east, (he - h) / e)), vmul(north, (hn - h) / e)))
+        slope := 1.0 - fcl(vdot(nrm, u), 0.0, 1.0)
+        lat := fabs(u.y)
+        moist := vn(u.x * 2.3 + 5.0, u.y * 2.3, u.z * 2.3 - 3.0) * 0.5 + 0.5
+        gf := 6371000.0 / (foot * 3.0)
+        if gf > 40000.0 { gf = 40000.0 }
+        grain := vn(u.x * gf, u.y * gf, u.z * gf) * 0.5 * (1.0 - sstep(8.0, 80.0, foot))
+        snowline := 3300.0 - 3200.0 * lat * lat + grain * 300.0
+        sand := V3{0.62, 0.55, 0.38}
+        grass := V3{0.14, 0.30, 0.09}
+        forest := V3{0.07, 0.19, 0.07}
+        dry := V3{0.52, 0.42, 0.25}
+        rock := V3{0.34, 0.30, 0.27}
+        tundra := V3{0.30, 0.31, 0.22}
+        bio := cmix(dry, cmix(grass, forest, sstep(0.5, 0.75, moist)), sstep(0.25, 0.5, moist))
+        bio = cmix(bio, tundra, sstep(0.55, 0.85, lat))
+        col = cmix(sand, bio, sstep(8.0, 60.0, h))
+        col = cmix(col, rock, sstep(0.12, 0.34, slope + grain * 0.08))
+        col = cmix(col, V3{0.93, 0.95, 1.0}, sstep(snowline - 250.0, snowline + 250.0, h) * (1.0 - sstep(0.30, 0.6, slope)))
+        col = vmul(col, 0.85 + grain * 0.4)
+    }
+    // light
+    ndl := fcl(vdot(nrm, sd), 0.0, 1.0)
+    term := sstep(-0.12, 0.12, vdot(u, sd))
+    amb := V3{0.10, 0.14, 0.22}
+    sunc := V3{1.0, 0.95, 0.85}
+    lit := vadd(vmul(sunc, ndl * term * 1.25), vmul(amb, 0.35 + 0.65 * term * 0.3 + 0.1))
+    if ocean == 1 {
+        c = V3{col.x * (0.25 + 0.75 * term), col.y * (0.25 + 0.75 * term), col.z * (0.25 + 0.75 * term)}
+        c = V3{c.x * (0.5 + ndl * 0.6), c.y * (0.5 + ndl * 0.6), c.z * (0.5 + ndl * 0.6)}
+    } else {
+        c = V3{col.x * lit.x, col.y * lit.y, col.z * lit.z}
+    }
+}
+
+type Cam struct {
+    pos V3
+    fwd V3
+    rgt V3
+    upv V3
+}
+
+// the ray march. returns the colour of the pixel ray
+func trace(cam, d, pa) (c) {
+    o := cam.pos
+    rs := PR() + HMAX()
+    sh := rsphere(o, d, rs)
+    c = V3{0.0, 0.0, 0.0}
+    if sh.t1 < 0.0 {
+        c = sky_col(o, d, 1.0e13)
+        return
+    }
+    t := sh.t0
+    if t < 0.0 { t = 0.0 }
+    tend := sh.t1
+    tprev := t
+    hit := 0
+    ht := 0.0
+    steps := 0
+    p := vadd(o, vmul(d, t))
+    while steps < 260 && hit == 0 {
+        r := vlen(p)
+        u := V3{p.x / r, p.y / r, p.z / r}
+        foot := t * pa
+        if foot < 0.02 { foot = 0.02 }
+        hgt := height(u, foot)
+        sf := hgt
+        if sf < 0.0 { sf = 0.0 }
+        al := r - PR() - sf
+        if al < foot * 0.35 {
+            hit = 1
+            ht = hgt
+        } else {
+            dup := vdot(d, u)
+            dn := 0.0
+            if dup < 0.0 { dn = 0.0 - dup }
+            sl := sqrt(fcl(1.0 - dup * dup, 0.0, 1.0))
+            st := al * 0.9 / (dn + 1.0 * sl)
+            if st < foot * 0.4 { st = foot * 0.4 }
+            tprev = t
+            t = t + st
+            if t > tend {
+                steps = 100000
+            } else {
+                p = vadd(o, vmul(d, t))
+            }
+        }
+        steps = steps + 1
+    }
+    if hit == 0 {
+        // missed the ground: the sky (and the air in front of the far limb)
+        c = sky_col(o, d, 1.0e13)
+        return
+    }
+    // refine between the last point above ground and this one
+    lo := tprev
+    hi := t
+    k := 0
+    while k < 6 {
+        mid := (lo + hi) * 0.5
+        pm := vadd(o, vmul(d, mid))
+        rm := vlen(pm)
+        um := V3{pm.x / rm, pm.y / rm, pm.z / rm}
+        fm := mid * pa
+        if fm < 0.02 { fm = 0.02 }
+        hm := height(um, fm)
+        if hm < 0.0 { hm = 0.0 }
+        if rm - PR() - hm < fm * 0.35 { hi = mid } else { lo = mid }
+        k = k + 1
+    }
+    t = hi
+    p = vadd(o, vmul(d, t))
+    r2 := vlen(p)
+    u2 := V3{p.x / r2, p.y / r2, p.z / r2}
+    foot2 := t * pa
+    if foot2 < 0.02 { foot2 = 0.02 }
+    h2 := height(u2, foot2)
+    sc := shade(p, d, t, foot2, h2)
+    // air between camera and surface
+    ah := rsphere(o, d, PR() + ATM())
+    ta := 0.0
+    if ah.t0 > 0.0 { ta = ah.t0 }
+    k2 := tau(o, d, ta, t)
+    trans := exp(0.0 - k2 / 30000.0)
+    sk := sky_col(o, d, t)
+    c = vadd(vmul(sc, trans), sk)
+}
+
+func tonemap(c) (v) {
+    r := 1.0 - exp(0.0 - c.x * 1.1)
+    g := 1.0 - exp(0.0 - c.y * 1.1)
+    b := 1.0 - exp(0.0 - c.z * 1.1)
+    r = pow(r, 0.4545)
+    g = pow(g, 0.4545)
+    b = pow(b, 0.4545)
+    v = rgb(int(r * 255.0), int(g * 255.0), int(b * 255.0))
+}
+
+// camera from integer millimetres and a look-at; ref = the camera's up
+func cam_look(cx, cy, cz, tx, ty, tz, refx, refy, refz) (cam) {
+    pos := V3{float(cx) / 1000.0, float(cy) / 1000.0, float(cz) / 1000.0}
+    tgt := V3{float(tx) / 1000.0, float(ty) / 1000.0, float(tz) / 1000.0}
+    fwd := vnorm(vsub(tgt, pos))
+    ref := V3{refx, refy, refz}
+    rgt := vnorm(vcross(fwd, ref))
+    upv := vcross(rgt, fwd)
+    cam = Cam{pos, fwd, rgt, upv}
+}
+
+func render(cam, f, w, h, hfov_deg) {
+    th := tan(hfov_deg * 3.14159265 / 360.0)
+    tv := th * float(h) / float(w)
+    pa := th * 2.0 / float(w)
+    y := 0
+    while y < h {
+        x := 0
+        while x < w {
+            u := (float(x) + 0.5) / float(w) * 2.0 - 1.0
+            v := 1.0 - (float(y) + 0.5) / float(h) * 2.0
+            d := vnorm(vadd(cam.fwd, vadd(vmul(cam.rgt, u * th), vmul(cam.upv, v * tv))))
+            col := trace(cam, d, pa)
+            f.px[y * w + x] = tonemap(col)
+            x = x + 1
+        }
+        y = y + 1
+    }
+}
+
+// the flight: s in [0,1] from 12,000 km above the planet to 1.6 m above the ground at the target, always looking at the target
+func target_unit() (u) {
+    lat := 0.52
+    lon := 0.9
+    u = V3{cos(lat) * cos(lon), sin(lat), cos(lat) * sin(lon)}
+}
+
+func flight_cam(s) (cam) {
+    tu := target_unit()
+    ht := height(tu, 0.5)
+    if ht < 2.0 { ht = 2.0 }
+    top := vmul(tu, PR() + ht)
+    alt := 12000000.0 * exp(log(1.8 / 12000000.0) * s)
+    east := vnorm(vcross(V3{0.0, 1.0, 0.0}, tu))
+    north := vcross(tu, east)
+    a := 1.5708 - 1.5708 * sstep(0.30, 1.0, s) * 0.95
+    // heading turns slowly for a little parallax
+    hd := vnorm(vadd(vmul(north, cos(s * 1.2)), vmul(east, sin(s * 1.2))))
+    back := alt * cos(a) / sin(a)
+    if a > 1.5 { back = 0.0 }
+    cp := vadd(vadd(top, vmul(tu, alt)), vmul(hd, 0.0 - back))
+    cu := vnorm(cp)
+    hc := height(cu, 0.05)
+    if hc < 0.0 { hc = 0.0 }
+    if alt < 5000.0 { cp = vmul(cu, PR() + hc + alt) }
+    cx := int(cp.x * 1000.0)
+    cy := int(cp.y * 1000.0)
+    cz := int(cp.z * 1000.0)
+    rf := vnorm(vadd(vmul(hd, sin(a)), vmul(tu, cos(a))))
+    cam = cam_look(cx, cy, cz, int(top.x * 1000.0), int(top.y * 1000.0), int(top.z * 1000.0), rf.x, rf.y, rf.z)
+}
+
+func popt(a, name, d) (v) {
+    v = d
+    k := 0
+    while k + 1 < len(a) {
+        if a[k] == name { v = a[k + 1] }
+        k = k + 1
+    }
+}
+
+func upscale_png(f, scl) (b) {
+    w := f.w * scl
+    h := f.h * scl
+    big := []int{}
+    y := 0
+    while y < h {
+        x := 0
+        while x < w {
+            big = append(big, f.px[(y / scl) * f.w + x / scl])
+            x = x + 1
+        }
+        y = y + 1
+    }
+    b = png_bytes(w, h, big)
+}
+
+func main() {
+    a := args()
+    if len(a) < 2 {
+        println("usage: planet flight --out DIR [--frames N] [--from I] [--to J] [--scale K] | shot --s S -o out.png [--scale K]")
+        exit(1)
+    }
+    verb := a[1]
+    w := 352
+    h := 192
+    scl := parse_int(popt(a, "--scale", "2"))
+    frames := parse_int(popt(a, "--frames", "240"))
+    f := canvas_new(w, h)
+    if verb == "shot" {
+        s := parse_float(popt(a, "--s", "0.5"))
+        t0 := now_ms()
+        render(flight_cam(s), f, w, h, 70.0)
+        write_file_bytes(popt(a, "-o", "planet.png"), upscale_png(f, scl))
+        println("s=" + str(s) + " hash=" + frame_hash(f) + " ms=" + str(now_ms() - t0))
+        return
+    }
+    if verb == "flight" {
+        out := popt(a, "--out", "planet-out")
+        i0 := parse_int(popt(a, "--from", "0"))
+        i1 := parse_int(popt(a, "--to", str(frames - 1)))
+        i := i0
+        while i <= i1 {
+            s := float(i) / float(frames - 1)
+            t0 := now_ms()
+            render(flight_cam(s), f, w, h, 70.0)
+            nm := "0000" + str(i)
+            nm = nm[len(nm) - 4:len(nm)]
+            write_file_bytes(out + "/f_" + nm + ".png", upscale_png(f, scl))
+            println("f " + str(i) + " " + frame_hash(f) + " " + str(now_ms() - t0) + "ms")
+            i = i + 1
+        }
+        return
+    }
+    println("unknown verb")
+}

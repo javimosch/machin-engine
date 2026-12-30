@@ -1,12 +1,45 @@
 // planet spike C: the same planet as a cache of splats (mote's idea). Bricks of 32x32 surface points are generated on demand in a chart
 // (tangent plane at the target), one level per distance ring (spacing doubles with each ring so a splat stays about 2 pixels wide), lit
 // once with sun and soft terrain shadow, kept in a hash table, and drawn with a z buffer. A frame is a pure function of the camera.
+// fixed pools (no growth, no reset, no garbage): NB bricks of 32x32 splats followed by NTR tree slots of TSP splats. A brick / tree slot is
+// reused least-recently-used; anything drawn this frame has age = the frame number and is never evicted.
 var g_p = []float{}
 var g_c = []float{}
 var g_r = []float{}
 var g_bk = []int{}
 var g_bs = []int{}
+var g_sk = []int{}
+var g_sh = []int{}
+var g_sa = []int{}
 var g_nbrick = []int{0}
+var g_sd = []int{}
+var g_budget = []int{0}
+var g_frame = []int{0}
+var g_tk = []int{}
+var g_ts = []int{}
+var g_tsk = []int{}
+var g_tsh = []int{}
+var g_tsa = []int{}
+var g_tsc = []int{}
+var g_neg = []int{}
+var g_ntree = []int{0}
+func NB() (r) { r = 4096 }
+func NTR() (r) { r = 3072 }
+func TSP() (r) { r = 192 }
+func HB() (r) { r = 16384 }
+func HT() (r) { r = 8192 }
+func NEGN() (r) { r = 32768 }
+func TB() (r) { r = NB() * 1024 }
+func TOT() (r) { r = NB() * 1024 + NTR() * TSP() }
+func hashkey(key) (h) { h = (key % 1000003) * 40503 + (key / 1000003) % 65521 }
+func filled(n, v) (a) {
+    a = make([]int, n)
+    i := 0
+    while i < n {
+        a[i] = v
+        i = i + 1
+    }
+}
 var g_tu = []float{0.0, 0.0, 0.0}
 var g_te = []float{0.0, 0.0, 0.0}
 var g_tn = []float{0.0, 0.0, 0.0}
@@ -27,13 +60,23 @@ func chart_init() {
     g_tn[0] = tn.x
     g_tn[1] = tn.y
     g_tn[2] = tn.z
-    if len(g_bk) == 0 {
-        i := 0
-        while i < HSZ() {
-            g_bk = append(g_bk, 0 - 1)
-            g_bs = append(g_bs, 0)
-            i = i + 1
-        }
+    if len(g_r) == 0 {
+        g_p = make([]float, TOT() * 3)
+        g_c = make([]float, TOT() * 3)
+        g_r = make([]float, TOT())
+        g_bk = filled(HB(), 0 - 1)
+        g_bs = filled(HB(), 0)
+        g_sk = filled(NB(), 0 - 1)
+        g_sh = filled(NB(), 0)
+        g_sa = filled(NB(), 0 - 1)
+        g_sd = filled(NB(), 0 - 1)
+        g_tk = filled(HT(), 0 - 1)
+        g_ts = filled(HT(), 0)
+        g_tsk = filled(NTR(), 0 - 1)
+        g_tsh = filled(NTR(), 0)
+        g_tsa = filled(NTR(), 0 - 1)
+        g_tsc = filled(NTR(), 0)
+        g_neg = filled(NEGN(), 0 - 1)
     }
 }
 
@@ -106,6 +149,15 @@ func fill_brick(l, ix, iz, start) {
     sd := sun_dir()
     smax := 7
     if l >= 5 { smax = 5 }
+    bst := 2
+    if l >= 3 { bst = 4 }
+    if l >= 7 { bst = 8 }
+    vsb := make([]float, 256)
+    qq := 0
+    while qq < 256 {
+        vsb[qq] = 0.0 - 1.0
+        qq = qq + 1
+    }
     k = 1
     while k <= n {
         j := 1
@@ -134,20 +186,25 @@ func fill_brick(l, ix, iz, start) {
             }
             ndl := fcl(vdot(nrm, sd), 0.0, 1.0)
             if h > 0.0 && ndl > 0.0 {
-                vis := 1.0
-                st := sp * 2.5 + 3.0
-                s := 0
-                while s < smax && vis > 0.0 {
-                    sq := vadd(p, vadd(vmul(u, sp * 1.5 + 1.0), vmul(sd, st)))
-                    sr := vlen(sq)
-                    su := V3{sq.x / sr, sq.y / sr, sq.z / sr}
-                    hs := height(su, st * 0.03 + sp)
-                    if hs < 0.0 { hs = 0.0 }
-                    vis = fmin(vis, fcl((sr - PR() - hs) / (st * 0.12), 0.0, 1.0))
-                    st = st * 2.2
-                    s = s + 1
+                // one shadow march per block of bst x bst splats (the first one that needs it), shared by the block: 2 close up, 4 mid, 8 far
+                bi := ((k - 1) / bst) * 16 + (j - 1) / bst
+                if vsb[bi] < 0.0 {
+                    vis := 1.0
+                    st := sp * 2.5 + 3.0
+                    s := 0
+                    while s < smax && vis > 0.0 {
+                        sq := vadd(p, vadd(vmul(u, sp * 1.5 + 1.0), vmul(sd, st)))
+                        sr := vlen(sq)
+                        su := V3{sq.x / sr, sq.y / sr, sq.z / sr}
+                        hs := height(su, st * 0.03 + sp)
+                        if hs < 0.0 { hs = 0.0 }
+                        vis = fmin(vis, fcl((sr - PR() - hs) / (st * 0.12), 0.0, 1.0))
+                        st = st * 2.2
+                        s = s + 1
+                    }
+                    vsb[bi] = vis
                 }
-                ndl = ndl * vis
+                ndl = ndl * vsb[bi]
             }
             term := sstep(-0.12, 0.12, vdot(u, sd))
             lr := 1.0 * (ndl * term * 1.25 * 1.0 + 0.10 * (0.45 + 0.3 * term))
@@ -175,39 +232,79 @@ var g_piz = []int{}
 var g_pst = []int{}
 var g_thr = []int{1}
 
+func fdiv2(v) (r) {
+    r = v / 2
+    if v < 0 && v % 2 != 0 { r = r - 1 }
+}
+
+// the start of a resident brick (its age refreshed), or -1
+func brick_peek(l, ix, iz) (start) {
+    key := brick_key(l, ix, iz)
+    h := hashkey(key) & (HB() - 1)
+    start = 0 - 1
+    found := 0
+    while found == 0 {
+        kk := g_bk[h]
+        if kk == key {
+            slot := g_bs[h]
+            g_sa[slot] = g_frame[0]
+            start = slot * 1024
+            found = 1
+        } else if kk == 0 - 1 {
+            found = 1
+        } else {
+            h = (h + 1) & (HB() - 1)
+        }
+    }
+}
+
 func brick_reserve(l, ix, iz) (start) {
     key := brick_key(l, ix, iz)
-    slot := ((key % 1000003) * 40503 + (key / 1000003) % 65521) & 65535
+    h := hashkey(key) & (HB() - 1)
+    tomb := 0 - 1
     found := 0
     start = 0
     while found == 0 {
-        kk := g_bk[slot]
+        kk := g_bk[h]
         if kk == key {
-            start = g_bs[slot]
+            slot := g_bs[h]
+            g_sa[slot] = g_frame[0]
+            start = slot * 1024
             found = 1
-        } else if kk < 0 {
-            start = len(g_r)
-            i := 0
-            while i < SPN() * SPN() {
-                g_p = append(g_p, 0.0)
-                g_p = append(g_p, 0.0)
-                g_p = append(g_p, 0.0)
-                g_c = append(g_c, 0.0)
-                g_c = append(g_c, 0.0)
-                g_c = append(g_c, 0.0)
-                g_r = append(g_r, 0.0)
-                i = i + 1
+        } else if kk == 0 - 1 {
+            slot := 0
+            if g_nbrick[0] < NB() {
+                slot = g_nbrick[0]
+                g_nbrick[0] = g_nbrick[0] + 1
+            } else {
+                // evict the least recently used brick (never one drawn this frame while the pool is big enough)
+                oldest := g_sa[0]
+                q := 1
+                while q < NB() {
+                    if g_sa[q] < oldest {
+                        oldest = g_sa[q]
+                        slot = q
+                    }
+                    q = q + 1
+                }
+                g_bk[g_sh[slot]] = 0 - 2
             }
-            g_bk[slot] = key
-            g_bs[slot] = start
-            g_nbrick[0] = g_nbrick[0] + 1
+            ins := h
+            if tomb >= 0 { ins = tomb }
+            g_bk[ins] = key
+            g_bs[ins] = slot
+            g_sk[slot] = key
+            g_sh[slot] = ins
+            g_sa[slot] = g_frame[0]
+            start = slot * 1024
             g_pl = append(g_pl, l)
             g_pix = append(g_pix, ix)
             g_piz = append(g_piz, iz)
             g_pst = append(g_pst, start)
             found = 1
         } else {
-            slot = (slot + 1) & 65535
+            if kk == 0 - 2 && tomb < 0 { tomb = h }
+            h = (h + 1) & (HB() - 1)
         }
     }
 }
@@ -308,14 +405,11 @@ func draw_run(cam, ib, zb, ob, w, h, th, tv, foc, st, cnt) {
 }
 
 // trees: one cell per 12 m of the chart; a trunk of 12 splats and a canopy of up to ~150, cached like bricks (an empty cell is cached too)
-var g_tk = []int{}
-var g_ts = []int{}
-var g_tn_ = []int{}
 
 func tree_key(cx, cz) (k) { k = ((cx + 2097152) * 4194304) + cz + 2097152 }
 
-func gen_trees(cx, cz) (start) {
-    start = len(g_r)
+func gen_trees(cx, cz, base0) (cnt) {
+    cnt = 0
     cs := 12.0
     jx := hv(cx, cz, 11) * 0.4
     jz := hv(cx, cz, 12) * 0.4
@@ -333,30 +427,32 @@ func gen_trees(cx, cz) (start) {
     if h > 25.0 && sl < 0.55 && (hv(cx, cz, 13) * 0.5 + 0.5) < dens * 0.8 {
         sd := sun_dir()
         ht := 6.0 + 8.0 * (hv(cx, cz, 14) * 0.5 + 0.5)
-        base := vmul(u, PR() + h)
+        gbase := vmul(u, PR() + h)
         e := ch_e()
         n := ch_n()
         // trunk
         t := 0
         while t < 28 {
             hh_ := ht * 0.55 * float(t) / 27.0
-            p := vadd(base, vmul(u, hh_))
+            p := vadd(gbase, vmul(u, hh_))
             lit := 0.25 + 0.55 * fcl(vdot(vnorm(vadd(e, n)), sd) * 0.5 + 0.5, 0.0, 1.0)
-            g_p = append(g_p, p.x)
-            g_p = append(g_p, p.y)
-            g_p = append(g_p, p.z)
-            g_c = append(g_c, 0.26 * lit)
-            g_c = append(g_c, 0.17 * lit)
-            g_c = append(g_c, 0.10 * lit)
-            g_r = append(g_r, 0.17)
+            ox := (base0 + cnt) * 3
+            g_p[ox] = p.x
+            g_p[ox + 1] = p.y
+            g_p[ox + 2] = p.z
+            g_c[ox] = 0.26 * lit
+            g_c[ox + 1] = 0.17 * lit
+            g_c[ox + 2] = 0.10 * lit
+            g_r[base0 + cnt] = 0.17
+            cnt = cnt + 1
             t = t + 1
         }
         // canopy: rejection-sampled ellipsoid
         rx := ht * 0.24
         ry := ht * 0.36
-        cc := vadd(base, vmul(u, ht * 0.68))
+        cc := vadd(gbase, vmul(u, ht * 0.68))
         q := 0
-        while q < 300 {
+        while q < 300 && cnt < TSP() {
             dx := hv(cx * 7 + q, cz, 21)
             dy := hv(cx, cz * 7 + q, 22)
             dz := hv(cx + q, cz + q * 3, 23)
@@ -371,13 +467,15 @@ func gen_trees(cx, cz) (start) {
                 occl := 0.45 + 0.55 * sstep(-1.0, 0.8, dy)
                 lit := (ndl * term * 1.1 + 0.14) * occl
                 tone := 0.8 + 0.4 * (hv(cx + q, cz, 24) * 0.5 + 0.5)
-                g_p = append(g_p, p.x)
-                g_p = append(g_p, p.y)
-                g_p = append(g_p, p.z)
-                g_c = append(g_c, 0.07 * tone * (lit + 0.05))
-                g_c = append(g_c, 0.22 * tone * (lit + 0.04))
-                g_c = append(g_c, 0.07 * tone * (lit + 0.03))
-                g_r = append(g_r, 0.5 + 0.12 * lo)
+                ox2 := (base0 + cnt) * 3
+                g_p[ox2] = p.x
+                g_p[ox2 + 1] = p.y
+                g_p[ox2 + 2] = p.z
+                g_c[ox2] = 0.07 * tone * (lit + 0.05)
+                g_c[ox2 + 1] = 0.22 * tone * (lit + 0.04)
+                g_c[ox2 + 2] = 0.07 * tone * (lit + 0.03)
+                g_r[base0 + cnt] = 0.5 + 0.12 * lo
+                cnt = cnt + 1
             }
             q = q + 1
         }
@@ -385,35 +483,66 @@ func gen_trees(cx, cz) (start) {
 }
 
 func tree_get(cx, cz) (start) {
-    if len(g_tk) == 0 {
-        i := 0
-        while i < HSZ() {
-            g_tk = append(g_tk, 0 - 1)
-            g_ts = append(g_ts, 0)
-            g_tn_ = append(g_tn_, 0)
-            i = i + 1
-        }
-    }
     key := tree_key(cx, cz)
-    slot := ((key % 1000003) * 40503 + (key / 1000003) % 65521) & 65535
-    found := 0
+    hk := hashkey(key)
+    ni := hk & (NEGN() - 1)
     start = 0
+    g_last_tn[0] = 0
+    if g_neg[ni] == key { return }
+    h := hk & (HT() - 1)
+    tomb := 0 - 1
+    found := 0
     while found == 0 {
-        kk := g_tk[slot]
+        kk := g_tk[h]
         if kk == key {
-            start = g_ts[slot]
+            slot := g_ts[h]
+            g_tsa[slot] = g_frame[0]
+            start = TB() + slot * TSP()
+            g_last_tn[0] = g_tsc[slot]
             found = 1
-        } else if kk < 0 {
-            start = gen_trees(cx, cz)
-            g_tk[slot] = key
-            g_ts[slot] = start
-            g_tn_[slot] = len(g_r) - start
+        } else if kk == 0 - 1 {
+            // not resident: take a slot (fresh or the least recently used), generate; an empty cell goes to the negative cache
+            slot := 0
+            if g_ntree[0] < NTR() {
+                slot = g_ntree[0]
+            } else {
+                oldest := g_tsa[0]
+                q := 1
+                while q < NTR() {
+                    if g_tsa[q] < oldest {
+                        oldest = g_tsa[q]
+                        slot = q
+                    }
+                    q = q + 1
+                }
+            }
+            nn := gen_trees(cx, cz, TB() + slot * TSP())
+            g_ct[2] = g_ct[2] + 1
+            if nn == 0 {
+                g_neg[ni] = key
+            } else {
+                if g_ntree[0] < NTR() {
+                    g_ntree[0] = g_ntree[0] + 1
+                } else {
+                    g_tk[g_tsh[slot]] = 0 - 2
+                }
+                ins := h
+                if tomb >= 0 { ins = tomb }
+                g_tk[ins] = key
+                g_ts[ins] = slot
+                g_tsk[slot] = key
+                g_tsh[slot] = ins
+                g_tsa[slot] = g_frame[0]
+                g_tsc[slot] = nn
+                start = TB() + slot * TSP()
+                g_last_tn[0] = nn
+            }
             found = 1
         } else {
-            slot = (slot + 1) & 65535
+            if kk == 0 - 2 && tomb < 0 { tomb = h }
+            h = (h + 1) & (HT() - 1)
         }
     }
-    g_last_tn[0] = g_tn_[slot]
 }
 var g_last_tn = []int{0}
 
@@ -425,7 +554,7 @@ func fmax(a, b) (r) {
 var g_rs = []int{}
 var g_rc = []int{}
 
-func plan_trees(cam, w, h, th, cpx, cpz, clr) {
+func plan_trees(cam, w, h, th, cpx, cpz, clr, gh0) {
     cs := 12.0
     rr := 300.0
     cx0 := int(floor((cpx - rr) / cs))
@@ -443,11 +572,9 @@ func plan_trees(cam, w, h, th, cpx, cpz, clr) {
             dd := sqrt((bx - cpx) * (bx - cpx) + (bz - cpz) * (bz - cpz) + clr * clr)
             if dd < rr {
                 bu := chart_dir(bx, bz)
-                gh := height(bu, 6.0)
-                if gh < 0.0 { gh = 0.0 }
-                v := vsub(vmul(bu, PR() + gh + 8.0), cam.pos)
+                v := vsub(vmul(bu, PR() + gh0 + 8.0), cam.pos)
                 dist := vlen(v)
-                br := 45.0
+                br := 45.0 + 0.6 * dist
                 vis := 1
                 if dist > br {
                     cosang := vdot(v, cam.fwd) / dist
@@ -477,8 +604,12 @@ type Sv struct {
 
 // choose the bricks and trees to draw this frame (reserving what is missing); fills g_rs / g_rc with runs of splats
 func splat_plan(cam, w, h, hfov) (sv) {
+    tp0 := mono_ns()
     th := tan(hfov * 3.14159265 / 360.0)
     bricks := 0
+    newb := 0
+    deferred := 0
+    holes := 0
     g_rs = []int{}
     g_rc = []int{}
     cpx := vdot(cam.pos, ch_e())
@@ -525,10 +656,34 @@ func splat_plan(cam, w, h, hfov) (sv) {
                         if cosang < ca * cbv - sa * sb { vis = 0 }
                     }
                     if vis == 1 {
-                        st := brick_reserve(l, ix, iz)
-                        g_rs = append(g_rs, st)
-                        g_rc = append(g_rc, SPN() * SPN())
-                        bricks = bricks + 1
+                        st := brick_peek(l, ix, iz)
+                        if st < 0 {
+                            if g_budget[0] > 0 && newb >= g_budget[0] {
+                                // over the frame's budget: draw a resident coarser brick that covers this one (it refines in a later frame)
+                                deferred = deferred + 1
+                                pl := l
+                                qx := ix
+                                qz := iz
+                                tries := 0
+                                while st < 0 && tries < 4 && pl < 10 {
+                                    qx = fdiv2(qx)
+                                    qz = fdiv2(qz)
+                                    pl = pl + 1
+                                    st = brick_peek(pl, qx, qz)
+                                    tries = tries + 1
+                                }
+                                if st < 0 { holes = holes + 1 }
+                            } else {
+                                st = brick_reserve(l, ix, iz)
+                                newb = newb + 1
+                            }
+                        }
+                        if st >= 0 && g_sd[st / 1024] != g_frame[0] {
+                            g_sd[st / 1024] = g_frame[0]
+                            g_rs = append(g_rs, st)
+                            g_rc = append(g_rc, SPN() * SPN())
+                            bricks = bricks + 1
+                        }
                     }
                 }
                 ix = ix + 1
@@ -538,7 +693,13 @@ func splat_plan(cam, w, h, hfov) (sv) {
         l = l + 1
         sp = sp * 2.0
     }
-    plan_trees(cam, w, h, th, cpx, cpz, clr)
+    tp1 := mono_ns()
+    if holes == 0 { plan_trees(cam, w, h, th, cpx, cpz, clr, gh0) }
+    g_ph[0] = tp1 - tp0
+    g_ph[1] = mono_ns() - tp1
+    g_ct[0] = bricks
+    g_ct[3] = deferred
+    g_ct[4] = len(g_rs)
     sv = Sv{0, bricks}
 }
 
@@ -564,28 +725,11 @@ func tmap(c) (v) {
 var g_zb = []float{}
 var g_ib = []int{}
 
-// drop the whole cache when it grows past this many splats (bounded memory for long sessions; the next frame regenerates)
-func SPMAX() (r) { r = 3200000 }
-
-func cache_reset() {
-    g_p = []float{}
-    g_c = []float{}
-    g_r = []float{}
-    i := 0
-    while i < HSZ() {
-        g_bk[i] = 0 - 1
-        i = i + 1
-    }
-    if len(g_tk) > 0 {
-        i = 0
-        while i < HSZ() {
-            g_tk[i] = 0 - 1
-            i = i + 1
-        }
-    }
-    g_nbrick[0] = 0
-}
-
+// per-frame trace: phase times in ns (see PH_NAMES) and counters; filled by splat_frame, read by the CLI / app
+var g_ph = []int{0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}
+var g_ct = []int{0, 0, 0, 0, 0}
+func PH_NAMES() (s) { s = "plan,trees,fill,haze,draw,merge,holes,shade,copy,total,blit,spare" }
+func CT_NAMES() (s) { s = "bricks_vis,bricks_new,tree_cells_new,deferred,runs" }
 var g_zbt = []float{}
 var g_ibt = []int{}
 var g_cam = []float{0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0}
@@ -690,7 +834,11 @@ func splat_frame(cam, f, w, h) (sv) {
     nt := g_thr[0]
     if nt < 1 { nt = 1 }
     tm_init()
-    if len(g_r) > SPMAX() { cache_reset() }
+    g_ct[1] = 0
+    g_ct[2] = 0
+    g_ct[3] = 0
+    t_all := mono_ns()
+    g_frame[0] = g_frame[0] + 1
     if len(g_out) != n {
         g_out = []int{}
         g_hzf = []float{}
@@ -725,7 +873,11 @@ func splat_frame(cam, f, w, h) (sv) {
         }
     }
     sv = splat_plan(cam, w, h, hfov)
+    t1 := mono_ns()
+    g_ct[1] = len(g_pl)
     fill_pending()
+    t2 := mono_ns()
+    g_ph[2] = t2 - t1
     // sky colour per row, towards the middle column (this is also the haze colour)
     y := 0
     while y < h {
@@ -737,6 +889,8 @@ func splat_frame(cam, f, w, h) (sv) {
         g_hzf[y * 3 + 2] = hzv.z
         y = y + 1
     }
+    g_ph[3] = mono_ns() - t2
+    t3 := mono_ns()
     // draw the runs on nt threads into private depth/id buffers, then keep the nearest (ties: the lower splat index), so the result is the same for any nt
     if nt == 1 {
         draw_part(w, h, th, tv, foc, 0, 1)
@@ -753,6 +907,8 @@ func splat_frame(cam, f, w, h) (sv) {
             t = t + 1
         }
     }
+    g_ph[4] = mono_ns() - t3
+    t4 := mono_ns()
     zb := g_zb
     ib := g_ib
     k := 0
@@ -776,6 +932,8 @@ func splat_frame(cam, f, w, h) (sv) {
         ib[k] = bi
         k = k + 1
     }
+    g_ph[5] = mono_ns() - t4
+    t5 := mono_ns()
     // close one-pixel holes (a splat gap) from their neighbours
     y = 1
     while y < h - 1 {
@@ -804,6 +962,8 @@ func splat_frame(cam, f, w, h) (sv) {
         }
         y = y + 1
     }
+    g_ph[6] = mono_ns() - t5
+    t6 := mono_ns()
     calt := vlen(cam.pos) - PR()
     if calt < 0.0 { calt = 0.0 }
     dens := 0.5 * (exp(0.0 - calt / 8500.0) + 1.0)
@@ -827,11 +987,15 @@ func splat_frame(cam, f, w, h) (sv) {
             j = j + 1
         }
     }
+    g_ph[7] = mono_ns() - t6
+    t7 := mono_ns()
     k = 0
     while k < n {
         f.px[k] = g_out[k]
         k = k + 1
     }
+    g_ph[8] = mono_ns() - t7
+    g_ph[9] = mono_ns() - t_all
 }
 
 // the splat flight: down from 600 m to eye height while moving forward over the land near the target
@@ -941,7 +1105,7 @@ func splat_serve_cmd(a) {
                 }
                 rawb := ptr_bytes(rawp, 352 * 192 * 4)
                 free(rawp)
-                write(conn, "HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nContent-Length: " + str(len(rawb)) + "\r\nCache-Control: no-store\r\nX-Info: ms=" + str(ms) + " bricks=" + str(sv.bricks) + " splats=" + str(len(g_r)) + " drawn=" + str(sv.drawn) + " hash=" + hh + "\r\nConnection: close\r\n\r\n")
+                write(conn, "HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nContent-Length: " + str(len(rawb)) + "\r\nCache-Control: no-store\r\nX-Info: ms=" + str(ms) + " bricks=" + str(sv.bricks) + " splats=" + str(g_nbrick[0] * 1024) + " drawn=" + str(sv.drawn) + " hash=" + hh + "\r\nConnection: close\r\n\r\n")
                 write_bytes(conn, rawb)
             }
         } else {
@@ -949,4 +1113,68 @@ func splat_serve_cmd(a) {
         }
         close(conn)
     }
+}
+
+
+// ---- trace: one CSV row per frame
+var g_trows = []string{}
+func trace_header() (s) { s = "frame," + PH_NAMES() + ",speed_mps,agl_m,x_m,z_m," + CT_NAMES() + ",cache_splats,threads" }
+func trace_row(i, x, z, ag, spd, thr) {
+    r := str(i)
+    k := 0
+    while k < len(g_ph) {
+        r = r + "," + str(g_ph[k] / 1000)
+        k = k + 1
+    }
+    r = r + "," + str(spd) + "," + str(ag / 1000) + "," + str(x / 1000) + "," + str(z / 1000)
+    k = 0
+    while k < len(g_ct) {
+        r = r + "," + str(g_ct[k])
+        k = k + 1
+    }
+    g_trows = append(g_trows, r + "," + str(g_nbrick[0] * 1024) + "," + str(thr))
+}
+func trace_flush(path) {
+    out := trace_header() + "\n"
+    k := 0
+    while k < len(g_trows) {
+        out = out + g_trows[k] + "\n"
+        k = k + 1
+    }
+    write_file(path, out)
+}
+
+// scripted fast flight at different heights (fixed 1/30 s steps; speed = what the app gives with Shift held: max(4, agl*0.7) * 4)
+// holds 2 m, 30 m, 150 m, 600 m, 1500 m for 150 frames each with 40-frame glides between, a sweeping heading, a slight look-down
+var g_as = []int{0, 0, 1800, 3000, 0 - 300}
+func auto_agl(i) (a) {
+    hs := []int{1800, 30000, 150000, 600000, 1500000, 20000, 1800}
+    seg := i / 190
+    if seg > 5 { seg = 5 }
+    t := i - seg * 190
+    a = hs[seg]
+    if t >= 150 {
+        a = hs[seg] + (hs[seg + 1] - hs[seg]) * (t - 150) / 40
+    }
+}
+func auto_advance(i) {
+    ag := auto_agl(i)
+    agm := float(ag) / 1000.0
+    v := 4.0
+    if agm > 25.0 { v = agm * 0.7 }
+    v = v * 4.0
+    yaw := 3000 + int(4500.0 * sin(float(i) / 120.0))
+    yr := float(yaw) / 100.0 * 3.14159265 / 180.0
+    g_as[0] = g_as[0] + int(sin(yr) * v / 30.0 * 1000.0)
+    g_as[1] = g_as[1] + int(cos(yr) * v / 30.0 * 1000.0)
+    g_as[2] = ag
+    g_as[3] = yaw
+    g_as[4] = 0 - 300
+    if ag > 100000 { g_as[4] = 0 - 900 }
+}
+func auto_speed(i) (sp) {
+    agm := float(auto_agl(i)) / 1000.0
+    vv := 4.0
+    if agm > 25.0 { vv = agm * 0.7 }
+    sp = int(vv * 4.0)
 }

@@ -36,14 +36,38 @@ func main() {
         }
         return
     }
+    if verb == "splat-trace" {
+        chart_init()
+        g_thr[0] = parse_int(popt(a, "--threads", "1"))
+        g_budget[0] = parse_int(popt(a, "--budget", "0"))
+        out := popt(a, "--out", "planet-trace.csv")
+        n := parse_int(popt(a, "--frames", "1140"))
+        i := 0
+        while i < n {
+            auto_advance(i)
+            cam := state_cam(g_as[0], g_as[1], g_as[2], g_as[3], g_as[4])
+            sv := splat_frame(cam, f, w, h)
+            trace_row(i, g_as[0], g_as[1], g_as[2], auto_speed(i), g_thr[0])
+            dl := "," + popt(a, "--dump", "") + ","
+            if len(popt(a, "--dump", "")) > 0 && contains(dl, "," + str(i) + ",") {
+                write_file_bytes(popt(a, "--dumpdir", "/tmp") + "/tr_" + str(i) + ".png", upscale_png(f, 2))
+            }
+            i = i + 1
+        }
+        trace_flush(out)
+        println("wrote " + out + " frames=" + str(n) + " hash=" + frame_hash(f))
+        return
+    }
     if verb == "splat-serve" {
         g_thr[0] = parse_int(popt(a, "--threads", "1"))
+        g_budget[0] = parse_int(popt(a, "--budget", "0"))
         splat_serve_cmd(a)
         return
     }
     if verb == "splat-shot" || verb == "splat-flight" {
         chart_init()
         g_thr[0] = parse_int(popt(a, "--threads", "1"))
+        g_budget[0] = parse_int(popt(a, "--budget", "0"))
         if verb == "splat-shot" {
             s := parse_float(popt(a, "--s", "0.5"))
             t0 := now_ms()
@@ -51,7 +75,7 @@ func main() {
             t1 := now_ms()
             sv = splat_frame(splat_cam(s), f, w, h)
             write_file_bytes(popt(a, "-o", "splat.png"), upscale_png(f, scl))
-            println("s=" + str(s) + " hash=" + frame_hash(f) + " first_ms=" + str(t1 - t0) + " cached_ms=" + str(now_ms() - t1) + " bricks=" + str(sv.bricks) + " cache=" + str(g_nbrick[0]) + " splats=" + str(len(g_r)) + " drawn=" + str(sv.drawn))
+            println("s=" + str(s) + " hash=" + frame_hash(f) + " first_ms=" + str(t1 - t0) + " cached_ms=" + str(now_ms() - t1) + " bricks=" + str(sv.bricks) + " cache=" + str(g_nbrick[0]) + " splats=" + str(g_nbrick[0] * 1024) + " drawn=" + str(sv.drawn))
             return
         }
         out := popt(a, "--out", "splat-out")

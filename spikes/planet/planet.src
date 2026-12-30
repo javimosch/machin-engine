@@ -52,7 +52,16 @@ func ih(a, b, c) (v) {
 }
 func hv(a, b, c) (r) { r = float(ih(a, b, c) % 16777216) / 8388608.0 - 1.0 }
 
-// 3D value noise, smooth, in [-1, 1]
+// the mixer of ih() on an already summed lattice value; result in [-1, 1)
+func hmix(sum) (r) {
+    v := (sum + 1013904223) & 2147483647
+    v = ((v ^ (v >> 15)) * 1597334677) & 2147483647
+    v = ((v ^ (v >> 13)) * 1274126177) & 2147483647
+    v = v ^ (v >> 16)
+    r = float(v % 16777216) / 8388608.0 - 1.0
+}
+
+// 3D value noise, smooth, in [-1, 1]. The 8 corner hashes share the three lattice products (same values as hv() on each corner).
 func vn(x, y, z) (r) {
     fx := floor(x)
     fy := floor(y)
@@ -66,10 +75,16 @@ func vn(x, y, z) (r) {
     sx := tx * tx * (3.0 - 2.0 * tx)
     sy := ty * ty * (3.0 - 2.0 * ty)
     sz := tz * tz * (3.0 - 2.0 * tz)
-    a := fmix(hv(ix, iy, iz), hv(ix + 1, iy, iz), sx)
-    b := fmix(hv(ix, iy + 1, iz), hv(ix + 1, iy + 1, iz), sx)
-    c := fmix(hv(ix, iy, iz + 1), hv(ix + 1, iy, iz + 1), sx)
-    d := fmix(hv(ix, iy + 1, iz + 1), hv(ix + 1, iy + 1, iz + 1), sx)
+    ax := ix * 374761393
+    ax1 := ax + 374761393
+    by := iy * 668265263
+    by1 := by + 668265263
+    cz := iz * 1274126177
+    cz1 := cz + 1274126177
+    a := fmix(hmix(ax + by + cz), hmix(ax1 + by + cz), sx)
+    b := fmix(hmix(ax + by1 + cz), hmix(ax1 + by1 + cz), sx)
+    c := fmix(hmix(ax + by + cz1), hmix(ax1 + by + cz1), sx)
+    d := fmix(hmix(ax + by1 + cz1), hmix(ax1 + by1 + cz1), sx)
     r = fmix(fmix(a, b, sy), fmix(c, d, sy), sz)
 }
 
@@ -84,14 +99,15 @@ func height(u, foot) (h) {
     h = h + cont
     f := 1.3 * 8.0
     i := 3
+    wl := 30800000.0 / f * 1.3
+    ac := 3200.0 * 0.216
     go_on := 1
     while go_on == 1 {
-        wl := 30800000.0 / f * 1.3
         w := fcl(wl / (foot * 2.0) - 1.0, 0.0, 1.0)
         if w <= 0.0 || i > 26 {
             go_on = 0
         } else {
-            amp := 3200.0 * pow(0.6, float(i))
+            amp := ac
             if i >= 4 {
                 mo := wl * 0.03
                 if mo > 2300.0 { mo = 2300.0 }
@@ -100,6 +116,8 @@ func height(u, foot) (h) {
             o := float(i) * 17.31
             h = h + vn(u.x * f + o, u.y * f - o, u.z * f + o * 0.5) * amp * w
             f = f * 2.0
+            wl = wl * 0.5
+            ac = ac * 0.6
             i = i + 1
         }
     }

@@ -1,6 +1,8 @@
 // planet desktop app (Windows): a native window, software rendered on the CPU only (no GPU, no GL), splat renderer on all cores.
 // Keys: W A S D move, Space / C up / down, Shift fast, arrows or mouse (click to capture, Esc to release) look,
-// 1..8 number of threads, H help, P save a PNG, Esc twice or the window button quits.
+// 1..8 number of threads, H help, P save a PNG; the window button quits. A per-frame trace (phase times, new bricks...) is written to
+// play-trace.csv in the app folder every 600 frames and on exit (--trace FILE to change, --trace "" to turn it off);
+// --autofly N flies a fixed fast script for N frames (the same one `planet splat-trace` flies); --budget N = bricks generated per frame (0 = unlimited).
 extern "ps" {
     header "win_shim.h"
     cflags "-Ispikes/planet"
@@ -36,12 +38,16 @@ func main() {
         k = k + 1
     }
     selftest := parse_int(popt(a, "--selftest", "0"))
+    autofly := parse_int(popt(a, "--autofly", "0"))
+    tracef := popt(a, "--trace", "play-trace.csv")
     g_thr[0] = thr
+    g_budget[0] = parse_int(popt(a, "--budget", "16"))
     if ps_open(1408, 768, "Planet splats") == 0 {
         println("window creation failed")
         exit(2)
     }
     println("window ok, cpus=" + str(ncpu) + " threads=" + str(thr))
+    ps_title("Planet splats: generating the first view...")
     w := 352
     h := 192
     f := canvas_new(w, h)
@@ -109,6 +115,17 @@ func main() {
         ag = ag + int(up * rate * dt * 1000.0)
         if ag < 300 { ag = 300 }
         if ag > 4000000 { ag = 4000000 }
+        px0 := x
+        pz0 := z
+        if autofly > 0 {
+            auto_advance(total)
+            x = g_as[0]
+            z = g_as[1]
+            ag = g_as[2]
+            yaw = g_as[3]
+            pit = g_as[4]
+            dt = 1.0 / 30.0
+        }
         cam := state_cam(x, z, ag, yaw, pit)
         t0 := now_ms()
         sv := splat_frame(cam, f, w, h)
@@ -118,12 +135,22 @@ func main() {
             draw_text(f, 4, 4, "HEIGHT " + str(ag / 1000) + " M   FPS " + str(int(fps)) + "   " + str(sms) + " MS   THREADS " + str(g_thr[0]) + "/" + str(ncpu), rgb(255, 255, 255), 1, 255)
             draw_text(f, 4, 182, "WASD MOVE  SPACE/C UP/DOWN  SHIFT FAST  CLICK=MOUSE LOOK  1-8 THREADS  H HIDE", rgb(230, 230, 230), 1, 255)
         }
+        tb0 := mono_ns()
         i := 0
         while i < w * h {
             poke_i32(raw, i * 4, f.px[i])
             i = i + 1
         }
         ps_blit(raw, w, h)
+        g_ph[10] = mono_ns() - tb0
+        if len(tracef) > 0 {
+            dxm := float(x - px0)
+            dzm := float(z - pz0)
+            spd := 0
+            if dt > 0.0 { spd = int(sqrt(dxm * dxm + dzm * dzm) / 1000.0 / dt) }
+            trace_row(total, x, z, ag, spd, g_thr[0])
+            if total % 600 == 599 { trace_flush(tracef) }
+        }
         frames = frames + 1
         total = total + 1
         tn := now_ms()
@@ -141,15 +168,21 @@ func main() {
         if kd(80) == 0 { shown = 0 }
         // cap at 60 fps, and idle (10 fps) when the window is not the foreground one: the threads are used when needed, not burned
         el := now_ms() - fstart
-        if selftest == 0 {
+        if selftest == 0 && autofly == 0 {
             tgt := 16
             if ps_focused() == 0 { tgt = 100 }
             if el < tgt { ps_sleep(tgt - el) }
         }
+        if autofly > 0 && total >= autofly {
+            if len(tracef) > 0 { trace_flush(tracef) }
+            println("autofly frames=" + str(total) + " hash=" + frame_hash(f))
+            return
+        }
         if selftest > 0 && total >= selftest {
-            println("selftest frames=" + str(total) + " last_fps=" + str(int(fps)) + " last_ms=" + str(sms) + " hash=" + frame_hash(f) + " bricks=" + str(sv.bricks) + " splats=" + str(len(g_r)))
+            println("selftest frames=" + str(total) + " last_fps=" + str(int(fps)) + " last_ms=" + str(sms) + " hash=" + frame_hash(f) + " bricks=" + str(sv.bricks) + " splats=" + str(g_nbrick[0] * 1024))
             return
         }
     }
+    if len(tracef) > 0 { trace_flush(tracef) }
     println("closed")
 }

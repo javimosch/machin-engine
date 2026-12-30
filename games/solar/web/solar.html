@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#03040a">
+<title>Solar System</title>
+<style>
+:root{--bg:#03040a;--fg:#e8f0fb;--acc:#58a6ff}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--fg);font:14px/1.4 system-ui,sans-serif;overflow:hidden;touch-action:none;user-select:none;-webkit-user-select:none}
+#view{position:fixed;inset:0;display:flex;align-items:center;justify-content:center}
+canvas{width:100vw;height:calc(100vw*192/352);max-height:100vh;max-width:calc(100vh*352/192);image-rendering:pixelated;background:#000;touch-action:none}
+#hud{position:fixed;left:max(10px,env(safe-area-inset-left));top:max(8px,env(safe-area-inset-top));font:12px/1.4 ui-monospace,monospace;white-space:pre;text-shadow:0 1px 3px #000;pointer-events:none}
+#credit{position:fixed;left:50%;bottom:max(4px,env(safe-area-inset-bottom));transform:translateX(-50%);font-size:9px;opacity:.55;white-space:nowrap;pointer-events:none}
+.bar{position:fixed;left:50%;bottom:max(22px,env(safe-area-inset-bottom));transform:translateX(-50%);display:flex;gap:6px;flex-wrap:wrap;justify-content:center;max-width:96vw}
+.b{min-width:52px;height:44px;padding:0 10px;border-radius:12px;border:1.5px solid rgba(255,255,255,.35);background:rgba(10,16,26,.55);color:var(--fg);display:flex;align-items:center;justify-content:center;font:600 13px system-ui;touch-action:none}
+.b.on{background:rgba(88,166,255,.55)}
+#help{position:fixed;left:50%;top:40px;transform:translateX(-50%);background:rgba(5,7,11,.72);padding:8px 14px;border-radius:10px;font-size:12px;text-align:center;transition:opacity 1s;pointer-events:none}
+kbd{background:rgba(255,255,255,.14);border:1px solid rgba(255,255,255,.3);border-radius:4px;padding:0 5px;font:11px ui-monospace,monospace}
+</style></head><body>
+<div id="view"><canvas id="c" width="352" height="192"></canvas></div>
+<div id="hud"></div>
+<div id="help"><b>Solar System</b> &middot; real positions for today (orbital elements)<br>drag: look around &middot; wheel / pinch / <kbd>W</kbd><kbd>S</kbd>: zoom &middot; <kbd>&larr;</kbd><kbd>&rarr;</kbd> or <kbd>1</kbd>-<kbd>8</kbd> <kbd>0</kbd> <kbd>M</kbd>: pick a body &middot; <kbd>,</kbd><kbd>.</kbd> time speed &middot; <kbd>Space</kbd> pause &middot; <kbd>O</kbd> orbits &middot; <kbd>L</kbd> names</div>
+<div class="bar">
+<div class="b" id="bprev">&#9664; BODY</div><div class="b" id="bnext">BODY &#9654;</div>
+<div class="b" id="bzo">&minus;</div><div class="b" id="bzi">+</div>
+<div class="b" id="bsl">&#9194;</div><div class="b" id="bpa">&#9199;</div><div class="b" id="bfa">&#9193;</div>
+<div class="b on" id="bob">ORBITS</div><div class="b on" id="blb">NAMES</div>
+</div>
+<div id="credit">Positions: JPL approximate Keplerian elements (J2000) &middot; Earth: NASA Blue Marble &middot; rest procedural</div>
+<script>
+var SID=Math.random().toString(36).slice(2,10), S={yw:0,pt:0,zm:0,wp:0,fo:0,pa:0,fa:'',ob:1,lb:1}, nrecv=0, streamOK=false, inIn=0, info='', dfc=0, dft=performance.now(), dfps=0;
+var cv=document.getElementById('c'), cx=cv.getContext('2d'), hud=document.getElementById('hud'), zkeys=0, zbtn=0, zwheel=0;
+function hideHelp(){var h=document.getElementById('help');h.style.opacity=0;}
+setTimeout(hideHelp,12000);
+function sendInput(){if(!streamOK||inIn>5)return;var z=Math.max(-100,Math.min(100,zkeys+zbtn+zwheel));zwheel=0;
+  var q='/i?s='+SID+'&yw='+S.yw+'&pt='+S.pt+'&zm='+z+'&wp='+S.wp+'&fo='+S.fo+'&pa='+S.pa+'&ob='+S.ob+'&lb='+S.lb+'&ack='+nrecv+(S.fa!==''?'&fa='+S.fa:'');
+  S.yw=0;S.pt=0;S.wp=0;S.fo=0;S.pa=0;S.fa='';inIn++;fetch(q,{cache:'no-store'}).then(function(){inIn--;}).catch(function(){inIn--;});}
+setInterval(sendInput,100);
+function bind(id,fn){document.getElementById(id).addEventListener('pointerdown',function(e){e.preventDefault();hideHelp();fn(e);});}
+function hold(id,fn){var el=document.getElementById(id);el.addEventListener('pointerdown',function(e){e.preventDefault();hideHelp();fn(1);el.classList.add('on');});['pointerup','pointercancel','pointerleave'].forEach(function(n){el.addEventListener(n,function(){fn(0);el.classList.remove('on');});});}
+bind('bprev',function(){S.fo=-1;});bind('bnext',function(){S.fo=1;});bind('bsl',function(){S.wp=-1;});bind('bfa',function(){S.wp=1;});bind('bpa',function(){S.pa=1;});
+hold('bzi',function(v){zbtn=v*60;});hold('bzo',function(v){zbtn=-v*60;});
+function tog(id,key){var el=document.getElementById(id);el.addEventListener('pointerdown',function(e){e.preventDefault();S[key]=1-S[key];el.classList.toggle('on',!!S[key]);});}
+tog('bob','ob');tog('blb','lb');
+// look: drag with a mouse or one finger; zoom: wheel, or two fingers (pinch)
+var ptrs={}, lastd=0;
+cv.addEventListener('pointerdown',function(e){hideHelp();cv.setPointerCapture(e.pointerId);ptrs[e.pointerId]={x:e.clientX,y:e.clientY};lastd=0;});
+cv.addEventListener('pointermove',function(e){var p=ptrs[e.pointerId];if(!p)return;var ids=Object.keys(ptrs);
+  if(ids.length>=2){var a=ptrs[ids[0]],b=ptrs[ids[1]];if(e.pointerId==ids[0]){a={x:e.clientX,y:e.clientY};}else{b={x:e.clientX,y:e.clientY};}
+    var d=Math.hypot(a.x-b.x,a.y-b.y);if(lastd)zwheel+=Math.max(-100,Math.min(100,(d-lastd)*2));lastd=d;}
+  else{S.yw-=Math.round((e.clientX-p.x)*35);S.pt+=Math.round((e.clientY-p.y)*35);}
+  p.x=e.clientX;p.y=e.clientY;});
+['pointerup','pointercancel'].forEach(function(n){cv.addEventListener(n,function(e){delete ptrs[e.pointerId];lastd=0;});});
+cv.addEventListener('wheel',function(e){e.preventDefault();zwheel+=e.deltaY<0?60:-60;},{passive:false});
+var PL={Digit0:0,Digit1:1,Digit2:2,Digit3:3,Digit4:5,Digit5:6,Digit6:11,Digit7:13,Digit8:14,KeyM:4};
+document.addEventListener('keydown',function(e){hideHelp();var c=e.code;
+  if(c==='KeyW'||c==='ArrowUp')zkeys=60;if(c==='KeyS'||c==='ArrowDown')zkeys=-60;
+  if(e.repeat)return;
+  if(c==='ArrowRight'||c==='KeyD')S.fo=1;if(c==='ArrowLeft'||c==='KeyA')S.fo=-1;
+  if(c==='Comma')S.wp=-1;if(c==='Period')S.wp=1;if(c==='Space'){S.pa=1;e.preventDefault();}
+  if(c==='KeyO'){S.ob=1-S.ob;document.getElementById('bob').classList.toggle('on',!!S.ob);}
+  if(c==='KeyL'){S.lb=1-S.lb;document.getElementById('blb').classList.toggle('on',!!S.lb);}
+  if(PL[c]!==undefined)S.fa=String(PL[c]);});
+document.addEventListener('keyup',function(e){var c=e.code;if(c==='KeyW'||c==='ArrowUp'||c==='KeyS'||c==='ArrowDown')zkeys=0;});
+function km(v){v=+v;if(v>=1e9)return (v/1.495978707e8).toFixed(2)+' AU';if(v>=1e6)return (v/1e6).toFixed(2)+' M km';return Math.round(v).toLocaleString()+' km';}
+function shown(){dfc++;var n=performance.now();if(n-dft>1000){dfps=dfc*1000/(n-dft);dfc=0;dft=n;}
+  var p=info.split('|');hud.textContent=p[0]+'  '+km(p[5])+'\ntime '+p[1]+' ('+p[2]+')\n'+dfps.toFixed(0)+' fps  server '+(p[3]||'?')+' ms'+((+p[4]>0)?'  lite '+p[4]:'');}
+async function streamLoop(){
+  for(;;){
+    try{
+      var r=await fetch('/v?s='+SID,{cache:'no-store'});
+      if(!r.body||!r.body.getReader)throw 'nostream';
+      streamOK=true;var rd=r.body.getReader(),buf=new Uint8Array(1<<20),len=0,busy=false,pend=null,dec=new TextDecoder();
+      for(;;){
+        var x=await rd.read();if(x.done)break;var v=x.value;
+        if(len+v.length>buf.length){var nb=new Uint8Array(Math.max(buf.length*2,len+v.length));nb.set(buf.subarray(0,len));buf=nb;}
+        buf.set(v,len);len+=v.length;var off=0;
+        for(;;){
+          var j=-1,lim=Math.min(len,off+160);for(var i=off;i<lim;i++){if(buf[i]===10){j=i;break;}}
+          if(j<0)break;
+          var m=dec.decode(buf.subarray(off,j)).match(/^F (\d+) (.*)$/);if(!m){off=len;break;}
+          var n=+m[1];if(len<j+1+n)break;
+          pend=buf.slice(j+1,j+1+n);off=j+1+n;nrecv++;info=m[2];
+          if(nrecv%2===0)sendInput();
+          if(!busy){busy=true;(async function(){while(pend){var p=pend;pend=null;try{var bm=await createImageBitmap(new Blob([p],{type:'image/png'}));cx.drawImage(bm,0,0);if(bm.close)bm.close();shown();}catch(e){}}busy=false;})();}
+        }
+        if(off>0){buf.copyWithin(0,off,len);len-=off;}
+      }
+    }catch(e){if(e==='nostream'){hud.textContent='this browser cannot stream; open in Chrome';return;}}
+    streamOK=false;hud.textContent='reconnecting...';await new Promise(function(r){setTimeout(r,1000);});
+  }
+}
+streamLoop();
+</script></body></html>

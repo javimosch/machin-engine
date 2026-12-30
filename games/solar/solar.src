@@ -1,0 +1,475 @@
+// solar: the Solar System as a deterministic function of time. Positions come from mean Keplerian elements (JPL "Keplerian elements for approximate
+// positions of the major planets", J2000, valid 1800-2050 to about an arcminute; moons on circular orbits), time t is days since J2000.0 (2000-01-01
+// 12:00 TT). The view is an analytic ray-sphere renderer (no data needed except the optional Earth photo): lit spheres, rings, orbit lines, labels.
+// Units: kilometres, ecliptic frame (X toward the March equinox, Z north). Nothing here keeps state besides the tables: the same t gives the same frame.
+var g_nb = []int{15}
+// per body, 12 floats: a (AU; moons: orbit radius in AU), e, inclination, mean longitude at J2000, longitude of perihelion, node (all degrees),
+// period (days), radius (km), parent (-1 = Sun), rotation period (days), axis tilt (degrees), pattern (0 rock 1 bands 2 haze 3 Earth 4 Sun)
+var g_bd = []float{
+    0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 696340.0, 0.0 - 1.0, 25.4, 7.25, 4.0,
+    0.38709927, 0.20563593, 7.00497902, 252.25032350, 77.45779628, 48.33076593, 87.969, 2439.7, 0.0 - 1.0, 58.646, 0.03, 0.0,
+    0.72333566, 0.00677672, 3.39467605, 181.97909950, 131.60246718, 76.67984255, 224.701, 6051.8, 0.0 - 1.0, 243.0, 177.4, 2.0,
+    1.00000261, 0.01671123, 0.0, 100.46457166, 102.93768193, 0.0, 365.256, 6371.0, 0.0 - 1.0, 0.99727, 23.4393, 3.0,
+    0.00256955, 0.0, 0.0, 0.0, 0.0, 0.0, 27.3217, 1737.4, 3.0, 27.3217, 1.5, 0.0,
+    1.52371034, 0.09339410, 1.84969142, 0.0 - 4.55343205, 0.0 - 23.94362959, 49.55953891, 686.980, 3389.5, 0.0 - 1.0, 1.026, 25.19, 0.0,
+    5.20288700, 0.04838624, 1.30439695, 34.39644051, 14.72847983, 100.47390909, 4332.589, 69911.0, 0.0 - 1.0, 0.41354, 3.13, 1.0,
+    0.00281963, 0.0, 0.0, 40.0, 0.0, 0.0, 1.769, 1821.6, 6.0, 1.769, 0.0, 0.0,
+    0.00448603, 0.0, 0.0, 130.0, 0.0, 0.0, 3.551, 1560.8, 6.0, 3.551, 0.0, 0.0,
+    0.00715535, 0.0, 0.0, 220.0, 0.0, 0.0, 7.155, 2634.1, 6.0, 7.155, 0.0, 0.0,
+    0.01258486, 0.0, 0.0, 310.0, 0.0, 0.0, 16.689, 2410.3, 6.0, 16.689, 0.0, 0.0,
+    9.53667594, 0.05386179, 2.48599187, 49.95424423, 92.59887831, 113.66242448, 10759.22, 58232.0, 0.0 - 1.0, 0.444, 26.73, 1.0,
+    0.00816794, 0.0, 0.0, 80.0, 0.0, 0.0, 15.945, 2574.7, 11.0, 15.945, 0.0, 2.0,
+    19.18916464, 0.04725744, 0.77263783, 313.23810451, 170.95427630, 74.01692503, 30685.4, 25362.0, 0.0 - 1.0, 0.718, 97.77, 2.0,
+    30.06992276, 0.00859048, 1.77004347, 0.0 - 55.12002969, 44.96476227, 131.78422574, 60189.0, 24622.0, 0.0 - 1.0, 0.671, 28.3, 2.0
+}
+var g_bn = []string{"SUN", "MERCURY", "VENUS", "EARTH", "MOON", "MARS", "JUPITER", "IO", "EUROPA", "GANYMEDE", "CALLISTO", "SATURN", "TITAN", "URANUS", "NEPTUNE"}
+// two colours per body (the pattern blends between them)
+var g_bc = []int{
+    255, 236, 180, 255, 214, 140,
+    150, 140, 130, 100, 95, 90,
+    226, 206, 160, 205, 180, 130,
+    60, 90, 150, 70, 120, 60,
+    160, 160, 158, 110, 110, 108,
+    196, 104, 64, 120, 66, 44,
+    205, 170, 130, 150, 100, 70,
+    230, 200, 90, 200, 130, 60,
+    215, 200, 170, 150, 120, 90,
+    140, 130, 118, 100, 94, 88,
+    95, 88, 80, 60, 56, 52,
+    226, 200, 150, 190, 160, 110,
+    214, 150, 70, 180, 120, 50,
+    150, 215, 225, 130, 195, 210,
+    70, 100, 220, 50, 80, 190
+}
+var g_px = []float{}
+var g_py = []float{}
+var g_pz = []float{}
+var g_ep = []int{0}
+var g_sc = []int{0}
+func AUKM() (r) { r = 149597870.7 }
+func TAU() (r) { r = 6.28318530717959 }
+func DEG() (r) { r = 0.0174532925199433 }
+
+func solar_init(dir) {
+    g_px = make([]float, 16)
+    g_py = make([]float, 16)
+    g_pz = make([]float, 16)
+    cp, csz := mmap_file(dir + "/color.rgb")
+    if cp != 0 && csz == 4096 * 2048 * 3 { g_ep[0] = cp }
+}
+
+func bd(i, k) (v) { v = g_bd[i * 12 + k] }
+
+// mean anomaly (radians) of body i at time t
+func body_m(i, t) (m) {
+    if bd(i, 8) >= 0.0 {
+        // moon: circular, phase from the table
+        m = (bd(i, 3) + 360.0 * t / bd(i, 6)) * DEG()
+    } else {
+        m = (bd(i, 3) - bd(i, 4) + 360.0 * t / bd(i, 6)) * DEG()
+    }
+}
+
+// position of body i for mean anomaly m, relative to its parent (the Sun for planets), km
+func orbit_pt(i, m) (p) {
+    a := bd(i, 0) * AUKM()
+    if bd(i, 8) >= 0.0 {
+        p = V3{a * cos(m), a * sin(m), 0.0}
+        return
+    }
+    e := bd(i, 1)
+    ee := m
+    k := 0
+    while k < 7 {
+        ee = m + e * sin(ee)
+        k = k + 1
+    }
+    xp := a * (cos(ee) - e)
+    yp := a * sqrt(1.0 - e * e) * sin(ee)
+    ii := bd(i, 2) * DEG()
+    om := bd(i, 5) * DEG()
+    w := (bd(i, 4) - bd(i, 5)) * DEG()
+    cw := cos(w)
+    sw := sin(w)
+    co := cos(om)
+    so := sin(om)
+    ci := cos(ii)
+    si := sin(ii)
+    p = V3{(cw * co - sw * so * ci) * xp + (0.0 - sw * co - cw * so * ci) * yp, (cw * so + sw * co * ci) * xp + (0.0 - sw * so + cw * co * ci) * yp, sw * si * xp + cw * si * yp}
+}
+
+func solar_positions(t) {
+    i := 0
+    while i < 15 {
+        if i == 0 {
+            g_px[0] = 0.0
+            g_py[0] = 0.0
+            g_pz[0] = 0.0
+        } else {
+            q := orbit_pt(i, body_m(i, t))
+            par := int(bd(i, 8))
+            if par >= 0 {
+                q = V3{q.x + g_px[par], q.y + g_py[par], q.z + g_pz[par]}
+            }
+            g_px[i] = q.x
+            g_py[i] = q.y
+            g_pz[i] = q.z
+        }
+        i = i + 1
+    }
+}
+
+func bpos(i) (p) { p = V3{g_px[i], g_py[i], g_pz[i]} }
+
+func sh3(x, y, z) (v) {
+    h := (x * 374761393 + y * 668265263 + z * 1274126177 + 1013904223) & 2147483647
+    h = ((h ^ (h >> 15)) * 1597334677) & 2147483647
+    h = ((h ^ (h >> 13)) * 1274126177) & 2147483647
+    h = h ^ (h >> 16)
+    v = float(h % 65536) / 65536.0
+}
+
+// smooth value noise in [0, 1]
+func sn(x, y, z) (r) {
+    fx := floor(x)
+    fy := floor(y)
+    fz := floor(z)
+    ix := int(fx)
+    iy := int(fy)
+    iz := int(fz)
+    tx := x - fx
+    ty := y - fy
+    tz := z - fz
+    tx = tx * tx * (3.0 - 2.0 * tx)
+    ty = ty * ty * (3.0 - 2.0 * ty)
+    tz = tz * tz * (3.0 - 2.0 * tz)
+    a := sh3(ix, iy, iz) * (1.0 - tx) + sh3(ix + 1, iy, iz) * tx
+    b := sh3(ix, iy + 1, iz) * (1.0 - tx) + sh3(ix + 1, iy + 1, iz) * tx
+    c := sh3(ix, iy, iz + 1) * (1.0 - tx) + sh3(ix + 1, iy, iz + 1) * tx
+    d := sh3(ix, iy + 1, iz + 1) * (1.0 - tx) + sh3(ix + 1, iy + 1, iz + 1) * tx
+    r = (a * (1.0 - ty) + b * ty) * (1.0 - tz) + (c * (1.0 - ty) + d * ty) * tz
+}
+
+func fbm(x, y, z) (r) { r = sn(x, y, z) * 0.55 + sn(x * 2.1, y * 2.1, z * 2.1) * 0.3 + sn(x * 4.3, y * 4.3, z * 4.3) * 0.15 }
+
+// body-fixed coordinates of a unit direction n (ecliptic): latitude, longitude (radians) for body i at time t
+func body_ll(i, n, t) (ll) {
+    eps := bd(i, 10) * DEG()
+    x := n.x
+    y := n.y * cos(eps) - n.z * sin(eps)
+    z := n.y * sin(eps) + n.z * cos(eps)
+    th := 0.0
+    if i == 3 {
+        th = (280.46061837 + 360.98564736629 * t) * DEG()
+    } else {
+        th = TAU() * t / bd(i, 9)
+    }
+    ll = V3{asin(fcl(z, 0.0 - 1.0, 1.0)), atan2(y, x) - th, 0.0}
+}
+
+func earth_px(lat, lon) (c) {
+    u := (lon + 3.14159265358979) / TAU()
+    u = u - floor(u)
+    v := (1.5707963267949 - lat) / 3.14159265358979
+    x := int(u * 4096.0)
+    y := int(v * 2048.0)
+    if x > 4095 { x = 4095 }
+    if y > 2047 { y = 2047 }
+    o := (y * 4096 + x) * 3
+    c = V3{float(peek_u8(g_ep[0], o)), float(peek_u8(g_ep[0], o + 1)), float(peek_u8(g_ep[0], o + 2))}
+}
+
+// albedo colour (0..255 floats) of body i at a surface direction n
+func body_albedo(i, n, t) (c) {
+    ll := body_ll(i, n, t)
+    lat := ll.x
+    lon := ll.y
+    pt := int(bd(i, 11))
+    c1 := V3{float(g_bc[i * 6]), float(g_bc[i * 6 + 1]), float(g_bc[i * 6 + 2])}
+    c2 := V3{float(g_bc[i * 6 + 3]), float(g_bc[i * 6 + 4]), float(g_bc[i * 6 + 5])}
+    k := 0.5
+    if pt == 3 && g_ep[0] != 0 {
+        c = earth_px(lat, lon)
+        return
+    }
+    cl := cos(lat)
+    px := cl * cos(lon)
+    py := cl * sin(lon)
+    pz := sin(lat)
+    if pt == 1 {
+        k = 0.5 + 0.5 * sin(lat * 16.0 + 2.2 * fbm(px * 3.0 + 7.0, py * 3.0, pz * 1.2))
+    } else if pt == 2 {
+        k = 0.35 + 0.5 * fbm(px * 2.0, py * 2.0, pz * 2.0)
+    } else if pt == 3 {
+        k = fbm(px * 3.0, py * 3.0, pz * 3.0)
+    } else {
+        k = fbm(px * 5.0 + float(i) * 9.0, py * 5.0, pz * 5.0)
+        if i == 5 && fabs(lat) > 1.38 { k = 1.6 }
+    }
+    if k > 1.0 {
+        c = V3{240.0, 240.0, 244.0}
+    } else {
+        c = V3{c1.x + (c2.x - c1.x) * k, c1.y + (c2.y - c1.y) * k, c1.z + (c2.z - c1.z) * k}
+    }
+}
+
+func sky_px(d) (c) {
+    c = V3{3.0, 4.0, 9.0}
+    s := sh3(int(d.x * 330.0 + 1000.0), int(d.y * 330.0 + 1000.0), int(d.z * 330.0 + 1000.0))
+    if s > 0.9935 {
+        b := (s - 0.9935) / 0.0065
+        c = V3{40.0 + 190.0 * b, 40.0 + 190.0 * b, 50.0 + 200.0 * b}
+    }
+}
+
+func proj_dot(f, w, h, x, y, col, r) {
+    yy := y - r
+    while yy <= y + r {
+        xx := x - r
+        while xx <= x + r {
+            if (xx - x) * (xx - x) + (yy - y) * (yy - y) <= r * r + 1 && xx >= 0 && yy >= 0 && xx < w && yy < h { f.px[yy * w + xx] = col }
+            xx = xx + 1
+        }
+        yy = yy + 1
+    }
+}
+
+// the frame. foc: focus body, dist: camera distance from its centre (km), az/el: degrees, t: days since J2000, flags: 1 orbit lines, 2 labels
+func solar_frame(f, w, h, foc, dist, az, el, t, flags) (info) {
+    solar_positions(t)
+    fp := bpos(foc)
+    ca := cos(az * DEG())
+    sa := sin(az * DEG())
+    ce := cos(el * DEG())
+    se := sin(el * DEG())
+    off := V3{dist * ce * ca, dist * ce * sa, dist * se}
+    fwd := vnorm(vmul(off, 0.0 - 1.0))
+    rgt := vnorm(vcross(fwd, V3{0.0, 0.0, 1.0}))
+    upv := vcross(rgt, fwd)
+    th := 0.62
+    hw := float(w) / 2.0
+    // per body: camera-relative position (exact: focus-relative offsets), c = |oc|^2 - R^2
+    ocx := make([]float, 16)
+    ocy := make([]float, 16)
+    ocz := make([]float, 16)
+    occ := make([]float, 16)
+    i := 0
+    while i < 15 {
+        ocx[i] = off.x - (g_px[i] - fp.x)
+        ocy[i] = off.y - (g_py[i] - fp.y)
+        ocz[i] = off.z - (g_pz[i] - fp.z)
+        r := bd(i, 7)
+        occ[i] = ocx[i] * ocx[i] + ocy[i] * ocy[i] + ocz[i] * ocz[i] - r * r
+        i = i + 1
+    }
+    cov := make([]int, w * h)
+    sunp := V3{0.0 - 1.0, 0.0, 0.0}
+    // Saturn's ring plane normal (the body's axis in the ecliptic frame)
+    se2 := bd(11, 10) * DEG()
+    rn := V3{0.0, sin(se2), cos(se2)}
+    y := 0
+    while y < h {
+        x := 0
+        while x < w {
+            sx := (float(x) + 0.5 - hw) / hw * th
+            sy := (float(h) / 2.0 - float(y) - 0.5) / hw * th
+            d := vnorm(vadd(fwd, vadd(vmul(rgt, sx), vmul(upv, sy))))
+            best := 1.0e30
+            bi := 0 - 1
+            j := 0
+            while j < 15 {
+                bb := ocx[j] * d.x + ocy[j] * d.y + ocz[j] * d.z
+                if bb < 0.0 {
+                    disc := bb * bb - occ[j]
+                    if disc > 0.0 {
+                        tt := 0.0 - bb - sqrt(disc)
+                        if tt > 0.0 && tt < best {
+                            best = tt
+                            bi = j
+                        }
+                    }
+                }
+                j = j + 1
+            }
+            col := sky_px(d)
+            // sun glow: the angle to the Sun's centre
+            sdx := 0.0 - ocx[0]
+            sdy := 0.0 - ocy[0]
+            sdz := 0.0 - ocz[0]
+            sdl := sqrt(sdx * sdx + sdy * sdy + sdz * sdz)
+            cs := (sdx * d.x + sdy * d.y + sdz * d.z) / sdl
+            if cs > 0.0 {
+                ang := sqrt(fcl(2.0 * (1.0 - cs), 0.0, 4.0))
+                gl := 0.012 / (ang + 0.012)
+                gl = gl * gl * 0.9
+                col = V3{col.x + 255.0 * gl, col.y + 220.0 * gl, col.z + 160.0 * gl}
+            }
+            hitring := 0
+            ringc := V3{0.0, 0.0, 0.0}
+            if rn.z > 0.0 - 2.0 {
+                // Saturn's ring: a flat annulus 1.24 to 2.27 radii, in front of whatever is behind it
+                qx := ocx[11]
+                qy := ocy[11]
+                qz := ocz[11]
+                den := d.x * rn.x + d.y * rn.y + d.z * rn.z
+                if fabs(den) > 0.00001 {
+                    tr := 0.0 - (qx * rn.x + qy * rn.y + qz * rn.z) / den
+                    if tr > 0.0 && tr < best {
+                        hx := qx + d.x * tr
+                        hy := qy + d.y * tr
+                        hz := qz + d.z * tr
+                        rr := sqrt(hx * hx + hy * hy + hz * hz) / bd(11, 7)
+                        if rr > 1.24 && rr < 2.27 {
+                            hitring = 1
+                            sh := 0.5 + 0.5 * sin(rr * 60.0)
+                            if rr > 1.95 && rr < 2.02 { sh = 0.1 }
+                            // the ring is lit from the Sun's side, dark in the planet's shadow (rough)
+                            ringc = V3{215.0 * (0.45 + 0.4 * sh) * 0.65, 190.0 * (0.45 + 0.4 * sh) * 0.65, 150.0 * (0.45 + 0.4 * sh) * 0.65}
+                        }
+                    }
+                }
+            }
+            if bi >= 0 {
+                cov[y * w + x] = 1
+                n := vnorm(V3{ocx[bi] + d.x * best, ocy[bi] + d.y * best, ocz[bi] + d.z * best})
+                if bi == 0 {
+                    mu := fcl(0.0 - vdot(n, d), 0.0, 1.0)
+                    lim := 0.55 + 0.45 * sqrt(mu)
+                    col = V3{255.0 * lim, 225.0 * lim, 150.0 * lim}
+                } else {
+                    al := body_albedo(bi, n, t)
+                    // light from the Sun: direction from the body to the Sun
+                    sdir := vnorm(V3{0.0 - g_px[bi], 0.0 - g_py[bi], 0.0 - g_pz[bi]})
+                    lam := fcl(vdot(n, sdir), 0.0, 1.0)
+                    lit := 0.025 + 0.975 * fcl(lam * 1.15, 0.0, 1.0)
+                    col = V3{al.x * lit, al.y * lit, al.z * lit}
+                    // thin atmospheres on Earth and Venus, Titan, the giants: a lit limb
+                    pt := int(bd(bi, 11))
+                    if pt == 3 || pt == 2 || pt == 1 {
+                        mu := fcl(0.0 - vdot(n, d), 0.0, 1.0)
+                        rim := (1.0 - mu) * (1.0 - mu) * lam * 0.5
+                        col = V3{col.x + 90.0 * rim, col.y + 130.0 * rim, col.z + 200.0 * rim}
+                    }
+                }
+            }
+            if hitring == 1 { col = V3{col.x * 0.3 + ringc.x, col.y * 0.3 + ringc.y, col.z * 0.3 + ringc.z} }
+            f.px[y * w + x] = rgb(int(col.x), int(col.y), int(col.z))
+            x = x + 1
+        }
+        y = y + 1
+    }
+    // projection helper values for lines and markers
+    info = "t=" + str(int(t))
+    if (flags & 1) != 0 {
+        ok := 1
+        while ok < 15 {
+            opar := int(bd(ok, 8))
+            // moon orbits only when the camera is near their parent
+            oshow := 1
+            if opar < 0 && dist < bd(ok, 0) * AUKM() * 0.01 && ok != foc { oshow = 0 }
+            if opar < 0 && dist < bd(ok, 0) * AUKM() * 0.01 && ok == foc { oshow = 0 }
+            if opar >= 0 {
+                odd := sqrt((g_px[opar] - fp.x - off.x) * (g_px[opar] - fp.x - off.x) + (g_py[opar] - fp.y - off.y) * (g_py[opar] - fp.y - off.y) + (g_pz[opar] - fp.z - off.z) * (g_pz[opar] - fp.z - off.z))
+                if odd > bd(ok, 0) * AUKM() * 60.0 || odd < bd(ok, 0) * AUKM() * 0.6 { oshow = 0 }
+            }
+            if oshow == 1 {
+                ox := 0.0
+                oy := 0.0
+                oz := 0.0
+                if opar >= 0 {
+                    ox = g_px[opar]
+                    oy = g_py[opar]
+                    oz = g_pz[opar]
+                }
+                nseg := 180
+                px0 := 0
+                py0 := 0
+                ook0 := 0
+                os := 0
+                while os <= nseg {
+                    oq := orbit_pt(ok, float(os) / float(nseg) * TAU())
+                    orx := ox + oq.x - fp.x - off.x
+                    ory := oy + oq.y - fp.y - off.y
+                    orz := oz + oq.z - fp.z - off.z
+                    ozc := orx * fwd.x + ory * fwd.y + orz * fwd.z
+                    ook1 := 0
+                    px1 := 0
+                    py1 := 0
+                    if ozc > 1.0 {
+                        oxc := orx * rgt.x + ory * rgt.y + orz * rgt.z
+                        oyc := orx * upv.x + ory * upv.y + orz * upv.z
+                        ofx := hw + oxc / ozc / th * hw
+                        ofy := float(h) / 2.0 - oyc / ozc / th * hw
+                        if fabs(ofx) < 4000.0 && fabs(ofy) < 4000.0 {
+                            ook1 = 1
+                            px1 = int(ofx)
+                            py1 = int(ofy)
+                        }
+                    }
+                    if ook0 == 1 && ook1 == 1 { orbit_seg(f, w, h, cov, px0, py0, px1, py1) }
+                    px0 = px1
+                    py0 = py1
+                    ook0 = ook1
+                    os = os + 1
+                }
+            }
+            ok = ok + 1
+        }
+    }
+    // markers and names
+    k := 0
+    while k < 15 {
+        rx := g_px[k] - fp.x - off.x
+        ry := g_py[k] - fp.y - off.y
+        rz := g_pz[k] - fp.z - off.z
+        zc := rx * fwd.x + ry * fwd.y + rz * fwd.z
+        if zc > 1.0 {
+            xc := rx * rgt.x + ry * rgt.y + rz * rgt.z
+            yc := rx * upv.x + ry * upv.y + rz * upv.z
+            sxp := int(hw + xc / zc / th * hw)
+            syp := int(float(h) / 2.0 - yc / zc / th * hw)
+            rpx := bd(k, 7) / zc / th * hw
+            par := int(bd(k, 8))
+            show := 1
+            if par >= 0 && k != foc {
+                dd := sqrt((g_px[par] - fp.x - off.x) * (g_px[par] - fp.x - off.x) + (g_py[par] - fp.y - off.y) * (g_py[par] - fp.y - off.y) + (g_pz[par] - fp.z - off.z) * (g_pz[par] - fp.z - off.z))
+                if dd > bd(k, 0) * AUKM() * 60.0 { show = 0 }
+            }
+            if show == 1 && sxp > 0 && syp > 0 && sxp < w && syp < h {
+                if rpx < 1.6 { proj_dot(f, w, h, sxp, syp, rgb(255, 255, 255), 1) }
+                if (flags & 2) != 0 {
+                    lc := rgb(170, 200, 255)
+                    if k == foc { lc = rgb(255, 230, 120) }
+                    draw_text(f, sxp + int(rpx) + 3, syp - 3, g_bn[k], lc, 1, 100)
+                }
+            }
+        }
+        k = k + 1
+    }
+}
+
+func orbit_seg(f, w, h, cov, x0, y0, x1, y1) {
+    dx := iabs(x1 - x0)
+    dy := iabs(y1 - y0)
+    n := dx
+    if dy > n { n = dy }
+    if n == 0 { n = 1 }
+    if n > 600 { return }
+    i := 0
+    while i <= n {
+        x := x0 + (x1 - x0) * i / n
+        y := y0 + (y1 - y0) * i / n
+        if x >= 0 && y >= 0 && x < w && y < h && cov[y * w + x] == 0 {
+            v := f.px[y * w + x]
+            f.px[y * w + x] = rgb(cr(v) / 2 + 40, cg(v) / 2 + 52, cb(v) / 2 + 80)
+        }
+        i = i + 1
+    }
+}
+
+// a view azimuth (degrees) that puts the Sun behind the camera, a little to the side, for the body i at time t
+func lit_az(i, t) (az) {
+    solar_positions(t)
+    az = atan2(0.0 - g_py[i], 0.0 - g_px[i]) / DEG() + 40.0
+    if az < 0.0 { az = az + 360.0 }
+}

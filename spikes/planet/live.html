@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Planet splats: live</title>
+<style>
+:root{--bg:#05070b;--fg:#cfd8e6;--mut:#7d8aa0;--acc:#58a6ff}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--fg);font:14px/1.4 system-ui,Segoe UI,sans-serif;overflow:hidden}
+#wrap{position:fixed;inset:0;display:flex;align-items:center;justify-content:center}
+canvas{width:100vw;height:calc(100vw*192/352);max-height:100vh;max-width:calc(100vh*352/192);image-rendering:pixelated;cursor:crosshair;background:#000}
+#hud{position:fixed;left:12px;top:10px;color:#e8f0fb;text-shadow:0 1px 2px #000,0 0 6px #000;font:13px/1.45 ui-monospace,Consolas,monospace;white-space:pre}
+#help{position:fixed;left:50%;bottom:14px;transform:translateX(-50%);color:#e8f0fb;text-shadow:0 1px 3px #000;background:rgba(5,7,11,.55);padding:6px 12px;border-radius:8px;font-size:13px;text-align:center}
+</style></head><body>
+<div id="wrap"><canvas id="c" width="352" height="192"></canvas></div>
+<div id="hud"></div>
+<div id="help">click the picture to look around &middot; W A S D move &middot; Space / C up / down &middot; Shift fast &middot; arrows look &middot; Esc releases the mouse &middot; H hides this</div>
+<script>
+var cv=document.getElementById('c'),cx=cv.getContext('2d'),img=cx.createImageData(352,192),hud=document.getElementById('hud');
+var S={x:0,z:0,a:1800,y:3000,p:-300}, keys={}, last=performance.now(), fpsT=last, frames=0, fps=0, info='', pending=false;
+document.addEventListener('keydown',function(e){keys[e.code]=true;if(e.code==='KeyH')document.getElementById('help').style.display='none';if(e.code.indexOf('Arrow')===0||e.code==='Space')e.preventDefault();});
+document.addEventListener('keyup',function(e){keys[e.code]=false;});
+cv.addEventListener('click',function(){if(cv.requestPointerLock)cv.requestPointerLock();});
+document.addEventListener('mousemove',function(e){if(document.pointerLockElement===cv){S.y=(S.y+Math.round(e.movementX*15)+36000)%36000;S.p=Math.max(-8900,Math.min(8900,S.p-Math.round(e.movementY*15)));}});
+function step(dt){
+  var fast=keys.ShiftLeft||keys.ShiftRight, agl=S.a/1000;
+  var v=(agl>25? agl*0.7 : 4)*(fast?4:1);               // m/s: walking pace near the ground, faster the higher you are
+  if(keys.ArrowLeft)S.y=(S.y-Math.round(9000*dt)+36000)%36000; if(keys.ArrowRight)S.y=(S.y+Math.round(9000*dt))%36000;
+  if(keys.ArrowUp)S.p=Math.min(8900,S.p+Math.round(6000*dt)); if(keys.ArrowDown)S.p=Math.max(-8900,S.p-Math.round(6000*dt));
+  var yaw=S.y/100*Math.PI/180, fw=(keys.KeyW?1:0)-(keys.KeyS?1:0), sd=(keys.KeyD?1:0)-(keys.KeyA?1:0);
+  var dn=(fw*Math.cos(yaw)-sd*Math.sin(yaw))*v*dt, de=(fw*Math.sin(yaw)+sd*Math.cos(yaw))*v*dt;
+  S.z+=Math.round(dn*1000); S.x+=Math.round(de*1000);
+  var up=(keys.Space?1:0)-(keys.KeyC||keys.ControlLeft?1:0);
+  S.a=Math.max(300,Math.min(4000000,S.a+Math.round(up*Math.max(3,agl*0.9)*(fast?3:1)*dt*1000)));
+}
+function frame(){
+  if(pending)return; pending=true;
+  var now=performance.now(), dt=Math.min(0.25,(now-last)/1000); last=now; step(dt);
+  fetch('/f?x='+S.x+'&z='+S.z+'&a='+S.a+'&y='+S.y+'&p='+S.p,{cache:'no-store'}).then(function(r){info=r.headers.get('X-Info')||'';return r.arrayBuffer();}).then(function(b){
+    img.data.set(new Uint8ClampedArray(b)); cx.putImageData(img,0,0); frames++; var t=performance.now();
+    if(t-fpsT>1000){fps=frames*1000/(t-fpsT);frames=0;fpsT=t;}
+    hud.textContent='height '+(S.a/1000).toFixed(1)+' m   heading '+(S.y/100).toFixed(0)+'°   pitch '+(S.p/100).toFixed(0)+'°\neast '+(S.x/1000).toFixed(0)+' m  north '+(S.z/1000).toFixed(0)+' m\n'+fps.toFixed(1)+' fps   '+info;
+    pending=false; setTimeout(frame,0);
+  }).catch(function(){pending=false;hud.textContent='server not reachable';setTimeout(frame,1000);});
+}
+frame();
+</script></body></html>

@@ -541,6 +541,10 @@ func main() {
         }
         return
     }
+    if verb == "splat-serve" {
+        splat_serve_cmd(a)
+        return
+    }
     if verb == "splat-shot" || verb == "splat-flight" {
         chart_init()
         if verb == "splat-shot" {

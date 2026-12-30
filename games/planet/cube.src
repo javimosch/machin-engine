@@ -76,8 +76,13 @@ func face_dir(face, u, v) (d) {
 }
 
 func fill_brick_sphere(code, ix, iz, start) {
-    face := (code - SBASE()) / 32
+    // codes of world slot s start at SBASE + 192 s (six faces of 32 levels)
+    face := (code - SBASE()) % 192 / 32
     lv := (code - SBASE()) % 32
+    if g_wk[0] > 0 {
+        fill_brick_world(face, lv, ix, iz, start)
+        return
+    }
     n := SPN()
     m := n + 3
     nodes := float(1 << lv)
@@ -199,7 +204,10 @@ func sphere_plan(cam, w, h, hfov) (sv) {
             br := PR() * angr + vr
             if dist > br {
                 cosang := vdot(v, cam.fwd) / dist
-                sb := fcl(br / dist, 0.0, 1.0)
+                brc := br
+                // plants stand on the brick: a tree must not vanish when its ground leaves the view
+                if g_wk[0] > 0 && lv >= 15 { brc = br + 26.0 }
+                sb := fcl(brc / dist, 0.0, 1.0)
                 cbv := sqrt(1.0 - sb * sb)
                 if cosang < ca * cbv - sa * sb { vis = 0 }
             }
@@ -231,7 +239,7 @@ func sphere_plan(cam, w, h, hfov) (sv) {
                     ready := 1
                     c0 := 0
                     while c0 < 4 {
-                        ccode := SBASE() + face * 32 + lv + 1
+                        ccode := g_wb[0] + face * 32 + lv + 1
                         cix := ix * 2 + c0 % 2
                         ciz := iz * 2 + c0 / 2
                         cs := brick_peek(ccode, cix, ciz)
@@ -263,7 +271,7 @@ func sphere_plan(cam, w, h, hfov) (sv) {
                     }
                 }
                 if emit == 1 && ehi > lo {
-                    code := SBASE() + face * 32 + lv
+                    code := g_wb[0] + face * 32 + lv
                     st := brick_peek(code, ix, iz)
                     if st < 0 {
                         if g_budget[0] == 0 {
@@ -315,7 +323,7 @@ func sphere_plan(cam, w, h, hfov) (sv) {
             j := int(g_nkey[si]) % 65536
             si = si + 1
             code := g_ncode[j]
-            pface := (code - SBASE()) / 32
+            pface := (code - g_wb[0]) / 32
             plv := g_nlv[j]
             st := 0 - 1
             if newb < g_budget[0] {
@@ -332,7 +340,7 @@ func sphere_plan(cam, w, h, hfov) (sv) {
                     qx = qx / 2
                     qz = qz / 2
                     pl = pl - 1
-                    st = brick_peek(SBASE() + pface * 32 + pl, qx, qz)
+                    st = brick_peek(g_wb[0] + pface * 32 + pl, qx, qz)
                     tries = tries + 1
                 }
                 if st < 0 { holes = holes + 1 }

@@ -711,7 +711,7 @@ func splat_atmo(cam, x, y, px, py, pz, dd, c) (r) {
             k2 := tau(cam.pos, d, ta, dd)
             sk0 := sky_col(cam.pos, d, dd)
             cl := clouds(cam.pos, d, dd)
-            g_ab[bi * 6] = exp(0.0 - k2 / 30000.0)
+            g_ab[bi * 6] = exp(0.0 - k2 / HAZE())
             g_ab[bi * 6 + 1] = sk0.x
             g_ab[bi * 6 + 2] = sk0.y
             g_ab[bi * 6 + 3] = sk0.z

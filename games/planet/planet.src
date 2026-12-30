@@ -115,7 +115,9 @@ func height_fine(u, foot) (h) {
 
 // terrain height (m): procedural everywhere, real data inside the patch when real_init found it
 func height(u, foot) (h) {
-    if g_real[0] == 1 {
+    if g_wk[0] > 0 {
+        h = world_height(u, foot)
+    } else if g_real[0] == 1 {
         h = real_height(u, foot)
     } else {
         h = height_base(u, foot)
@@ -158,6 +160,13 @@ func tau(o, d, ta, tb) (k) {
     }
 }
 
+// how far one sees through sea-level air (m)
+func HAZE() (r) {
+    r = 30000.0
+    if g_wk[0] > 0 { r = 52000.0 }
+    if g_wk[0] == 4 { r = 36000.0 }
+}
+
 func sky_col(o, d, tmax) (c) {
     // air along the ray up to tmax (m) or out of the atmosphere
     sd := sun_dir()
@@ -173,23 +182,29 @@ func sky_col(o, d, tmax) (c) {
         gh := rsphere(o, d, PR())
         if gh.t0 > 0.0 && gh.t0 < tb { tb = gh.t0 }
         k := tau(o, d, ta, tb)
-        e := 1.0 - exp(0.0 - k / 30000.0)
+        e := 1.0 - exp(0.0 - k / HAZE())
         mid := vadd(o, vmul(d, (ta + tb) * 0.5))
         up := vnorm(mid)
         lit := sstep(-0.18, 0.30, vdot(up, sd))
         glow := fcl(1.0 - fcl(vdot(up, sd) * 3.0, 0.0, 1.0), 0.0, 1.0) * sstep(-0.3, 0.1, vdot(up, sd))
         blue := V3{0.28, 0.50, 0.95}
         warm := V3{1.0, 0.45, 0.18}
+        // the air of the other worlds: dust, frost, damp
+        if g_wk[0] == 2 { blue = V3{0.80, 0.62, 0.48} }
+        if g_wk[0] == 3 { blue = V3{0.36, 0.52, 0.82} }
+        if g_wk[0] == 4 { blue = V3{0.32, 0.54, 0.80} }
         sc := cmix(blue, warm, glow * (1.0 - lit * 0.5))
         c = vmul(sc, e * (0.03 + 0.97 * lit) * 1.15)
         // forward scatter near the sun
         c = vadd(c, vmul(V3{1.0, 0.8, 0.5}, e * pow(fcl(vdot(d, sd), 0.0, 1.0), 12.0) * 0.35 * lit))
-        trans := exp(0.0 - k / 30000.0)
+        trans := exp(0.0 - k / HAZE())
         // stars and sun disc seen through the air that is left
         bg := V3{0.0, 0.0, 0.0}
         if tmax > 1.0e12 {
             bg = bgspace(d, sd)
         }
+        // no stars by day on the procedural worlds
+        if g_wk[0] > 0 && vdot(d, sd) < 0.99 { bg = vmul(bg, fcl(1.0 - 6.0 * e * lit, 0.0, 1.0)) }
         c = vadd(c, vmul(bg, trans))
     } else {
         c = bgspace(d, sd)
@@ -320,6 +335,7 @@ func clouds(o, d, tlim) (r) {
     if fo < 150000.0 { nz = nz + vn(u.x * 38.0 + 3.0, u.y * 38.0, u.z * 38.0 - 5.0) * 0.28 }
     if fo < 30000.0 { nz = nz + vn(u.x * 160.0, u.y * 160.0 + 9.0, u.z * 160.0) * 0.14 }
     if fo < 6000.0 { nz = nz + vn(u.x * 700.0 - 4.0, u.y * 700.0, u.z * 700.0 + 2.0) * 0.07 }
+    if g_wk[0] > 0 { nz = nz + g_wp[7] }
     al := sstep(0.05, 0.50, nz) * 0.92
     sd := sun_dir()
     day := sstep(-0.10, 0.25, vdot(u, sd))
@@ -465,6 +481,10 @@ func target_unit() (u) {
     lon := 0.9
     u = V3{cos(lat) * cos(lon), sin(lat), cos(lat) * sin(lon)}
     if g_real[0] == 1 { u = real_centre() }
+    if g_wk[0] > 0 {
+        wpl := world_place(0, 0)
+        u = wpl.u
+    }
 }
 
 func flight_cam(s) (cam) {

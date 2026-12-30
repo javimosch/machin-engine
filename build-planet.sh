@@ -6,14 +6,15 @@
 # Programs list their files explicitly: engine/splat and engine/winapp are opt-in modules (not part of eng-read).
 set -e
 cd "$(dirname "$0")"
+T="${TMPDIR:-/tmp}"
 CORE="engine/06_util.src engine/10_png.src engine/20_soft.src engine/104_font.src"
 SPLAT="engine/splat/00_base.src engine/splat/10_pool.src engine/splat/20_draw.src engine/splat/30_trace.src"
 P=games/planet
 case "${1:-native}" in
-  windows) machin encode $CORE $SPLAT $P/planet.src $P/chart.src $P/cube.src $P/trees.src $P/real.src $P/earth.src $P/serve.src $P/cli.src > /tmp/planet.mfl
-           machin build /tmp/planet.mfl --target windows -o planet.exe ;;
-  app)     machin encode $CORE $SPLAT engine/winapp/winapp.src $P/planet.src $P/chart.src $P/cube.src $P/trees.src $P/real.src $P/earth.src $P/app.src > /tmp/planet-app.mfl
-           machin build /tmp/planet-app.mfl --target windows -o planet-app.exe ;;
-  *)       machin encode $CORE $SPLAT $P/planet.src $P/chart.src $P/cube.src $P/trees.src $P/real.src $P/earth.src $P/serve.src $P/cli.src > /tmp/planet.mfl
-           machin build /tmp/planet.mfl -o planet ;;
+  windows) machin encode $CORE $SPLAT $P/planet.src $P/chart.src $P/cube.src $P/trees.src $P/worlds.src $P/real.src $P/earth.src $P/serve.src $P/cli.src > $T/planet.mfl
+           machin build $T/planet.mfl --target windows -o planet.exe ;;
+  app)     machin encode $CORE $SPLAT engine/winapp/winapp.src $P/planet.src $P/chart.src $P/cube.src $P/trees.src $P/worlds.src $P/real.src $P/earth.src $P/app.src > $T/planet-app.mfl
+           machin build $T/planet-app.mfl --target windows -o planet-app.exe ;;
+  *)       machin encode $CORE $SPLAT $P/planet.src $P/chart.src $P/cube.src $P/trees.src $P/worlds.src $P/real.src $P/earth.src $P/serve.src $P/cli.src > $T/planet.mfl
+           machin build $T/planet.mfl -o planet ;;
 esac

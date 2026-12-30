@@ -407,6 +407,23 @@ func main() {
         chart_init()
         g_mode[0] = 1
         g_thr[0] = parse_int(popt(a, "--threads", "1"))
+        // a procedural world: --world earth|dry|ice|jungle --seed N --place 0..5 (mountains, forest, coast, lake, dry land, snow) --turn N
+        wk := world_kind(popt(a, "--world", ""))
+        if wk > 0 {
+            tw := now_ms()
+            world_use(wk, parse_int(popt(a, "--seed", "1")))
+            tw2 := now_ms()
+            wp := world_place(parse_int(popt(a, "--place", "0")), parse_int(popt(a, "--turn", "0")))
+            println("world " + world_name(wk) + " seed " + str(g_wseed[0]) + " lakes_ms=" + str(tw2 - tw) + " place_ms=" + str(now_ms() - tw2) + " found=" + str(wp.ok) + " height=" + str(int(world_height(wp.u, 1.0))) + " temp=" + str(int(world_temp(wp.u, world_height(wp.u, 1.0)))) + " moisture=" + str(int(world_moist(wp.u) * 100.0)) + "%")
+            wcam := sphere_cam(wp.u.x, wp.u.y, wp.u.z, parse_float(popt(a, "--alt", "1.8")), wp.yaw + parse_float(popt(a, "--yaw", "0")), parse_float(popt(a, "--pitch", "-3")))
+            tw = now_ms()
+            wsv := splat_frame(wcam, f, w, h)
+            tw2 = now_ms()
+            wsv = splat_frame(wcam, f, w, h)
+            write_file_bytes(popt(a, "-o", "view.png"), upscale_png(f, scl))
+            println("hash=" + frame_hash(f) + " first_ms=" + str(tw2 - tw) + " cached_ms=" + str(now_ms() - tw2) + " bricks=" + str(wsv.bricks) + " cache=" + str(g_nbrick[0]))
+            return
+        }
         otu2 := target_unit()
         la := parse_float(popt(a, "--lat", str(asin(otu2.y))))
         lo := parse_float(popt(a, "--lon", str(atan2(otu2.z, otu2.x))))

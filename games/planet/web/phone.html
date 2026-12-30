@@ -15,6 +15,8 @@ canvas{width:100vw;height:calc(100vw*192/352);max-height:100vh;max-width:calc(10
 #knob{position:absolute;left:41px;top:41px;width:48px;height:48px;border-radius:50%;background:rgba(88,166,255,.6)}
 .btns{position:fixed;right:max(18px,env(safe-area-inset-right));bottom:max(30px,env(safe-area-inset-bottom));display:grid;grid-template-columns:repeat(2,58px);gap:10px}
 .b{height:58px;border-radius:14px;border:1.5px solid rgba(255,255,255,.35);background:rgba(10,16,26,.5);color:var(--fg);display:flex;align-items:center;justify-content:center;font-size:20px}
+.wonly{display:none}body[data-worlds] .wonly{display:flex}body[data-worlds] #bgo{display:none}body[data-worlds] #credit{display:none}
+body[data-worlds] .b.w{font-size:11px;letter-spacing:.03em;height:44px;text-align:center;line-height:1.15}
 .b.on{background:rgba(88,166,255,.55)}
 body[data-mode=desktop] #stick,body[data-mode=desktop] .touchonly,body[data-mode=desktop] #tip{display:none}
 body[data-mode=touch] #deskhelp{display:none}
@@ -31,7 +33,7 @@ body[data-mode=desktop] .btns{grid-template-columns:repeat(2,64px)}
 <div id="rot">Turn the phone to landscape<br><small>(the picture is wide)</small></div>
 <div id="deskhelp"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> move &middot; <kbd>Space</kbd>/<kbd>C</kbd> up / down &middot; <kbd>Shift</kbd> run &middot; mouse: click the picture to look, <kbd>Esc</kbd> releases &middot; wheel = height &middot; <kbd>F</kbd> fade &middot; <kbd>H</kbd> hide this</div>
 <div id="stick"><div id="knob"></div></div>
-<div class="btns"><div class="b touchonly" id="bup">&#9650;</div><div class="b touchonly" id="bdn">&#9660;</div><div class="b" id="brun">RUN</div><div class="b on" id="bfade">FADE</div><div class="b" id="bgo">BAUGES</div></div>
+<div class="btns"><div class="b touchonly" id="bup">&#9650;</div><div class="b touchonly" id="bdn">&#9660;</div><div class="b" id="brun">RUN</div><div class="b on" id="bfade">FADE</div><div class="b" id="bgo">BAUGES</div><div class="b w wonly" id="bplace">NEXT<br>PLACE</div><div class="b w wonly" id="bgnd">GROUND</div><div class="b w wonly" id="bkind">WORLD<br>TYPE</div><div class="b w wonly" id="bseed">NEW<br>SEED</div><div class="b w wonly" id="borb">SPACE</div></div>
 <div id="credit">Earth: Terrarium (SRTM, ETOPO1&hellip;), NASA Blue Marble &middot; Bauges: IGN LiDAR HD, BD ORTHO (Licence Ouverte 2.0)</div>
 <script>
 var cv=document.getElementById('c'),cx=cv.getContext('2d'),hud=document.getElementById('hud'),stick=document.getElementById('stick'),knob=document.getElementById('knob');
@@ -60,7 +62,20 @@ document.addEventListener('touchend',end);document.addEventListener('touchcancel
 function hold(id,fn){var el=document.getElementById(id);var on=function(e){e.preventDefault();fade();fn(1);el.classList.add('on');};var off=function(e){e.preventDefault();fn(0);el.classList.remove('on');};
   el.addEventListener('touchstart',on,{passive:false});el.addEventListener('touchend',off,{passive:false});el.addEventListener('touchcancel',off,{passive:false});el.addEventListener('mousedown',on);el.addEventListener('mouseup',off);el.addEventListener('mouseleave',off);}
 hold('bup',function(v){S.up=v?100:0;});hold('bdn',function(v){S.up=v?-100:0;});
-document.getElementById('bgo').addEventListener('click',function(){S.go=2500;});document.addEventListener('keydown',function(e){if(e.code==='KeyB'&&!e.repeat)S.go=2500;});
+document.getElementById('bgo').addEventListener('click',function(){S.go=2500;});document.addEventListener('keydown',function(e){if(e.code==='KeyB'&&!e.repeat&&!WORLDS)S.go=2500;});
+// procedural worlds: ?kind=earth|dry|ice|jungle&seed=N ; the buttons change them and the address, so a world can be shared as a link
+var WORLDS=!!document.body.dataset.worlds,KINDS=['','earth','dry','ice','jungle'],W={kind:1,seed:1,place:0,gnd:0};
+if(WORLDS){document.title='Worlds';var wq=new URLSearchParams(location.search);W.kind=Math.max(1,KINDS.indexOf(wq.get('kind')||'earth'));W.seed=Math.min(999999,Math.max(0,parseInt(wq.get('seed'))||1));
+  document.getElementById('tip').innerHTML='left stick moves &middot; drag the right side to look<br>&#9650; &#9660; change height &middot; RUN speeds up<br>NEXT PLACE: mountains, forest, coast, lake, dry land, snow<br>WORLD TYPE and NEW SEED make another planet';
+  document.getElementById('deskhelp').innerHTML+='<br><kbd>P</kbd> next place &middot; <kbd>G</kbd> ground &middot; <kbd>T</kbd> world type &middot; <kbd>N</kbd> new seed &middot; <kbd>O</kbd> from space';
+  setTimeout(fade,9000);}
+function setUrl(){var u=new URL(location.href);u.searchParams.set('kind',KINDS[W.kind]);u.searchParams.set('seed',W.seed);history.replaceState(null,'',u);}
+function press(id,key,fn){var el=document.getElementById(id);var f=function(e){if(e.cancelable)e.preventDefault();fade();fn();el.classList.add('on');setTimeout(function(){el.classList.remove('on');},200);};
+  el.addEventListener('touchstart',f,{passive:false});el.addEventListener('mousedown',function(e){if(Date.now()-lastTouch>1000)f(e);});document.addEventListener('keydown',function(e){if(WORLDS&&e.code===key&&!e.repeat)f(e);});}
+press('bplace','KeyP',function(){W.place=(W.place+1)%6;S.go=W.place+1;});press('bgnd','KeyG',function(){W.gnd=1;});press('borb','KeyO',function(){S.go=90;});
+press('bkind','KeyT',function(){W.kind=W.kind%4+1;W.place=0;setUrl();});press('bseed','KeyN',function(){W.seed=1+Math.floor(Math.random()*9999);W.place=0;setUrl();});
+function wargs(){if(!WORLDS)return '';var r='&kind='+W.kind+'&seed='+W.seed+'&gnd='+W.gnd;W.gnd=0;return r;}
+function wtext(p){return p.length>7?p[4]+' #'+p[5]+'  '+p[6]+'\n':'';}
 var runEl=document.getElementById('brun'),fadeEl=document.getElementById('bfade');
 function tog(el,fn){var f=function(e){e.preventDefault();fn();};el.addEventListener('touchstart',f,{passive:false});el.addEventListener('click',function(e){if(e.detail!==0&&!('ontouchstart' in window))fn();});}
 tog(runEl,function(){S.run=1-S.run;runEl.classList.toggle('on',!!S.run);});
@@ -83,10 +98,10 @@ var wheelHold=0;
 var busy=false;
 function frame(){
   if(busy)return;busy=true;kb();var t0=performance.now();
-  var q='/f?s='+SID+'&fw='+S.fw+'&sd='+S.sd+'&up='+S.up+'&yw='+S.yw+'&pt='+S.pt+'&run='+S.run+'&fade='+S.fade;S.yw=0;S.pt=0;
+  var q='/f?s='+SID+'&fw='+S.fw+'&sd='+S.sd+'&up='+S.up+'&yw='+S.yw+'&pt='+S.pt+'&run='+S.run+'&fade='+S.fade+wargs()+(WORLDS&&S.go?'&go='+S.go:'');if(WORLDS)S.go=0;S.yw=0;S.pt=0;
   fetch(q,{cache:'no-store'}).then(function(r){info=r.headers.get('X-Info')||'';return r.blob();}).then(function(b){return createImageBitmap(b);}).then(function(bm){
     cx.drawImage(bm,0,0);if(bm.close)bm.close();fc++;var n=performance.now();if(n-ft>1000){fps=fc*1000/(n-ft);fc=0;ft=n;}
-    var p=info.split('|');hud.textContent='height '+(p[0]||'')+'\n'+fps.toFixed(1)+' fps  server '+(p[1]||'?')+' ms';
+    var p=info.split('|');hud.textContent=wtext(p)+'height '+(p[0]||'')+'\n'+fps.toFixed(1)+' fps  server '+(p[1]||'?')+' ms';
     busy=false;setTimeout(frame,Math.max(0,50-(n-t0)));
   }).catch(function(){busy=false;hud.textContent='server not reachable';setTimeout(frame,1000);});
 }
@@ -95,11 +110,11 @@ function frame(){
 // connection and a round trip per frame) ran at ~1 fps on a phone; this runs at the server's pace. A browser that cannot read a response body as a
 // stream falls back to the old loop.
 var nrecv=0, streamOK=false, inIn=0, dfps=0, dfc=0, dft=performance.now();
-function sendInput(){if(!streamOK||inIn>5)return;kb();var q='/i?s='+SID+'&fw='+S.fw+'&sd='+S.sd+'&up='+S.up+'&yw='+S.yw+'&pt='+S.pt+'&run='+S.run+'&fade='+S.fade+'&ack='+nrecv+(S.go?'&go='+S.go:'');S.go=0;S.yw=0;S.pt=0;inIn++;
+function sendInput(){if(!streamOK||inIn>5)return;kb();var q='/i?s='+SID+'&fw='+S.fw+'&sd='+S.sd+'&up='+S.up+'&yw='+S.yw+'&pt='+S.pt+'&run='+S.run+'&fade='+S.fade+'&ack='+nrecv+(S.go?'&go='+S.go:'')+wargs();S.go=0;S.yw=0;S.pt=0;inIn++;
   fetch(q,{cache:'no-store'}).then(function(){inIn--;}).catch(function(){inIn--;});}
 setInterval(sendInput,100);
 function shown(){dfc++;var n=performance.now();if(n-dft>1000){dfps=dfc*1000/(n-dft);dfc=0;dft=n;}
-  var p=info.split('|');hud.textContent='height '+(p[0]||'')+'\n'+dfps.toFixed(1)+' fps  server '+(p[1]||'?')+' ms'+((+p[3]>0)?'  lite '+p[3]:'');}
+  var p=info.split('|');if(p.length>7&&!S.go)W.place=+p[7];hud.textContent=wtext(p)+'height '+(p[0]||'')+'\n'+dfps.toFixed(1)+' fps  server '+(p[1]||'?')+' ms'+((+p[3]>0)?'  lite '+p[3]:'');}
 async function streamLoop(){
   for(;;){
     try{

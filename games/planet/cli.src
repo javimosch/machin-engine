@@ -160,7 +160,7 @@ func main() {
         return
     }
     if verb == "bake-earth" {
-        if bake_earth(popt(a, "--src", "data/earth-src"), popt(a, "--out", "data/earth")) == 0 { exit(1) }
+        if bake_earth(popt(a, "--src", "data/earth-src"), popt(a, "--out", "data/earth"), parse_int(popt(a, "--z", "5"))) == 0 { exit(1) }
         return
     }
     if verb == "earth-probe" {

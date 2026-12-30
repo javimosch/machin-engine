@@ -6,7 +6,7 @@
 // procedural octaves below ~10 km, scaled by the local relief (calm plains, rough ranges, a smooth sea floor): the planet from orbit is the real
 // Earth, close to the ground it is believable detail on a real shape. Off by default (pinned test frames use no data).
 var g_earth = []int{0}
-var g_ep = []int{0, 0}
+var g_ep = []int{0, 0, 0, 0}
 var g_ef = []float{0.0, 0.0, 0.0, 0.0}
 
 func earth_urls_cfg(z, cdir) (s) {
@@ -29,11 +29,11 @@ func merc_y(lat, mw) (y) {
     y = (1.0 - log(tan(0.785398163397448 + p * 0.5)) / 3.14159265358979) * 0.5 * mw
 }
 
-func bake_earth(src, out) (ok) {
+func bake_earth(src, out, z) (ok) {
     ok = 0
-    ew := 8192
-    eh := 4096
-    n := 32
+    n := 1 << z
+    ew := n * 256
+    eh := ew / 2
     ts := 256
     mw := n * ts
     hb := alloc(ew * eh * 2)
@@ -41,6 +41,7 @@ func bake_earth(src, out) (ok) {
     last := 0 - 1
     ty := 0
     while ty < n {
+      arena {
         band := make([]float, ts * mw)
         tx := 0
         while tx < n {
@@ -85,7 +86,8 @@ func bake_earth(src, out) (ok) {
             }
             r = r + 1
         }
-        println("tile row " + str(ty) + " done")
+        if ty % 16 == 0 { println("tile row " + str(ty) + " done") }
+      }
         ty = ty + 1
     }
     // the poles beyond the tiles' 85.05 degrees: repeat the last row
@@ -151,6 +153,12 @@ func earth_init(dir) (ok) {
     }
     g_ep[0] = hp
     g_ep[1] = cp
+    // optional river/lake mask (tools/rivers.py): W x W/2 bytes, 0 land, 1 river, 2 lake
+    rp, rsz := mmap_file(dir + "/rivers.u8")
+    if rp != 0 && rsz > 1000 {
+        g_ep[2] = rp
+        g_ep[3] = int(sqrt(float(rsz) * 2.0) + 0.5)
+    }
     g_earth[0] = 1
     ok = 1
 }
@@ -238,6 +246,37 @@ func earth_color(u) (c) {
     r := (float(peek_u8(g_ep[1], o00)) * (1.0 - tx) + float(peek_u8(g_ep[1], o10)) * tx) * (1.0 - ty) + (float(peek_u8(g_ep[1], o01)) * (1.0 - tx) + float(peek_u8(g_ep[1], o11)) * tx) * ty
     g := (float(peek_u8(g_ep[1], o00 + 1)) * (1.0 - tx) + float(peek_u8(g_ep[1], o10 + 1)) * tx) * (1.0 - ty) + (float(peek_u8(g_ep[1], o01 + 1)) * (1.0 - tx) + float(peek_u8(g_ep[1], o11 + 1)) * tx) * ty
     b := (float(peek_u8(g_ep[1], o00 + 2)) * (1.0 - tx) + float(peek_u8(g_ep[1], o10 + 2)) * tx) * (1.0 - ty) + (float(peek_u8(g_ep[1], o01 + 2)) * (1.0 - tx) + float(peek_u8(g_ep[1], o11 + 2)) * tx) * ty
+    if g_ep[2] != 0 {
+        // rivers and lakes (Natural Earth): the mask softened by bilinear sampling, blended toward water blue
+        rw := g_ep[3]
+        rh := rw / 2
+        rfx := (lon + 3.14159265358979) / 6.28318530717959 * float(rw) - 0.5
+        rfy := (1.5707963267949 - asin(fcl(u.y, 0.0 - 1.0, 1.0))) / 3.14159265358979 * float(rh) - 0.5
+        ri := int(floor(rfx))
+        rj := int(floor(rfy))
+        rtx := rfx - float(ri)
+        rty := rfy - float(rj)
+        a0 := ri % rw
+        if a0 < 0 { a0 = a0 + rw }
+        a1 := (a0 + 1) % rw
+        b0 := rj
+        if b0 < 0 { b0 = 0 }
+        if b0 > rh - 1 { b0 = rh - 1 }
+        b1 := rj + 1
+        if b1 < 0 { b1 = 0 }
+        if b1 > rh - 1 { b1 = rh - 1 }
+        m00 := float(peek_u8(g_ep[2], b0 * rw + a0))
+        m10 := float(peek_u8(g_ep[2], b0 * rw + a1))
+        m01 := float(peek_u8(g_ep[2], b1 * rw + a0))
+        m11 := float(peek_u8(g_ep[2], b1 * rw + a1))
+        wv := (m00 * (1.0 - rtx) + m10 * rtx) * (1.0 - rty) + (m01 * (1.0 - rtx) + m11 * rtx) * rty
+        wv = fcl(wv * 0.9, 0.0, 1.0)
+        if wv > 0.0 {
+            r = r + (46.0 - r) * wv
+            g = g + (84.0 - g) * wv
+            b = b + (132.0 - b) * wv
+        }
+    }
     c = V3{r, g, b}
 }
 

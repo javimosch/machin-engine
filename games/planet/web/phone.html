@@ -89,5 +89,40 @@ function frame(){
     busy=false;setTimeout(frame,Math.max(0,50-(n-t0)));
   }).catch(function(){busy=false;hud.textContent='server not reachable';setTimeout(frame,1000);});
 }
-frame();
+
+// ---- streaming: ONE long response carries the frames ("F <bytes> <info>\n" + PNG), small one-way requests carry the controls. The old way (a new
+// connection and a round trip per frame) ran at ~1 fps on a phone; this runs at the server's pace. A browser that cannot read a response body as a
+// stream falls back to the old loop.
+var nrecv=0, streamOK=false, inIn=0, dfps=0, dfc=0, dft=performance.now();
+function sendInput(){if(!streamOK||inIn>5)return;kb();var q='/i?s='+SID+'&fw='+S.fw+'&sd='+S.sd+'&up='+S.up+'&yw='+S.yw+'&pt='+S.pt+'&run='+S.run+'&fade='+S.fade+'&ack='+nrecv;S.yw=0;S.pt=0;inIn++;
+  fetch(q,{cache:'no-store'}).then(function(){inIn--;}).catch(function(){inIn--;});}
+setInterval(sendInput,100);
+function shown(){dfc++;var n=performance.now();if(n-dft>1000){dfps=dfc*1000/(n-dft);dfc=0;dft=n;}
+  var p=info.split('|');hud.textContent='height '+(p[0]||'')+'\n'+dfps.toFixed(1)+' fps  server '+(p[1]||'?')+' ms'+((+p[3]>0)?'  lite '+p[3]:'');}
+async function streamLoop(){
+  for(;;){
+    try{
+      var r=await fetch('/v?s='+SID,{cache:'no-store'});
+      if(!r.body||!r.body.getReader)throw 'nostream';
+      streamOK=true;var rd=r.body.getReader(),buf=new Uint8Array(1<<20),len=0,busy=false,pend=null,dec=new TextDecoder();
+      for(;;){
+        var x=await rd.read();if(x.done)break;var v=x.value;
+        if(len+v.length>buf.length){var nb=new Uint8Array(Math.max(buf.length*2,len+v.length));nb.set(buf.subarray(0,len));buf=nb;}
+        buf.set(v,len);len+=v.length;var off=0;
+        for(;;){
+          var j=-1,lim=Math.min(len,off+160);for(var i=off;i<lim;i++){if(buf[i]===10){j=i;break;}}
+          if(j<0)break;
+          var m=dec.decode(buf.subarray(off,j)).match(/^F (\d+) (.*)$/);if(!m){off=len;break;}
+          var n=+m[1];if(len<j+1+n)break;
+          pend=buf.slice(j+1,j+1+n);off=j+1+n;nrecv++;info=m[2];
+          if(nrecv%2===0)sendInput();
+          if(!busy){busy=true;(async function(){while(pend){var p=pend;pend=null;try{var bm=await createImageBitmap(new Blob([p],{type:'image/png'}));cx.drawImage(bm,0,0);if(bm.close)bm.close();shown();}catch(e){}}busy=false;})();}
+        }
+        if(off>0){buf.copyWithin(0,off,len);len-=off;}
+      }
+    }catch(e){if(e==='nostream'){streamOK=false;frame();return;}}
+    streamOK=false;hud.textContent='reconnecting...';await new Promise(function(r){setTimeout(r,1000);});
+  }
+}
+streamLoop();
 </script></body></html>

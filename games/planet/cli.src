@@ -58,6 +58,70 @@ func main() {
         println("wrote " + out + " frames=" + str(n) + " hash=" + frame_hash(f))
         return
     }
+    if verb == "move-test" {
+        // how long the picture stays coarse while you move: fly straight at a height and speed, count per frame the bricks the budget pushed
+        // back (drawn from a coarser parent = the big circles) and the splats drawn from such fallbacks
+        chart_init()
+        g_mode[0] = 1
+        g_thr[0] = parse_int(popt(a, "--threads", "8"))
+        g_fade[0] = parse_int(popt(a, "--fade", "1"))
+        g_budget[0] = parse_int(popt(a, "--budget", "16"))
+        malt := parse_float(popt(a, "--alt", "100"))
+        spd := parse_float(popt(a, "--speed", "70"))
+        vsp := parse_float(popt(a, "--vspeed", "0"))
+        mn := parse_int(popt(a, "--frames", "240"))
+        mtu := target_unit()
+        mu := vnorm(V3{mtu.x, mtu.y, mtu.z})
+        yawd := 30.0
+        mwi := 0
+        mdone := 0
+        while mwi < 600 && mdone < 3 {
+            sv := splat_frame(sphere_cam(mu.x, mu.y, mu.z, malt, yawd, 0.0 - 8.0), f, w, h)
+            if g_ct[3] == 0 { mdone = mdone + 1 } else { mdone = 0 }
+            mwi = mwi + 1
+        }
+        mi := 0
+        totdef := 0
+        framesdef := 0
+        maxdef := 0
+        worstrun := 0
+        mrun := 0
+        i := 0
+        while mi < mn {
+            mref := V3{0.0, 1.0, 0.0}
+            if fabs(mu.y) > 0.999 { mref = V3{1.0, 0.0, 0.0} }
+            mle := vnorm(vcross(mref, mu))
+            mln := vcross(mu, mle)
+            myr := yawd * 3.14159265 / 180.0
+            mhv := vadd(vmul(mln, cos(myr)), vmul(mle, sin(myr)))
+            mu = vnorm(vadd(vmul(mu, PR()), vmul(mhv, spd / 30.0)))
+            malt = malt + vsp / 30.0
+            if malt < 2.0 { malt = 2.0 }
+            sv := splat_frame(sphere_cam(mu.x, mu.y, mu.z, malt, yawd, 0.0 - 8.0), f, w, h)
+            md := g_ct[3]
+            totdef = totdef + md
+            if md > 0 {
+                framesdef = framesdef + 1
+                mrun = mrun + 1
+                if mrun > worstrun { worstrun = mrun }
+            } else {
+                mrun = 0
+            }
+            if md > maxdef { maxdef = md }
+            mi = mi + 1
+        }
+        // settle: stop and count frames until nothing is pushed back any more (how long the circles stay)
+        mst := 0
+        mdn := 0
+        while mst < 600 && mdn < 3 {
+            sv := splat_frame(sphere_cam(mu.x, mu.y, mu.z, malt, yawd, 0.0 - 8.0), f, w, h)
+            if g_ct[3] == 0 { mdn = mdn + 1 } else { mdn = 0 }
+            mst = mst + 1
+        }
+        println("settle frames after the move: " + str(mst) + ", warm-up frames at the start: " + str(mwi))
+        println("alt=" + str(malt) + " speed=" + str(spd) + " fade=" + str(g_fade[0]) + " budget=" + str(g_budget[0]) + ": bricks pushed back per frame mean " + str(float(totdef) / float(mn)) + ", max " + str(maxdef) + ", frames with any " + str(framesdef) + "/" + str(mn) + ", longest streak " + str(worstrun) + " frames")
+        return
+    }
     if verb == "pop-test" {
         // popping score: along a descent, render each view and its twin 0.2% lower; the mean pixel difference is small and steady while the level
         // of detail is smooth, and spikes where a brick changes detail between the two (a pop).

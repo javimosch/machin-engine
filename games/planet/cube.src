@@ -79,6 +79,18 @@ func sphere_plan(cam, w, h, hfov) (sv) {
     holes := 0
     fades := 0
     runs_reset()
+    // with a budget, generation is deferred to after the walk: needed bricks nearest-first, then prefetch of children with what is left
+    nkey := []float{}
+    ncode := []int{}
+    nix := []int{}
+    niz := []int{}
+    nlv := []int{}
+    nlo := []float{}
+    nhi := []float{}
+    wkey := []float{}
+    wcode := []int{}
+    wix := []int{}
+    wiz := []int{}
     rc := vlen(cam.pos)
     cu := V3{cam.pos.x / rc, cam.pos.y / rc, cam.pos.z / rc}
     // visible angle from the camera's nadir: its horizon plus the horizon of the tallest mountain
@@ -165,7 +177,8 @@ func sphere_plan(cam, w, h, hfov) (sv) {
                     emit = 0
                     pushc = 1
                 } else if rr >= 0.7 && g_fade[0] == 1 {
-                    // the children must be there (resident or generated now, within the budget) or the parent stays whole
+                    // the children must be there: resident, or (no budget) generated now. With a budget they are only wished for here, after the
+                    // bricks needed now, so the fade never starves the picture: until they arrive the parent stays whole
                     ready := 1
                     c0 := 0
                     while c0 < 4 {
@@ -174,11 +187,15 @@ func sphere_plan(cam, w, h, hfov) (sv) {
                         ciz := iz * 2 + c0 / 2
                         cs := brick_peek(ccode, cix, ciz)
                         if cs < 0 {
-                            if g_budget[0] == 0 || newb < g_budget[0] {
+                            if g_budget[0] == 0 {
                                 cs = brick_reserve(ccode, cix, ciz)
                                 newb = newb + 1
                             } else {
                                 ready = 0
+                                wkey = append(wkey, float(int(dmin * 8.0)) * 65536.0 + float(len(wcode)))
+                                wcode = append(wcode, ccode)
+                                wix = append(wix, cix)
+                                wiz = append(wiz, ciz)
                             }
                         }
                         c0 = c0 + 1
@@ -196,23 +213,17 @@ func sphere_plan(cam, w, h, hfov) (sv) {
                     code := SBASE() + face * 32 + lv
                     st := brick_peek(code, ix, iz)
                     if st < 0 {
-                        if g_budget[0] > 0 && newb >= g_budget[0] {
-                            deferred = deferred + 1
-                            pl := lv
-                            qx := ix
-                            qz := iz
-                            tries := 0
-                            while st < 0 && tries < 6 && pl > 0 {
-                                qx = qx / 2
-                                qz = qz / 2
-                                pl = pl - 1
-                                st = brick_peek(SBASE() + face * 32 + pl, qx, qz)
-                                tries = tries + 1
-                            }
-                            if st < 0 { holes = holes + 1 }
-                        } else {
+                        if g_budget[0] == 0 {
                             st = brick_reserve(code, ix, iz)
                             newb = newb + 1
+                        } else {
+                            nkey = append(nkey, float(int(dmin * 8.0)) * 65536.0 + float(len(ncode)))
+                            ncode = append(ncode, code)
+                            nix = append(nix, ix)
+                            niz = append(niz, iz)
+                            nlv = append(nlv, lv)
+                            nlo = append(nlo, lo)
+                            nhi = append(nhi, ehi)
                         }
                     }
                     if st >= 0 && g_sd[st / 1024] != g_frame[0] {
@@ -238,6 +249,56 @@ func sphere_plan(cam, w, h, hfov) (sv) {
                     }
                 }
             }
+        }
+    }
+    if len(nkey) > 0 {
+        sn := sort(nkey)
+        si := 0
+        while si < len(sn) {
+            j := int(sn[si]) % 65536
+            si = si + 1
+            code := ncode[j]
+            pface := (code - SBASE()) / 32
+            plv := nlv[j]
+            st := 0 - 1
+            if newb < g_budget[0] {
+                st = brick_reserve(code, nix[j], niz[j])
+                newb = newb + 1
+            } else {
+                // over the budget: draw a resident coarser brick that covers it (refined in a later frame)
+                deferred = deferred + 1
+                pl := plv
+                qx := nix[j]
+                qz := niz[j]
+                tries := 0
+                while st < 0 && tries < 6 && pl > 0 {
+                    qx = qx / 2
+                    qz = qz / 2
+                    pl = pl - 1
+                    st = brick_peek(SBASE() + pface * 32 + pl, qx, qz)
+                    tries = tries + 1
+                }
+                if st < 0 { holes = holes + 1 }
+                plv = pl
+            }
+            if st >= 0 && g_sd[st / 1024] != g_frame[0] {
+                g_sd[st / 1024] = g_frame[0]
+                add_run(st, SPN() * SPN(), nlo[j], nhi[j])
+                bricks = bricks + 1
+                if plv >= 15 {
+                    add_run(STB() + (st / 1024) * TSLOT(), TSLOT(), nlo[j], nhi[j])
+                }
+            }
+        }
+    }
+    if len(wkey) > 0 {
+        sw := sort(wkey)
+        wi2 := 0
+        while wi2 < len(sw) && newb < g_budget[0] {
+            j := int(sw[wi2]) % 65536
+            wi2 = wi2 + 1
+            cs := brick_reserve(wcode[j], wix[j], wiz[j])
+            newb = newb + 1
         }
     }
     g_ph[0] = mono_ns() - tp0

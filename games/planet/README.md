@@ -2,6 +2,24 @@
 
 Two software renderers of one procedural planet (6,371 km radius): a per-pixel **ray march** (orbit to ground, 0.1-3 s/frame) and a **splat cache** (ground flight, 8-25 ms/frame, desktop app on all cores, no GPU). Programs: `./build-planet.sh native|windows|app` -> `./planet`, `./planet.exe`, `./planet-app.exe`. Tests: `tests/planet.sh` (pinned frame hashes, thread-count independence, `--safe` run). The generic parts live in the opt-in engine modules **engine/splat** (vector maths, LRU brick pool, draw/merge/shade pipeline, trace) and **engine/winapp** (Win32 window shim); this folder keeps the planet itself (`planet.src` height field + ray march, `chart.src` chart, bricks, trees, planner and the hooks the splat module calls, `cli.src`, `app.src`). The notes below were written during the spike and still use the old stage names.
 
+## Procedural worlds (`worlds.src`)
+Whole planets from a kind and a seed, with no downloaded data. The default planet above is not affected (all of it runs only when a world is selected).
+
+    ./planet orbit-view --world jungle --seed 7 --place 6 --alt 70 --pitch -10 --threads 4 -o x.png
+    ./planet planet-serve --worlds 1 --port 8881 --threads 4 --budget 20     # then http://HOST:8881/?kind=dry&seed=12
+    tests/worlds.sh            # pinned pictures, threads, bounds-checked run, server memory (--print shows new hashes)
+
+- Kinds: `earth`, `dry` (red, mesas, dunes), `ice`, `jungle`. Places (`--place`): 0 mountains, 1 forest, 2 coast, 3 lake, 4 dry land, 5 snow, 6 river;
+  each is searched for on the sunlit side (a few ms); `--turn N` finds another one.
+- **Terrain**: warped continents, mountain belts, ridged octaves (an octave is strong only where the coarser one is a ridge, so valleys stay smooth),
+  mesas and dunes on dry land, rivers along the zero lines of a noise in the lowlands, one possible lake per ~40 km cell (level = lowest point of its rim).
+- **Climate**: temperature = latitude + altitude + noise, moisture = latitude bands + noise. Ground colour is a table over both; rock by slope,
+  scree above the tree line, beaches, snow where it is cold and not steep, frozen water.
+- **Plants**: conifer, broadleaf, jungle tree, palm, umbrella tree, bush, cactus, boulder; density is a function of climate, slope and clearings. They cast
+  baked shadows. Close to the eye (levels 21, 22) one plant is shared by the bricks of its cell, so it has more and smaller splats; grass and flowers too.
+- Up to eight worlds share the brick pool (each has its own range of brick codes); a ninth takes the oldest slot and empties the pool.
+- Not physical: rivers follow noise, not the slope, so they do not join or start at springs; there is no erosion simulation; the sun does not move.
+
 # planet spike A: an Earth-sized planet by software ray marching
 
 Standalone program (no Jolt, no HTTP): `planet.src` + engine/10_png + engine/20_soft. Build: `./build-planet.sh [native|windows]` (windows = `machin build --target windows`, needs zig).

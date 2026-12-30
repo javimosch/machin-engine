@@ -316,6 +316,9 @@ func sphere_plan(cam, w, h, hfov) (sv) {
             }
         }
     }
+    // the ground under the camera (procedural worlds: how high it flies decides which coarse stand-ins are allowed)
+    hgr := 0.0
+    if g_wk[0] > 0 && g_sc[1] > 0 { hgr = fmax(height(cu, 50.0), 0.0) }
     if g_sc[1] > 0 {
         shell_sort(g_nkey, g_sc[1])
         si := 0
@@ -342,6 +345,15 @@ func sphere_plan(cam, w, h, hfov) (sv) {
                     pl = pl - 1
                     st = brick_peek(g_wb[0] + pface * 32 + pl, qx, qz)
                     tries = tries + 1
+                    if g_wk[0] > 0 && st >= 0 && tries > 2 {
+                        // a much coarser stand-in must not wall off the view: its splats have to be small against the height or the distance
+                        dq := 2.0 / float(1 << pl)
+                        qd := vlen(vsub(vmul(face_dir(pface, 0.0 - 1.0 + dq * (float(qx) + 0.5), 0.0 - 1.0 + dq * (float(qz) + 0.5)), rc), cam.pos)) - PR() * dq * 0.8
+                        if PR() * dq / 32.0 > fmax(0.2 * (rc - PR() - hgr), 0.03 * qd) {
+                            st = 0 - 1
+                            tries = 6
+                        }
+                    }
                 }
                 if st < 0 { holes = holes + 1 }
                 plv = pl

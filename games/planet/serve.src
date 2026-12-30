@@ -75,6 +75,7 @@ func sv_find(id) (k) {
 
 // procedural worlds (planet-serve --worlds 1): kind, seed, place, turn of each session
 var g_sv_worlds = []int{0}
+var g_sv_jump = []int{0}
 var g_sv_w = []int{0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}
 func sv_w_clear(k) {
     g_sv_w[k * 4] = 0
@@ -101,6 +102,8 @@ func sv_w_input(k, line) {
         if go_ == 0 { go_ = 1 }
     }
     sv_w_use(k)
+    // a jump: the next frame may make many bricks at once, so the new place appears nearly complete
+    if go_ > 0 || parse_int(qget(line, "gnd")) == 1 { g_sv_jump[0] = 1 }
     if go_ == 90 {
         g_sv_st[b + 3] = 9000000000
         g_sv_st[b + 5] = 0 - 8800
@@ -120,7 +123,7 @@ func sv_w_input(k, line) {
         g_sv_st[b] = int(p.u.x * PR() * 1000.0)
         g_sv_st[b + 1] = int(p.u.y * PR() * 1000.0)
         g_sv_st[b + 2] = int(p.u.z * PR() * 1000.0)
-        al := []int{420, 14, 45, 260, 60, 220}
+        al := []int{420, 14, 45, 260, 60, 220, 70}
         g_sv_st[b + 3] = al[pk] * 1000
         g_sv_st[b + 4] = (int(p.yaw * 100.0) + 72000) % 36000
         g_sv_st[b + 5] = 0 - 800
@@ -278,8 +281,12 @@ func sv_push(b, f, w, h) {
     sv_advance(b, dt, fw, sd, upv, run, dyaw, dpit)
     ta := now_ms()
     sv_w_use(b / 24)
+    bud := g_budget[0]
+    if g_sv_jump[0] == 1 { g_budget[0] = 300 }
     sv := splat_frame(sphere_cam(float(g_sv_st[b]), float(g_sv_st[b + 1]), float(g_sv_st[b + 2]), float(g_sv_st[b + 3]) / 1000.0, float(g_sv_st[b + 4]) / 100.0, float(g_sv_st[b + 5]) / 100.0), f, w, h)
     ms := now_ms() - ta
+    g_budget[0] = bud
+    g_sv_jump[0] = 0
     pb := sv_png(f, w, h, g_sv_st[b + 11])
     c := g_sv_st[b + 8]
     r1 := write(c, "F " + str(len(pb)) + " " + fmt_h(g_sv_st[b + 3]) + "|" + str(ms) + "|" + str(sv.bricks) + "|" + str(g_sv_st[b + 11]) + sv_w_info(b / 24) + "\n")

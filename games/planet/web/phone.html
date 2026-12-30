@@ -66,13 +66,13 @@ document.getElementById('bgo').addEventListener('click',function(){S.go=2500;});
 // procedural worlds: ?kind=earth|dry|ice|jungle&seed=N ; the buttons change them and the address, so a world can be shared as a link
 var WORLDS=!!document.body.dataset.worlds,KINDS=['','earth','dry','ice','jungle'],W={kind:1,seed:1,place:0,gnd:0};
 if(WORLDS){document.title='Worlds';var wq=new URLSearchParams(location.search);W.kind=Math.max(1,KINDS.indexOf(wq.get('kind')||'earth'));W.seed=Math.min(999999,Math.max(0,parseInt(wq.get('seed'))||1));
-  document.getElementById('tip').innerHTML='left stick moves &middot; drag the right side to look<br>&#9650; &#9660; change height &middot; RUN speeds up<br>NEXT PLACE: mountains, forest, coast, lake, dry land, snow<br>WORLD TYPE and NEW SEED make another planet';
+  document.getElementById('tip').innerHTML='left stick moves &middot; drag the right side to look<br>&#9650; &#9660; change height &middot; RUN speeds up<br>NEXT PLACE: mountains, forest, coast, lake, dry land, snow, river<br>WORLD TYPE and NEW SEED make another planet';
   document.getElementById('deskhelp').innerHTML+='<br><kbd>P</kbd> next place &middot; <kbd>G</kbd> ground &middot; <kbd>T</kbd> world type &middot; <kbd>N</kbd> new seed &middot; <kbd>O</kbd> from space';
   setTimeout(fade,9000);}
 function setUrl(){var u=new URL(location.href);u.searchParams.set('kind',KINDS[W.kind]);u.searchParams.set('seed',W.seed);history.replaceState(null,'',u);}
 function press(id,key,fn){var el=document.getElementById(id);var f=function(e){if(e.cancelable)e.preventDefault();fade();fn();el.classList.add('on');setTimeout(function(){el.classList.remove('on');},200);};
   el.addEventListener('touchstart',f,{passive:false});el.addEventListener('mousedown',function(e){if(Date.now()-lastTouch>1000)f(e);});document.addEventListener('keydown',function(e){if(WORLDS&&e.code===key&&!e.repeat)f(e);});}
-press('bplace','KeyP',function(){W.place=(W.place+1)%6;S.go=W.place+1;});press('bgnd','KeyG',function(){W.gnd=1;});press('borb','KeyO',function(){S.go=90;});
+press('bplace','KeyP',function(){W.place=(W.place+1)%7;S.go=W.place+1;});press('bgnd','KeyG',function(){W.gnd=1;});press('borb','KeyO',function(){S.go=90;});
 press('bkind','KeyT',function(){W.kind=W.kind%4+1;W.place=0;setUrl();});press('bseed','KeyN',function(){W.seed=1+Math.floor(Math.random()*9999);W.place=0;setUrl();});
 function wargs(){if(!WORLDS)return '';var r='&kind='+W.kind+'&seed='+W.seed+'&gnd='+W.gnd;W.gnd=0;return r;}
 function wtext(p){return p.length>7?p[4]+' #'+p[5]+'  '+p[6]+'\n':'';}

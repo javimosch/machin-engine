@@ -32,7 +32,7 @@ func wn(u, f, o) (r) { r = vn(u.x * f + g_wo[o * 3], u.y * f + g_wo[o * 3 + 1], 
 
 func world_params(kind, seed) {
     i := 0
-    while i < 48 * 3 {
+    while i < 52 * 3 {
         g_wo[i] = hv(i, seed * 7 + kind, 77) * 900.0
         i = i + 1
     }
@@ -90,7 +90,9 @@ func world_land(u, foot) (s) {
                 wgt = fcl(r * 1.7 + 0.16, 0.0, 1.0)
                 h = h + n * ah * hill * land * w
             } else {
-                h = h + n * (mk * ar * (0.15 + 0.85 * wgt) * 0.9 + ah * hill * 0.8) * land * w
+                am := mk * ar * (0.15 + 0.85 * wgt) * 0.9 + ah * hill * 0.8
+                if i > 12 { am = am + cell * (0.03 + 0.10 * fcl(mk, 0.0, 1.0)) }
+                h = h + n * am * land * w
             }
             cell = cell * 0.5
             if i < 2 { ar = ar * 1.0 } else if i < 4 { ar = ar * 0.74 } else { ar = ar * 0.50 }
@@ -187,6 +189,12 @@ func world_at(u, foot) (s) {
     }
 }
 
+// how far from a river line, in noise units (60 km each); the same noise as in world_at
+func river_n(u) (d) {
+    d = 1.0
+    if g_wp[3] > 0.0 - 0.3 { d = fabs(wn(u, 62.0, 36) + 0.35 * wn(u, 250.0, 37) + 0.05 * wn(u, 1500.0, 38) + 0.012 * wn(u, 7000.0, 39)) }
+}
+
 func world_height(u, foot) (h) {
     s := world_at(u, foot)
     h = s.h
@@ -274,7 +282,7 @@ func world_init() {
     if len(g_lk) == 0 {
         g_lk = make([]float, LKS() * WSLOTS())
         g_lkw = make([]int, WSLOTS() * 2)
-        g_wo = make([]float, 48 * 3)
+        g_wo = make([]float, 52 * 3)
         g_wp = make([]float, 8)
     }
 }
@@ -376,6 +384,13 @@ func world_albedo(u, h, slope, sp, t0, m, mk) (col) {
     // strata: bands of rock by height
     bd := vn(h * 0.045 + g3 * 1.2, 3.3, 9.1 + float(g_wseed[0]))
     if sp < 60.0 { rock = vmul(rock, 1.0 + 0.30 * bd + 0.14 * g2 + 0.12 * g1) }
+    if sp < 1.5 {
+        // cracks: dark lines where a noise crosses zero, and lichen
+        ck := fmin(fabs(wgrain(u, 1.9, 48, sp)) * 9.0, fabs(wgrain(u, 0.7, 49, sp)) * 6.0 + 0.25)
+        cw := 1.0 - sstep(0.4, 1.5, sp)
+        rock = vmul(rock, 1.0 - 0.45 * cw * (1.0 - sstep(0.0, 1.0, ck)))
+        if t0 > 0.0 - 4.0 && g_wk[0] != 2 { rock = cmix(rock, V3{0.30, 0.31, 0.15}, 0.5 * cw * sstep(0.15, 0.45, wgrain(u, 3.4, 49, sp)) * sstep(0.3, 0.6, m)) }
+    }
     scree := cmix(rock, V3{0.40, 0.37, 0.33}, 0.45)
     if g_wk[0] == 2 { scree = cmix(rock, col, 0.5) }
     // coarse splats average the slope away: let mountains keep some rock
@@ -447,8 +462,15 @@ func emit_plant(kind, gp, u, ht, n, part, parts, a, snow, b0, cnt0) (cnt) {
     while q < nt && cnt < TSLOT() {
         s := (float(q) + float(part) / float(parts)) / float(nt)
         p := vadd(gp, vadd(vmul(u, th * s), vmul(lx, ht * s * s)))
-        l := 0.42 + 0.15 * hv(a, q * 16 + part, 62)
-        put_splat(b0 + cnt, p, V3{0.24 * l, 0.17 * l, 0.11 * l}, fmax(tw, th / float(nt * parts) * 0.55))
+        // bark: splats around the stem, lighter towards the sun, in vertical streaks
+        ta := hv(a, q * 16 + part, 62) * 3.14159265
+        bd := vadd(vmul(e, cos(ta)), vmul(no, sin(ta)))
+        l := 0.24 + 0.34 * fcl(vdot(bd, sd) + 0.25, 0.0, 1.0) + 0.05 * hv(a, int(ta * 5.0), 60)
+        if parts == 1 {
+            put_splat(b0 + cnt, p, V3{0.24 * l, 0.17 * l, 0.11 * l}, fmax(tw, th / float(nt) * 0.55))
+        } else {
+            put_splat(b0 + cnt, vadd(p, vmul(bd, tw * 0.62)), V3{0.24 * l, 0.17 * l, 0.11 * l}, fmax(tw * 0.42, th / float(nt * parts) * 1.1))
+        }
         cnt = cnt + 1
         q = q + 1
     }
@@ -635,7 +657,7 @@ func fill_brick_world(face, lv, ix, iz, start) {
         gs[k] = 1.0
         k = k + 1
     }
-    if lv >= 18 { plant_shadows(face, lv, ix, iz, sp, gh, gs, tc, mc, u0, v0, du, uc) }
+    if lv >= 18 { plant_shadows(face, lv, ix, iz, sp, gh, gw, gs, tc, mc, u0, v0, du, uc) }
     k = 1
     while k <= n {
         j := 1
@@ -802,6 +824,25 @@ func plant_at(face, cx, cz, h, slope, tc, mc) (p) {
     if x < 0.03 + 0.22 * sstep(0.03, 0.12, slope) { p = Pl{8, 0.5 + 2.6 * siz * siz * siz, pa, pb} }
 }
 
+// the plant of a cell judged from the terrain itself (bricks smaller than a cell must all come to the same answer)
+func cell_plant(face, cx, cz, tc, mc) (p) {
+    dc := 2.0 / float(1 << TLV())
+    a := 0.0 - 1.0 + dc * (float(cx) + 0.5)
+    b := 0.0 - 1.0 + dc * (float(cz) + 0.5)
+    s0 := world_at(face_dir(face, a, b), 0.6)
+    p = Pl{0, 0.0, a, b}
+    if s0.w == 1 || s0.h <= 3.0 { return }
+    // two points an eighth of a cell away
+    ca := face_dir(face, a + dc * 0.125, b)
+    cb := face_dir(face, a, b + dc * 0.125)
+    c0 := face_dir(face, a, b)
+    sx := world_at(ca, 0.6)
+    sz := world_at(cb, 0.6)
+    g1 := (sx.h - s0.h) / (vlen(vsub(ca, c0)) * PR())
+    g2 := (sz.h - s0.h) / (vlen(vsub(cb, c0)) * PR())
+    p = plant_at(face, cx, cz, s0.h, 1.0 - 1.0 / sqrt(1.0 + g1 * g1 + g2 * g2), tc, mc)
+}
+
 // slope (1 - cos) at grid point (jx, jz) over 2 m or one splat
 func grid_slope(gh, m, jx, jz, sp) (s) {
     step := clampi(int(1.0 / sp), 1, 16)
@@ -814,7 +855,7 @@ func grid_slope(gh, m, jx, jz, sp) (s) {
 }
 
 // shadows of the plants on the ground of a brick with splats under 1.6 m: gs[k * 32 + j] = the light that is left
-func plant_shadows(face, lv, ix, iz, sp, gh, gs, tc, mc, u0, v0, du, uc) {
+func plant_shadows(face, lv, ix, iz, sp, gh, gw, gs, tc, mc, u0, v0, du, uc) {
     m := SPN() + 3
     // the sun in the plane of the face: metres of shadow per metre of height, along the two grid axes
     sd := sun_dir()
@@ -853,7 +894,12 @@ func plant_shadows(face, lv, ix, iz, sp, gh, gs, tc, mc, u0, v0, du, uc) {
             jx := clampi(int((0.0 - 1.0 + dc * (float(cx) + 0.5) - u0) / du * 32.0), 0, 31)
             jz := clampi(int((0.0 - 1.0 + dc * (float(cz) + 0.5) - v0) / du * 32.0), 0, 31)
             h := gh[(jz + 1) * m + jx + 1]
-            p := plant_at(face, cx, cz, h, grid_slope(gh, m, jx, jz, sp), tc, mc)
+            p := Pl{0, 0.0, 0.0, 0.0}
+            if lv >= 21 {
+                p = cell_plant(face, cx, cz, tc, mc)
+            } else if gw[(jz + 1) * m + jx + 1] == 0 {
+                p = plant_at(face, cx, cz, h, grid_slope(gh, m, jx, jz, sp), tc, mc)
+            }
             if p.kind > 0 {
                 cy := 0.60
                 rx := 0.27
@@ -943,16 +989,8 @@ func world_plants(face, lv, ix, iz, start, sp, gp, gh, gw, tc, mc, u0, v0, du) {
         cz := iz >> sh
         parts := 1 << (2 * sh)
         part := ((iz & ((1 << sh) - 1)) << sh) + (ix & ((1 << sh) - 1))
-        dc := 2.0 / float(1 << TLV())
-        cu := face_dir(face, 0.0 - 1.0 + dc * (float(cx) + 0.5), 0.0 - 1.0 + dc * (float(cz) + 0.5))
-        s0 := world_at(cu, 0.6)
-        // the same slope test as a level 20 brick: two points 2 m away on the grid axes
-        sx := world_at(vnorm(vadd(cu, vmul(vsub(face_dir(face, u0 + du, v0), face_dir(face, u0, v0)), 1.2 / (du * PR())))), 0.6)
-        sz := world_at(vnorm(vadd(cu, vmul(vsub(face_dir(face, u0, v0 + du), face_dir(face, u0, v0)), 1.2 / (du * PR())))), 0.6)
-        g1 := (sx.h - s0.h) / 1.2
-        g2 := (sz.h - s0.h) / 1.2
-        p := plant_at(face, cx, cz, s0.h, 1.0 - 1.0 / sqrt(1.0 + g1 * g1 + g2 * g2), tc, mc)
-        if p.kind > 0 && s0.w == 0 {
+        p := cell_plant(face, cx, cz, tc, mc)
+        if p.kind > 0 {
             up := face_dir(face, p.pa, p.pb)
             hb := world_height(up, 0.2)
             nn := n
@@ -1055,14 +1093,14 @@ func world_grass(lv, ix, iz, sp, gp, gh, gw, tc, mc, b0, cnt0) (cnt) {
     }
 }
 
-// ---- places worth seeing: 0 mountains, 1 forest, 2 coast, 3 lake, 4 dry land, 5 snow. Searches the sunlit side; result: position, yaw (degrees), found
+// ---- places worth seeing: 0 mountains, 1 forest, 2 coast, 3 lake, 4 dry land, 5 snow, 6 river. Searches the sunlit side; result: position, yaw (degrees), found
 type Place struct {
     u V3
     yaw float
     ok int
 }
 
-func PLACES() (n) { n = 6 }
+func PLACES() (n) { n = 7 }
 func place_name(k) (s) {
     s = "mountains"
     if k == 1 { s = "forest" }
@@ -1070,6 +1108,7 @@ func place_name(k) (s) {
     if k == 3 { s = "lake" }
     if k == 4 { s = "dry land" }
     if k == 5 { s = "snow" }
+    if k == 6 { s = "river" }
 }
 
 func step_dir(u, an, dist) (p) {
@@ -1132,6 +1171,10 @@ func world_place(kind, turn) (b) {
                 if kind == 3 { sc = fmin(rel, 1.8) * 1.6 - fabs(t - opt + 3.0) * 0.08 + fmin(m, 0.6) * 2.0 }
                 if kind == 4 { sc = 3.0 - m * 6.0 + t * 0.04 + fmin(rel, 0.8) }
                 if kind == 5 && t < 0.0 - 4.0 { sc = 2.0 - fabs(t + 8.0) * 0.1 + fmin(rel, 1.5) * 1.5 }
+                if kind == 6 {
+                    // on a river: fresh water here but not a lake
+                    if s.mk < 0.12 && s.h > 25.0 && s.h < 450.0 && river_n(u) < 0.02 { sc = 3.0 - fabs(t - opt) * 0.05 + m * 2.0 + fmin(rel, 1.0) }
+                }
                 if sc > best {
                     best = sc
                     b = Place{u, ha * 57.29578, 1}
@@ -1164,6 +1207,34 @@ func world_place(kind, turn) (b) {
             if vdot(vsub(step_dir(sh, y1, 1000.0), sh), sd) > vdot(vsub(step_dir(sh, best - 0.75, 1000.0), sh), sd) { y1 = best - 0.75 }
             b = Place{sh, y1 * 57.29578, 1}
         }
+    }
+    if kind == 6 && b.ok == 1 {
+        // go down to the water and look along it
+        bd2 := 1.0e9
+        k := 0
+        while k < 400 {
+            c2 := step_dir(b.u, float(k % 16) * 0.3926991, 60.0 * float(k / 16) + 1.0)
+            v := river_n(c2)
+            if v < bd2 {
+                bd2 = v
+                q = k
+            }
+            k = k + 1
+        }
+        c := step_dir(b.u, float(q % 16) * 0.3926991, 60.0 * float(q / 16) + 1.0)
+        bd2 = 1.0e9
+        y2 := 0.0
+        k = 0
+        while k < 32 {
+            an := float(k) * 0.1963495
+            v := river_n(step_dir(c, an, 500.0)) + river_n(step_dir(c, an, 1000.0)) + 0.004 * fcl(vdot(vnorm(vsub(step_dir(c, an, 1000.0), c)), sd), 0.0, 1.0)
+            if v < bd2 {
+                bd2 = v
+                y2 = an
+            }
+            k = k + 1
+        }
+        b = Place{step_dir(c, y2 + 3.14159265, 250.0), y2 * 57.29578, 1}
     }
     // do not stand inside a tree
     q = 0

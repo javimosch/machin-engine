@@ -11,17 +11,18 @@ var g_ef = []float{0.0, 0.0, 0.0, 0.0}
 
 func earth_urls_cfg(z, cdir) (s) {
     n := 1 << z
-    s = ""
+    // one string per tile, joined once: adding to one long string copies it every time (16384 tiles at zoom 7 took all of a 24 GB computer's memory)
+    row := []string{}
     x := 0
     while x < n {
         y := 0
         while y < n {
-            s = s + "url = \"https://s3.amazonaws.com/elevation-tiles-prod/terrarium/" + str(z) + "/" + str(x) + "/" + str(y) + ".png\"\noutput = \"" + cdir + "/t/" + str(x) + "_" + str(y) + ".png\"\n"
+            row = append(row, "url = \"https://s3.amazonaws.com/elevation-tiles-prod/terrarium/" + str(z) + "/" + str(x) + "/" + str(y) + ".png\"\noutput = \"" + cdir + "/t/" + str(x) + "_" + str(y) + ".png\"\n")
             y = y + 1
         }
         x = x + 1
     }
-    s = s + "url = \"https://gibs.earthdata.nasa.gov/wms/epsg4326/best/wms.cgi?SERVICE=WMS&REQUEST=GetMap&VERSION=1.1.1&LAYERS=BlueMarble_NextGeneration&SRS=EPSG:4326&BBOX=-180,-90,180,90&WIDTH=4096&HEIGHT=2048&FORMAT=image/png&STYLES=\"\noutput = \"" + cdir + "/bm.png\"\n"
+    s = join(row, "") + "url = \"https://gibs.earthdata.nasa.gov/wms/epsg4326/best/wms.cgi?SERVICE=WMS&REQUEST=GetMap&VERSION=1.1.1&LAYERS=BlueMarble_NextGeneration&SRS=EPSG:4326&BBOX=-180,-90,180,90&WIDTH=4096&HEIGHT=2048&FORMAT=image/png&STYLES=\"\noutput = \"" + cdir + "/bm.png\"\n"
 }
 
 func merc_y(lat, mw) (y) {

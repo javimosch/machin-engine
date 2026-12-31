@@ -1,11 +1,80 @@
 // planet desktop app (Windows): a native window, software rendered on the CPU only (no GPU, no GL), splat renderer on all cores.
 // Keys: W A S D move, Space / C up / down, Shift fast, arrows or mouse (click to capture, Esc to release) look,
-// 1..8 number of threads, F toggles the level-of-detail cross-fade (to compare), H help, P save a PNG; the window button quits. A per-frame trace (phase times, new bricks...) is written to
+// 1..8 number of threads, F toggles the level-of-detail cross-fade (to compare), H help, F12 saves a PNG; the window button quits.
+// Where: T next kind of procedural world, N another seed of it, E the real Earth (with --earth DIR), B the real Bauges (with --real DIR),
+// P next place, G down to the ground, O up to space. --world earth|dry|ice|jungle --seed N --place K starts on a procedural world. A per-frame trace (phase times, new bricks...) is written to
 // play-trace.csv in the app folder every 600 frames and on exit (--trace FILE to change, --trace "" to turn it off);
+// --selftest N draws N pictures without keys or text, then prints the hash of the last one (and saves it: --png F).
 // --autofly N flies a fixed fast script for N frames (the same one `planet splat-trace` flies); --budget N = bricks generated per frame (0 = unlimited).
+// a key that went down since the last look (each key is asked once a frame)
+var g_was = make([]int, 256)
+func hit(vk) (r) {
+    d := kd(vk)
+    r = 0
+    if d == 1 && g_was[vk] == 0 { r = 1 }
+    g_was[vk] = d
+}
+
+// where a jump leads: position (mm on the sphere), height above ground (mm), yaw, pitch (1/100 degree)
+var g_to = make([]int, 6)
+// world kind (0: the planet itself), seed, place, turn
+var g_at = make([]int, 4)
+var g_atname = ""
+func set_to(u, ag, yaw, pit) {
+    g_to[0] = int(u.x * PR() * 1000.0)
+    g_to[1] = int(u.y * PR() * 1000.0)
+    g_to[2] = int(u.z * PR() * 1000.0)
+    g_to[3] = ag
+    g_to[4] = (yaw + 72000) % 36000
+    g_to[5] = pit
+}
+
+// a place of the current procedural world; not every world has every kind of place, then the next one that exists
+func go_world(k) {
+    world_use(g_at[0], g_at[1])
+    pk := k % PLACES()
+    p := world_place(pk, g_at[3])
+    tries := 0
+    while p.ok == 0 && tries < PLACES() {
+        pk = (pk + 1) % PLACES()
+        p = world_place(pk, g_at[3])
+        tries = tries + 1
+    }
+    // the second round shows other places
+    if pk == PLACES() - 1 { g_at[3] = g_at[3] + 1 }
+    g_at[2] = pk
+    pit := 0 - 800
+    if pk == 1 { pit = 0 - 300 }
+    set_to(p.u, []int{420, 14, 45, 260, 60, 220, 70}[pk] * 1000, int(p.yaw * 100.0), pit)
+}
+
+// places on the daylight half of the real Earth: latitude, longitude in 1/100 degree, seen from 17 km south
+func EPN() (n) { n = 12 }
+func epname(k) (s) { s = []string{"MONT BLANC", "EVEREST", "NORWAY", "ICELAND", "ATLAS", "KILIMANJARO", "ETNA", "SINAI", "DRAKENSBERG", "PAMIR", "CAUCASUS", "GREENLAND"}[k] }
+func epdir(k) (u) {
+    la := []int{4583, 2799, 6150, 6440, 3106, 0 - 307, 3775, 2854, 0 - 2946, 3890, 4335, 6890}[k]
+    lo := []int{686, 8693, 730, 0 - 1700, 0 - 792, 3735, 1499, 3397, 2944, 7200, 4244, 0 - 2990}[k]
+    y := float(la) * 0.000174532925199433
+    x := float(0 - lo) * 0.000174532925199433
+    u = V3{cos(y) * cos(x), sin(y), cos(y) * sin(x)}
+}
+func go_earth(k) {
+    world_use(0, 0)
+    g_at[0] = 0
+    pk := k % EPN()
+    g_at[2] = pk
+    set_to(step_dir(epdir(pk), 3.14159265, 17000.0), 1500000, 0, 0 - 300)
+}
+func where_am_i() (s) {
+    s = "PLANET"
+    if g_earth[0] == 1 { s = "EARTH  " + epname(g_at[2]) }
+    if g_at[0] > 0 { s = []string{"", "EARTH-LIKE", "DRY", "ICE", "JUNGLE"}[g_at[0]] + " WORLD  SEED " + str(g_at[1]) + "  " + to_upper(place_name(g_at[2])) }
+}
+
 func main() {
     a := args()
     chart_init()
+    world_init()
     ncpu := ps_cpus()
     thr := ncpu
     k := 0
@@ -22,6 +91,10 @@ func main() {
     if len(realdir) > 0 {
         realon = real_init(realdir)
         if realon == 1 { println("real terrain: " + realdir) } else { println("no real terrain data in " + realdir + " (procedural planet)") }
+    }
+    earthdir := popt(a, "--earth", "data/earth7")
+    if len(earthdir) > 0 {
+        if earth_init(earthdir) == 1 { println("earth data: " + earthdir) } else { println("no earth data in " + earthdir) }
     }
     pm := 1
     if popt(a, "--mode", "planet") == "chart" { pm = 0 }
@@ -54,7 +127,22 @@ func main() {
         yaw = 0
         pit = g_sas[5]
     }
+    // a jump that waits for the next frame: 0 none, 1 to g_to
+    jump := 0
+    g_at[1] = clampi(parse_int(popt(a, "--seed", "1")), 0, 999999)
+    startk := world_kind(popt(a, "--world", ""))
+    if startk > 0 {
+        g_at[0] = startk
+        go_world(clampi(parse_int(popt(a, "--place", "0")), 0, PLACES() - 1))
+        jump = 1
+    } else if g_earth[0] == 1 && autofly == 0 {
+        go_earth(clampi(parse_int(popt(a, "--place", "0")), 0, EPN() - 1))
+        jump = 1
+    }
+    budget := g_budget[0]
     help := 1
+    // the self test hashes its last picture: no frame rate or milliseconds in it
+    if selftest > 0 { help = 0 }
     last := now_ms()
     fpsT := last
     frames := 0
@@ -91,7 +179,49 @@ func main() {
         fkey := kd(70)
         if fkey == 1 && prevF == 0 { g_fade[0] = 1 - g_fade[0] }
         prevF = fkey
-        if kd(72) == 1 { help = 0 }
+        if hit(72) == 1 { help = 1 - help }
+        if pm == 1 && autofly == 0 {
+            kindk := hit(84)
+            seedk := hit(78)
+            placek := hit(80)
+            earthk := hit(69)
+            baugesk := hit(66)
+            if kindk == 1 || seedk == 1 {
+                // T from the planet itself goes back to the kind seen last
+                if kindk == 1 { g_at[0] = g_at[0] % 4 + 1 } else if g_at[0] == 0 { g_at[0] = 1 }
+                if seedk == 1 { g_at[1] = (g_at[1] + 1) % 1000000 }
+                g_at[3] = 0
+                go_world(0)
+                jump = 1
+            } else if placek == 1 && g_at[0] > 0 {
+                go_world(g_at[2] + 1)
+                jump = 1
+            } else if (placek == 1 || earthk == 1) && g_earth[0] == 1 {
+                if g_at[0] > 0 { go_earth(0) } else { go_earth(g_at[2] + 1) }
+                jump = 1
+            } else if baugesk == 1 && realon == 1 {
+                world_use(0, 0)
+                g_at[0] = 0
+                set_to(real_centre(), 3000000, 0, 0 - 2500)
+                jump = 1
+            }
+            if hit(71) == 1 {
+                ag = 1800
+                pit = 0 - 300
+            }
+            if hit(79) == 1 {
+                ag = 9000000000
+                pit = 0 - 8800
+            }
+        }
+        if jump == 1 {
+            gx = g_to[0]
+            gy = g_to[1]
+            gz = g_to[2]
+            ag = g_to[3]
+            yaw = g_to[4]
+            pit = g_to[5]
+        }
         fast := 1
         if kd(16) == 1 { fast = 4 }
         agm := float(ag) / 1000.0
@@ -171,16 +301,23 @@ func main() {
             cam = sphere_cam(float(gx), float(gy), float(gz), float(ag) / 1000.0, float(yaw) / 100.0, float(pit) / 100.0)
         }
         t0 := now_ms()
+        // the first picture of a new place may make many bricks at once
+        if jump == 1 && budget > 0 { g_budget[0] = 300 }
         sv := splat_frame(cam, f, w, h)
+        g_budget[0] = budget
+        if jump == 1 {
+            // finding a place and making it took a while: that time is not flown
+            jump = 0
+            last = now_ms()
+        }
         sms = now_ms() - t0
         // HUD
         arena {
         if help == 1 {
             draw_text(f, 4, 4, "HEIGHT " + fmt_h(ag) + "   FPS " + str(int(fps)) + "   " + str(sms) + " MS   THREADS " + str(g_thr[0]) + "/" + str(ncpu), rgb(255, 255, 255), 1, 255)
-            draw_text(f, 4, 182, "WASD MOVE  SPACE/C UP/DOWN  SHIFT FAST  CLICK=MOUSE LOOK  1-8 THREADS  F FADE  H HIDE", rgb(230, 230, 230), 1, 255)
-        }
-        if help == 1 && realon == 1 {
-            draw_text(f, 4, 14, "REAL TERRAIN: COEUR DES BAUGES (IGN LIDAR HD, BD ORTHO LO2.0)", rgb(200, 230, 255), 1, 220)
+            draw_text(f, 4, 14, where_am_i(), rgb(255, 230, 150), 1, 255)
+            draw_text(f, 4, 172, "T WORLD N SEED E EARTH B BAUGES P PLACE G GROUND O SPACE", rgb(230, 230, 230), 1, 255)
+            draw_text(f, 4, 182, "WASD SPACE/C  SHIFT=FAST  CLICK=MOUSE  1-8 THREADS H=HIDE", rgb(230, 230, 230), 1, 255)
         }
         }
         tb0 := mono_ns()
@@ -210,12 +347,12 @@ func main() {
             fpsT = tn
             ps_title("Planet splats  " + str(int(fps)) + " fps  " + str(sms) + " ms  " + str(g_thr[0]) + " threads  height " + fmt_h(ag))
         }
-        if kd(80) == 1 && shown == 0 {
+        if kd(123) == 1 && shown == 0 {
             shots = shots + 1
             write_file_bytes("planet-shot-" + str(shots) + ".png", png_bytes(w, h, f.px))
             shown = 1
         }
-        if kd(80) == 0 { shown = 0 }
+        if kd(123) == 0 { shown = 0 }
         // cap at 60 fps, and idle (10 fps) when the window is not the foreground one: the threads are used when needed, not burned
         el := now_ms() - fstart
         if selftest == 0 && autofly == 0 {
@@ -229,6 +366,8 @@ func main() {
             return
         }
         if selftest > 0 && total >= selftest {
+            pngf := popt(a, "--png", "")
+            if len(pngf) > 0 { write_file_bytes(pngf, png_bytes(w, h, f.px)) }
             println("selftest frames=" + str(total) + " last_fps=" + str(int(fps)) + " last_ms=" + str(sms) + " hash=" + frame_hash(f) + " bricks=" + str(sv.bricks) + " splats=" + str(g_nbrick[0] * 1024))
             return
         }

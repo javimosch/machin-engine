@@ -41,6 +41,8 @@ Bug class to remember: `--safe` Windows build caught two things the Linux releas
 Threading (also in the native `planet splat-shot --threads N`): bricks are reserved serially (stable indices) and filled in parallel; the draw runs on N threads into private depth/id buffers merged by (depth, lowest splat index); shading is split in bands. **The frame is bit-identical for any thread count** (checked 1, 2, 4, 8). Goroutines are given numbers and channels only: a struct passed by value to a goroutine arrived garbled, so the camera, sky rows and output travel in globals.
 Measured on a Windows desktop (i7-2700K, 4 cores / 8 threads, no GPU use): cached frame 49 ms (1 thread), 32 (2), 19 (4), 20 (8); Linux server: cold start 6.3 s -> 1.4 s with 8 threads, cached 49 -> 24 ms.
 
+**Where to go in the app:** T next kind of procedural world, N another seed, P next place, E the real Earth (12 places on its daylight half), B the Bauges, G ground, O space; F12 saves a picture. `--earth DIR` (default `data/earth7`; bake it with `planet bake-earth --z 7`), `--world earth|dry|ice|jungle --seed N --place K` to start there. `--selftest N [--png F]` draws N pictures without keys or text and prints the hash of the last one: the same on Linux and Windows, any number of threads, normal and `--safe`.
+
 ## Tracing where the time goes (and what it found)
 Every frame of the splat renderer records phase times (ns, kept in `g_ph`: plan, trees, fill = brick generation, haze, draw, merge, holes, shade, copy, total, blit) and counters (bricks visible / new, tree cells new, bricks deferred by the budget, runs). Three ways to get them:
 - **You play**: the desktop app writes `play-trace.csv` next to the exe every 600 frames and on exit (`--trace FILE`, `--trace ""` to turn off).

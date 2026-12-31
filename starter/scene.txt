@@ -1,0 +1,26 @@
+# The level. Lengths in cm, x to the right, z away from the camera, 0 0 is the middle. Read at start: no rebuild needed.
+# A recording remembers which scene it was made on.
+size 1200                         # half the width of the floor
+start 0 -900
+
+# box   X Z   HALFX HALFZ   HEIGHT   RRGGBB      solid; up to 110 can be jumped on
+box   -500 -300   150 100    60   c8553d
+box   -500  -40   100 100   110   d98f4e
+box    420 -420   220  60    80   4f7cac
+box    700  350   120 260    90   6a994e
+box   -150  420   300  60    70   8d6a9f
+box    120  120    60  60   320   5c677d
+
+# coin  X Z          lies on whatever is under it
+coin     0 -500
+coin  -500  -40
+coin  -800  500
+coin  -150  420
+coin   300  700
+coin   700  350
+coin   900 -200
+coin   420 -420
+
+# rover X1 Z1   X2 Z2   SPEED (cm/s)     drives to and fro, touching it costs a life; jump over it
+rover  -900  150    900  150   300
+rover   250 -800    250  900   250

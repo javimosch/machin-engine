@@ -1,0 +1,162 @@
+// starter: the command line. Every answer is one JSON object or plain state lines; an error is typed JSON and the exit status is its code.
+func usage() {
+    println("starter: the smallest complete game on machin-engine. Run it in its own folder.")
+    println("  serve [--host H] [--port N]        play in a browser (127.0.0.1:8830)")
+    println("  record -o FILE [--ticks N]         the pilot plays, the game is written down")
+    println("  verify FILE                        play a recording again: the same game? exit 90 when not")
+    println("  trace [FILE] [--every N]           the state as text, and every event (no FILE: the pilot plays)")
+    println("  state FILE --tick N                the state after step N")
+    println("  shot [FILE] [--tick N] -o OUT.png  the picture after step N")
+    println("  time                               how long a step, a picture and its PNG take")
+    println("  --scene FILE                       another level than scene.txt")
+}
+
+func rec_heads() (h) { h = []string{"game starter", "scene " + g_scene} }
+
+func num(a, name, d) (v) {
+    s := opt(a, name, str(d))
+    v = parse_int(s)
+    if str(v) != s || v < 0 { cli_fail(85, "bad_value", name + " wants a number, not " + s, "") }
+}
+
+// the input words to play: a recording's, or the pilot's as it goes (then the list is empty)
+func words(file) (bits) {
+    bits = []int{}
+    if file == "" { return }
+    j := jn_load(file)
+    if len(j.err) > 0 { cli_fail(92, "not_found", j.err, "") }
+    if jn_head(j, "game") != "starter" { cli_fail(85, "bad_recording", file + " is not a recording of this game", "") }
+    if jn_head(j, "scene") != g_scene { cli_fail(90, "diverged", file + " was made on another scene", "--scene FILE") }
+    bits = j.bits
+    if len(bits) == 0 { cli_fail(85, "bad_recording", file + " holds no inputs", "") }
+}
+
+func play(bits, t) {
+    if len(bits) == 0 { sim_step(pilot_word()) } else { sim_step(bits[t]) }
+}
+
+func outcome() (s) {
+    s = "\"over\":" + str(g_s[OVER()]) + ",\"coins_left\":" + str(g_s[COINS()]) + ",\"lives\":" + str(g_s[LIVES()]) + ",\"hash\":\"" + sim_hash() + "\""
+}
+
+func columns() (c) { c = []func{func(t) { return sim_hash() }} }
+
+func record(out, ticks) {
+    if out == "" { cli_fail(82, "missing_argument", "record wants -o FILE", "") }
+    if ticks < 1 { cli_fail(85, "bad_value", "--ticks wants at least 1", "") }
+    // the pilot plays until the game is over, or for `ticks` steps
+    n := 0
+    while n < ticks && g_s[OVER()] == 0 {
+        sim_step(pilot_word())
+        n = n + 1
+    }
+    sim_reset()
+    bits, cks := jn_record(n, 100, func(t) { return pilot_word() }, func(b, t) { sim_step(b) }, columns())
+    if write_file(out, jn_text(rec_heads(), bits, cks)) < 0 { cli_fail(92, "not_writable", "cannot write " + out, "") }
+    println("{\"ok\":true,\"steps\":" + str(n) + "," + outcome() + "}")
+}
+
+func verify(file) {
+    words(file)
+    bad, what, seen := jn_verify(jn_load(file), func(b, t) { sim_step(b) }, columns(), []string{"state hash"})
+    if bad >= 0 { cli_fail(90, "diverged", what + " at step " + str(bad + 1), "starter trace " + file + " --every 1") }
+    println("{\"ok\":true,\"verified\":true,\"checkpoints\":" + str(seen) + "," + outcome() + "}")
+}
+
+func trace(file, every) {
+    if every < 1 { cli_fail(85, "bad_value", "--every wants at least 1", "") }
+    bits := words(file)
+    n := len(bits)
+    if n == 0 { n = 6000 }
+    t := 0
+    while t < n && (len(bits) > 0 || g_s[OVER()] == 0) {
+        play(bits, t)
+        t = t + 1
+        if g_ev != "" { println("event t=" + str(t) + " " + g_ev) }
+        if t % every == 0 { println(sim_text()) }
+    }
+    println(sim_text())
+}
+
+func goto_tick(file, tick) {
+    bits := words(file)
+    if len(bits) > 0 && tick > len(bits) { cli_fail(85, "bad_value", "the recording has " + str(len(bits)) + " steps", "") }
+    t := 0
+    while t < tick {
+        play(bits, t)
+        t = t + 1
+    }
+}
+
+func shot(file, tick, out) {
+    if out == "" { cli_fail(82, "missing_argument", "shot wants -o OUT.png", "") }
+    goto_tick(file, tick)
+    picture("")
+    if write_file_bytes(out, png_plain(W(), H(), g_fb.px)) < 0 { cli_fail(92, "not_writable", "cannot write " + out, "") }
+    println("{\"ok\":true,\"tick\":" + str(tick) + ",\"picture\":\"" + frame_hash(Canvas{W(), H(), g_fb.px}) + "\"," + outcome() + "}")
+}
+
+func timing() {
+    sim := 0
+    draw := 0
+    png := 0
+    size := 0
+    n := 200
+    i := 0
+    while i < n {
+        arena {
+            t0 := mono_ns()
+            if g_s[OVER()] > 0 { sim_reset() }
+            k := 0
+            while k < 5 {
+                sim_step(pilot_word())
+                k = k + 1
+            }
+            t1 := mono_ns()
+            picture("")
+            t2 := mono_ns()
+            size = size + len(png_plain(W(), H(), g_fb.px))
+            sim = sim + t1 - t0
+            draw = draw + t2 - t1
+            png = png + mono_ns() - t2
+        }
+        i = i + 1
+    }
+    println("{\"ok\":true,\"frames\":" + str(n) + ",\"step_ns\":" + str(sim / n / 5) + ",\"picture_us\":" + str(draw / n / 1000) + ",\"png_us\":" + str(png / n / 1000) + ",\"png_bytes\":" + str(size / n) + "}")
+}
+
+func main() {
+    a := args()
+    verb := "help"
+    if len(a) > 1 { verb = a[1] }
+    file := ""
+    if len(a) > 2 && a[2][0:1] != "-" { file = a[2] }
+    // every option takes a value, and only these exist
+    i := 2
+    if file != "" { i = 3 }
+    while i < len(a) {
+        if index(" --host --port --ticks --every --tick --scene -o ", " " + a[i] + " ") < 0 { cli_fail(80, "invalid_argument", "unknown option " + a[i], "starter help") }
+        if i + 1 >= len(a) { cli_fail(82, "missing_argument", a[i] + " wants a value", "") }
+        i = i + 2
+    }
+    if verb == "help" || verb == "--help" || verb == "-h" {
+        usage()
+        exit(0)
+    }
+    err := scene_load(opt(a, "--scene", "scene.txt"))
+    if err != "" { cli_fail(92, "bad_scene", err, "run it in the starter folder, or --scene FILE") }
+    pp_init()
+    sim_reset()
+    if verb == "serve" { serve(opt(a, "--host", "127.0.0.1"), num(a, "--port", 8830)) }
+    else if verb == "record" { record(opt(a, "-o", ""), num(a, "--ticks", 6000)) }
+    else if verb == "trace" { trace(file, num(a, "--every", 50)) }
+    else if verb == "shot" { shot(file, num(a, "--tick", 0), opt(a, "-o", "")) }
+    else if verb == "time" { timing() }
+    else if verb == "verify" || verb == "state" {
+        if file == "" { cli_fail(82, "missing_argument", verb + " wants a recording", "starter record -o run.rr") }
+        if verb == "verify" { verify(file) } else {
+            goto_tick(file, num(a, "--tick", 0))
+            println(sim_text())
+        }
+    } else { cli_fail(80, "invalid_argument", "unknown command " + verb, "starter help") }
+}

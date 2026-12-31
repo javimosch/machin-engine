@@ -1,0 +1,251 @@
+// The game's rules. State is integers only (mm, mm/s), one step is 1/50 s, and the only input is one integer per step: the same scene and the
+// same inputs give the same game on every machine. No drawing, no clock and no randomness in this file.
+
+// ---- input bits, one word per step
+func K_LEFT() (v) { v = 1 }
+func K_RIGHT() (v) { v = 2 }
+func K_UP() (v) { v = 4 }
+func K_DOWN() (v) { v = 8 }
+func K_JUMP() (v) { v = 16 }
+func K_ALL() (v) { v = 31 }
+
+// ---- the player and the score: g_s[...]
+func X() (v) { v = 0 }
+func Y() (v) { v = 1 }
+func Z() (v) { v = 2 }
+func VX() (v) { v = 3 }
+func VY() (v) { v = 4 }
+func VZ() (v) { v = 5 }
+func GROUND() (v) { v = 6 }       // 1: standing on something
+func LIVES() (v) { v = 7 }
+func COINS() (v) { v = 8 }        // still lying around
+func SAFE() (v) { v = 9 }         // steps left in which nothing hurts
+func OVER() (v) { v = 10 }        // 0 playing, 1 won, 2 lost
+func TICK() (v) { v = 11 }
+func S_LEN() (v) { v = 12 }
+var g_s = make([]int, 12)
+
+// ---- entities: g_e[i * E_LEN() + field]. The meaning of A..E depends on the kind
+func BOX() (v) { v = 1 }          // A B half sizes, C height, D colour
+func COIN() (v) { v = 2 }         // EY height it lies at, A: 1 when taken
+func ROVER() (v) { v = 3 }        // A B the other end of its way, C speed, D its length. EX EZ: where it is now
+func KIND() (v) { v = 0 }
+func EX() (v) { v = 1 }
+func EY() (v) { v = 2 }
+func EZ() (v) { v = 3 }
+func A() (v) { v = 4 }
+func B() (v) { v = 5 }
+func C() (v) { v = 6 }
+func D() (v) { v = 7 }
+func HX() (v) { v = 8 }           // home: where it was put
+func HZ() (v) { v = 9 }
+func E_LEN() (v) { v = 10 }
+var g_e = []int{}
+var g_ne = 0
+
+var g_size = 12000
+var g_start = []int{0, 0}
+var g_scene = ""                  // the scene's fingerprint
+var g_ev = ""                     // what happened in the last step, "" for nothing
+
+func half() (v) { v = 300 }       // the player: a square of 600 mm
+
+func isqrt(n) (r) {
+    r = int(sqrt(float(n)))
+    while r * r > n { r = r - 1 }
+    while (r + 1) * (r + 1) <= n { r = r + 1 }
+}
+
+// does the scene file parse? err says which line does not. Every number of a line is checked here, once
+func scene_load(path) (err) {
+    err = ""
+    text := read_file(path)
+    if len(text) == 0 { return "cannot read " + path }
+    g_scene = jn_text_hash(text)
+    es := []int{}
+    n := 0
+    for _, line := range split(text, "\n") {
+        n = n + 1
+        w := []string{}
+        for _, t := range split(trim(split(line + "#", "#")[0]), " ") {
+            if len(t) > 0 { w = append(w, t) }
+        }
+        if len(w) == 0 { continue }
+        want := 0
+        if w[0] == "size" { want = 1 }
+        if w[0] == "start" || w[0] == "coin" { want = 2 }
+        if w[0] == "rover" { want = 5 }
+        if w[0] == "box" { want = 6 }
+        if want == 0 { return path + " line " + str(n) + ": unknown word " + w[0] }
+        if len(w) != want + 1 { return path + " line " + str(n) + ": " + w[0] + " wants " + str(want) + " values" }
+        v := []int{}
+        k := 1
+        while k < len(w) {
+            if k == 6 { v = append(v, hexval(w[k])) } else {
+                x := parse_int(w[k])
+                if str(x) != w[k] || iabs(x) > 100000 { return path + " line " + str(n) + ": not a number: " + w[k] }
+                v = append(v, x * 10)
+            }
+            k = k + 1
+        }
+        if w[0] == "size" { g_size = v[0] }
+        if w[0] == "start" { g_start = v }
+        if w[0] == "box" { es = add(es, BOX(), v[0], v[1], v[2], v[3], v[4], v[5]) }
+        if w[0] == "coin" { es = add(es, COIN(), v[0], v[1], 0, 0, 0, 0) }
+        if w[0] == "rover" {
+            dx := v[2] - v[0]
+            dz := v[3] - v[1]
+            es = add(es, ROVER(), v[0], v[1], v[2], v[3], v[4], isqrt(dx * dx + dz * dz))
+        }
+    }
+    g_e = es
+    g_ne = len(es) / E_LEN()
+}
+
+func hexval(s) (v) {
+    v = 0
+    for _, b := range split(s, "") { v = v * 16 + maxi(index("0123456789abcdef", b), 0) }
+}
+
+func add(es, kind, x, z, a, b, c, d) (r) {
+    r = es
+    for _, v := range []int{kind, x, 0, z, a, b, c, d, x, z} { r = append(r, v) }
+}
+
+// the top of the highest box under a square of half width r at x z that is not above `limit`; the floor is 0
+func top_at(x, z, r, limit) (y) {
+    y = 0
+    i := 0
+    while i < g_ne {
+        o := i * E_LEN()
+        if g_e[o] == BOX() && iabs(x - g_e[o + EX()]) < g_e[o + A()] + r && iabs(z - g_e[o + EZ()]) < g_e[o + B()] + r {
+            h := g_e[o + C()]
+            if h > y && h <= limit { y = h }
+        }
+        i = i + 1
+    }
+}
+
+func sim_reset() {
+    i := 0
+    while i < S_LEN() {
+        g_s[i] = 0
+        i = i + 1
+    }
+    g_s[X()] = g_start[0]
+    g_s[Z()] = g_start[1]
+    g_s[LIVES()] = 3
+    g_s[GROUND()] = 1
+    i = 0
+    while i < g_ne {
+        o := i * E_LEN()
+        g_e[o + EX()] = g_e[o + HX()]
+        g_e[o + EZ()] = g_e[o + HZ()]
+        if g_e[o] == COIN() {
+            g_e[o + A()] = 0
+            g_e[o + EY()] = top_at(g_e[o + EX()], g_e[o + EZ()], 0, 1000000)
+            g_s[COINS()] = g_s[COINS()] + 1
+        }
+        i = i + 1
+    }
+    g_ev = ""
+}
+
+func toward(v, to, by) (r) { r = v + clampi(to - v, 0 - by, by) }
+
+func player_step(k) {
+    // the way: 5 m/s, also along a diagonal
+    dx := 0
+    dz := 0
+    if k & K_LEFT() != 0 { dx = dx - 1 }
+    if k & K_RIGHT() != 0 { dx = dx + 1 }
+    if k & K_DOWN() != 0 { dz = dz - 1 }
+    if k & K_UP() != 0 { dz = dz + 1 }
+    speed := 5000
+    if dx != 0 && dz != 0 { speed = 3550 }
+    grip := 600
+    if g_s[GROUND()] == 0 { grip = 250 }
+    g_s[VX()] = toward(g_s[VX()], dx * speed, grip)
+    g_s[VZ()] = toward(g_s[VZ()], dz * speed, grip)
+    if k & K_JUMP() != 0 && g_s[GROUND()] == 1 { g_s[VY()] = 7000 }
+    g_s[VY()] = g_s[VY()] - 400
+    // one axis at a time: a wall stops that axis only
+    lim := g_size - half()
+    y := g_s[Y()]
+    nx := clampi(g_s[X()] + g_s[VX()] / 50, 0 - lim, lim)
+    if top_at(nx, g_s[Z()], half(), 1000000) > y { g_s[VX()] = 0 } else { g_s[X()] = nx }
+    nz := clampi(g_s[Z()] + g_s[VZ()] / 50, 0 - lim, lim)
+    if top_at(g_s[X()], nz, half(), 1000000) > y { g_s[VZ()] = 0 } else { g_s[Z()] = nz }
+    floor_ := top_at(g_s[X()], g_s[Z()], half(), y)
+    y = y + g_s[VY()] / 50
+    g_s[GROUND()] = 0
+    if y <= floor_ {
+        y = floor_
+        g_s[VY()] = 0
+        g_s[GROUND()] = 1
+    }
+    g_s[Y()] = y
+}
+
+func coin_step(o, i) {
+    if g_e[o + A()] == 0 && near(o, 750, 1000) == 1 {
+        g_e[o + A()] = 1
+        g_s[COINS()] = g_s[COINS()] - 1
+        g_ev = "coin " + str(i) + " taken"
+        if g_s[COINS()] == 0 {
+            g_s[OVER()] = 1
+            g_ev = g_ev + ", won"
+        }
+    }
+}
+
+func rover_step(o, i) {
+    // to and fro: where it is follows from the time alone
+    l := g_e[o + D()]
+    if l > 0 {
+        s := g_s[TICK()] * g_e[o + C()] / 50 % (2 * l)
+        if s > l { s = 2 * l - s }
+        g_e[o + EX()] = g_e[o + HX()] + (g_e[o + A()] - g_e[o + HX()]) * s / l
+        g_e[o + EZ()] = g_e[o + HZ()] + (g_e[o + B()] - g_e[o + HZ()]) * s / l
+    }
+    if g_s[SAFE()] == 0 && near(o, 700, 550) == 1 {
+        g_s[LIVES()] = g_s[LIVES()] - 1
+        g_s[SAFE()] = 100
+        g_s[VY()] = 5000
+        g_ev = "hit by rover " + str(i)
+        if g_s[LIVES()] == 0 {
+            g_s[OVER()] = 2
+            g_ev = g_ev + ", lost"
+        }
+    }
+}
+
+// is the player within r (sideways) and h (upwards) of an entity
+func near(o, r, h) (v) {
+    v = 0
+    if iabs(g_s[X()] - g_e[o + EX()]) < r && iabs(g_s[Z()] - g_e[o + EZ()]) < r && iabs(g_s[Y()] - g_e[o + EY()]) < h { v = 1 }
+}
+
+// one step of the game
+func sim_step(k) {
+    g_ev = ""
+    g_s[TICK()] = g_s[TICK()] + 1
+    if g_s[OVER()] > 0 { return }
+    if g_s[SAFE()] > 0 { g_s[SAFE()] = g_s[SAFE()] - 1 }
+    player_step(k)
+    i := 0
+    while i < g_ne {
+        o := i * E_LEN()
+        if g_e[o] == COIN() { coin_step(o, i) }
+        if g_e[o] == ROVER() { rover_step(o, i) }
+        i = i + 1
+    }
+}
+
+// a fingerprint of the whole state: two games are the same exactly when their hashes are
+func sim_hash() (h) { h = hex8(jn_fold(jn_fold(1, g_s, 1000000000), g_e, 1000000000)) }
+
+func sim_text() (s) {
+    s = "t=" + str(g_s[TICK()]) + " x=" + str(g_s[X()]) + " y=" + str(g_s[Y()]) + " z=" + str(g_s[Z()]) + " vx=" + str(g_s[VX()]) + " vy=" + str(g_s[VY()]) + " vz=" + str(g_s[VZ()])
+    s = s + " ground=" + str(g_s[GROUND()]) + " lives=" + str(g_s[LIVES()]) + " coins=" + str(g_s[COINS()]) + " safe=" + str(g_s[SAFE()]) + " over=" + str(g_s[OVER()]) + " hash=" + sim_hash()
+}

@@ -1,0 +1,204 @@
+// The picture: one pure function of the state (sim.src), drawn by the software renderer (engine/60_r3d.src). Nothing here changes the game.
+func W() (v) { v = 384 }
+func H() (v) { v = 216 }
+func SKY() (v) { v = 11188454 }          // 0xAAB8E6, also the haze far away
+
+var g_fb = fb_new(384, 216)
+var g_cam = Cam{0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0, 0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0}
+
+func m(mm) (v) { v = float(mm) / 1000.0 }
+
+// the camera hangs behind the player and looks down on it
+func camera() {
+    pitch := 0.0 - 0.50
+    g_cam = Cam{m(g_s[X()]) * 0.9, 6.6 + m(g_s[Y()]) * 0.5, m(g_s[Z()]) - 9.5, 0.0, pitch, 300.0, W(), H(), 1.0, 0.0, cos(pitch), sin(pitch), 1.0, 0.0, 1048576.0}
+}
+
+// one flat-shaded triangle of a solid whose middle is `o`: the side facing away from the middle is lit, and skipped when it faces away from us
+func face(o, a, b, c, col) {
+    ux := b[0] - a[0]
+    uy := b[1] - a[1]
+    uz := b[2] - a[2]
+    vx := c[0] - a[0]
+    vy := c[1] - a[1]
+    vz := c[2] - a[2]
+    nx := uy * vz - uz * vy
+    ny := uz * vx - ux * vz
+    nz := ux * vy - uy * vx
+    if nx * (a[0] - o[0]) + ny * (a[1] - o[1]) + nz * (a[2] - o[2]) < 0.0 {
+        nx = 0.0 - nx
+        ny = 0.0 - ny
+        nz = 0.0 - nz
+    }
+    if nx * (g_cam.x - a[0]) + ny * (g_cam.y - a[1]) + nz * (g_cam.z - a[2]) <= 0.0 { return }
+    // the sun stands to the upper left, behind the camera
+    sun := (ny * 0.80 - nx * 0.35 - nz * 0.49) / sqrt(nx * nx + ny * ny + nz * nz + 0.000001)
+    if sun < 0.0 { sun = 0.0 }
+    flat(a, b, c, scale3(col, 48 + int(sun * 62.0)), 0, 0)
+}
+
+// a triangle in its final colour; mode 2 blends it over what is there, alpha 0..255
+func flat(a, b, c, col, mode, alpha) {
+    p := to_cam(g_cam, a[0], a[1], a[2])
+    far := clampi(int((p[2] - 14.0) * 9.0), 0, 235)
+    if mode == 0 { col = mix(col, SKY(), far) }
+    draw_tri(g_fb, g_cam, p, to_cam(g_cam, b[0], b[1], b[2]), to_cam(g_cam, c[0], c[1], c[2]), col, mode, alpha, 0, g_fb, 0)
+}
+
+// a box: the middle of its bottom, half sizes, height, turned by `yaw` radians
+func solid(x, y, z, hx, hz, h, yaw, col) {
+    c := cos(yaw)
+    s := sin(yaw)
+    p := [][]float{}
+    i := 0
+    while i < 8 {
+        a := hx
+        b := hz
+        t := y
+        if i % 4 == 0 || i % 4 == 3 { a = 0.0 - hx }
+        if i % 4 < 2 { b = 0.0 - hz }
+        if i > 3 { t = y + h }
+        p = append(p, []float{x + a * c + b * s, t, z - a * s + b * c})
+        i = i + 1
+    }
+    o := []float{x, y + h * 0.5, z}
+    q := []int{4, 5, 6, 7, 0, 1, 5, 4, 1, 2, 6, 5, 2, 3, 7, 6, 3, 0, 4, 7}
+    i = 0
+    while i < 20 {
+        face(o, p[q[i]], p[q[i + 1]], p[q[i + 2]], col)
+        face(o, p[q[i]], p[q[i + 2]], p[q[i + 3]], col)
+        i = i + 4
+    }
+}
+
+// a level rectangle; alpha 255 is solid
+func level(x0, z0, x1, z1, y, col, alpha) {
+    a := []float{x0, y, z0}
+    b := []float{x1, y, z0}
+    c := []float{x1, y, z1}
+    d := []float{x0, y, z1}
+    mode := 0
+    if alpha < 255 { mode = 2 }
+    flat(a, b, c, col, mode, alpha)
+    flat(a, c, d, col, mode, alpha)
+}
+
+// a soft square shadow on whatever is below
+func shadow(x, y, z, r) {
+    g := top_at(x, z, 0, y)
+    level(m(x - r), m(z - r), m(x + r), m(z + r), m(g) + 0.02, 1580078, 90)
+}
+
+func draw_floor() {
+    // the meadow around it, in strips so that the haze can grow with the distance
+    k := 0
+    while k < 12 {
+        z := float(k * 8 - 40)
+        level(0.0 - 90.0, z, 90.0, z + 8.0, 0.0 - 0.6, 7244646, 255)
+        k = k + 1
+    }
+    n := g_size / 1000
+    i := 0 - n
+    while i < n {
+        j := 0 - n
+        while j < n {
+            col := 14272172                      // 0xD9C6AC
+            if ((i + j + 2 * n) / 2 + j) % 2 == 0 { col = 13483164 }
+            level(float(i), float(j), float(i + 2), float(j + 2), 0.0, col, 255)
+            j = j + 2
+        }
+        i = i + 2
+    }
+}
+
+func draw_player() {
+    // pale while nothing can hurt it
+    coat := 15106615                         // 0xE68237
+    if g_s[SAFE()] % 20 > 9 { coat = 16114120 }
+    x := m(g_s[X()])
+    y := m(g_s[Y()])
+    z := m(g_s[Z()])
+    // it turns to where it goes and hops as it walks
+    yaw := 0.0
+    if g_s[VX()] != 0 || g_s[VZ()] != 0 { yaw = atan2(m(g_s[VX()]), m(g_s[VZ()]) + 0.001) }
+    if g_s[GROUND()] == 1 { y = y + absf(sin(float(g_s[TICK()]) * 0.3)) * 0.00002 * float(iabs(g_s[VX()]) + iabs(g_s[VZ()])) }
+    shadow(g_s[X()], g_s[Y()], g_s[Z()], 340)
+    solid(x, y, z, 0.28, 0.22, 0.62, yaw, coat)
+    solid(x, y + 0.64, z, 0.22, 0.22, 0.36, yaw, 16117722)  // 0xF5EFDA
+    fx := sin(yaw) * 0.2
+    fz := cos(yaw) * 0.2
+    solid(x + fx, y + 0.78, z + fz, 0.16, 0.06, 0.10, yaw, 2899536)
+}
+
+func draw_coin(x, y, z) {
+    shadow(x, y, z, 260)
+    t := float(g_s[TICK()]) * 0.06
+    cy := m(y) + 0.65 + sin(t) * 0.08
+    o := []float{m(x), cy, m(z)}
+    top := []float{o[0], cy + 0.42, o[2]}
+    low := []float{o[0], cy - 0.42, o[2]}
+    i := 0
+    while i < 4 {
+        a := t + float(i) * 1.5707963
+        p := []float{o[0] + cos(a) * 0.3, cy, o[2] + sin(a) * 0.3}
+        q := []float{o[0] + cos(a + 1.5707963) * 0.3, cy, o[2] + sin(a + 1.5707963) * 0.3}
+        face(o, p, q, top, 16765498)             // 0xFFD23A
+        face(o, p, q, low, 16765498)
+        i = i + 1
+    }
+}
+
+func draw_rover(o) {
+    x := g_e[o + EX()]
+    z := g_e[o + EZ()]
+    yaw := atan2(m(g_e[o + A()] - g_e[o + HX()]), m(g_e[o + B()] - g_e[o + HZ()]) + 0.0001)
+    shadow(x, 0, z, 520)
+    solid(m(x), 0.12, m(z), 0.42, 0.52, 0.28, yaw, 12597547)   // 0xC0392B
+    solid(m(x), 0.40, m(z), 0.24, 0.30, 0.16, yaw, 3426654)
+}
+
+func text(x, y, s, col, sc) {
+    c := Canvas{W(), H(), g_fb.px}
+    draw_text(c, x + sc, y + sc, s, 1580078, sc, 170)
+    draw_text(c, x, y, s, col, sc, 255)
+}
+
+func draw_hud(note) {
+    text(8, 8, "COINS LEFT " + str(g_s[COINS()]), 16765498, 1)
+    text(8, 20, "LIVES " + str(g_s[LIVES()]), 16777215, 1)
+    t := g_s[TICK()] / 5
+    s := "TIME " + str(t / 10) + "." + str(t % 10)
+    text(W() - 8 - 6 * len(s), 8, s, 16777215, 1)
+    if note != "" { text(W() - 8 - 6 * len(note), 20, note, 16777215, 1) }
+    big := ""
+    if g_s[OVER()] == 1 { big = "ALL COINS TAKEN" }
+    if g_s[OVER()] == 2 { big = "GAME OVER" }
+    if big != "" { text(W() / 2 - 6 * len(big), 70, big, 16777215, 2) }
+}
+
+// the whole frame, into g_fb.px
+func picture(note) {
+    camera()
+    fb_clear(g_fb, SKY())
+    draw_floor()
+    i := 0
+    while i < g_ne {
+        o := i * E_LEN()
+        kind := g_e[o]
+        if kind == BOX() {
+            solid(m(g_e[o + EX()]), 0.0, m(g_e[o + EZ()]), m(g_e[o + A()]), m(g_e[o + B()]), m(g_e[o + C()]), 0.0, g_e[o + D()])
+        }
+        i = i + 1
+    }
+    // what moves comes after the boxes: shadows blend over what is already there
+    i = 0
+    while i < g_ne {
+        o := i * E_LEN()
+        kind := g_e[o]
+        if kind == COIN() && g_e[o + A()] == 0 { draw_coin(g_e[o + EX()], g_e[o + EY()], g_e[o + EZ()]) }
+        if kind == ROVER() { draw_rover(o) }
+        i = i + 1
+    }
+    draw_player()
+    draw_hud(note)
+}

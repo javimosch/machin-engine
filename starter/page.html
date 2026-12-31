@@ -1,0 +1,70 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>starter</title>
+<style>
+html,body{margin:0;height:100%;overflow:hidden;background:#10151b;color:#cfd8d4;font:14px/1.4 system-ui,sans-serif}
+body{display:flex;flex-direction:column;align-items:center;user-select:none;-webkit-user-select:none}
+#s{flex:none;width:min(100vw,calc((100dvh - 76px)*1.7778));aspect-ratio:16/9;image-rendering:pixelated;background:#000}
+#b{display:flex;gap:8px;padding:8px}
+button,a.b{font:inherit;color:inherit;background:#1d2630;border:1px solid #34414e;border-radius:6px;padding:4px 12px;cursor:pointer;text-decoration:none}
+button.on{background:#b4561c;border-color:#d8712c;color:#fff}
+#i{color:#8b9893;font-size:12px}
+.t{display:none;position:fixed;touch-action:none;border-radius:50%;border:2px solid #fff5;background:#0a101a66}
+#stick{left:max(16px,env(safe-area-inset-left));bottom:24px;width:132px;height:132px}
+#knob{position:absolute;left:42px;top:42px;width:48px;height:48px;border-radius:50%;background:#e68237b0}
+#jump{right:max(20px,env(safe-area-inset-right));bottom:40px;width:96px;height:96px;line-height:92px;text-align:center}
+body.touch .t{display:block}
+body.touch #i{display:none}
+body.touch #s{width:min(100vw,calc((100dvh - 46px)*1.7778))}
+body.touch #b{order:-1;padding:6px}
+</style>
+<body><img id="s" alt="game" draggable="false">
+<div id="b"><button id="new">new game (R)</button><button id="demo">demo</button><a class="b" href="/rec" download="run.rr">recording</a></div>
+<div id="i"></div>
+<div class="t" id="stick"><div id="knob"></div></div><div class="t" id="jump">jump</div>
+<script>
+// Sends which keys are held, shows the frames that come back. The game itself runs in the server (sim.src).
+const LEFT=1,RIGHT=2,UP=4,DOWN=8,JUMP=16;                    // the same bits as in sim.src
+const KEYS={arrowleft:LEFT,a:LEFT,arrowright:RIGHT,d:RIGHT,arrowup:UP,w:UP,arrowdown:DOWN,s:DOWN,' ':JUMP};
+const $=i=>document.getElementById(i),img=$('s'),id=1+Math.floor(Math.random()*1e9);
+let held={},stick=0,jump=0,sentKeys=0,got=0,count=0,demo=0,live=false,busy=0;
+const forced=new URLSearchParams(location.search).get('mode');
+function layout(touch){if(!forced)document.body.classList.toggle('touch',touch)}
+document.body.classList.toggle('touch',forced?forced=='touch':matchMedia('(pointer: coarse)').matches);
+
+function keys(){let k=stick|jump;for(const n in held)if(held[n])k|=KEYS[n];return k}
+function send(extra){if(!live)return;const k=keys();sentKeys=k;busy++;
+ fetch(`/i?id=${id}&n=${++count}&k=${k}&ack=${got}${extra||''}`,{cache:'no-store'}).catch(()=>{}).finally(()=>busy--)}
+function changed(){if(keys()!=sentKeys)send()}               // at once, not at the next beat: a short tap must arrive
+setInterval(()=>{if(busy<4)send()},100);                     // the beat: says that we are here and which frames arrived
+
+addEventListener('keydown',e=>{if(e.ctrlKey||e.metaKey)return;const n=e.key.toLowerCase();layout(false);
+ if(n=='r'&&!e.repeat)send('&new=1');if(KEYS[n]){held[n]=1;e.preventDefault();changed()}});
+addEventListener('keyup',e=>{held[e.key.toLowerCase()]=0;changed()});
+addEventListener('blur',()=>{held={};changed()});
+$('new').onclick=e=>{send('&new=1');e.target.blur()};
+$('demo').onclick=e=>{demo^=1;e.target.classList.toggle('on',!!demo);send('&demo='+demo);e.target.blur()};
+
+addEventListener('touchstart',()=>layout(true),{passive:true,capture:true});
+function move(e){const r=$('stick').getBoundingClientRect();let x=e.clientX-r.left-r.width/2,y=e.clientY-r.top-r.height/2;
+ const f=Math.min(1,46/(Math.hypot(x,y)||1));x*=f;y*=f;$('knob').style.transform=`translate(${x}px,${y}px)`;
+ stick=(x<-15?LEFT:0)|(x>15?RIGHT:0)|(y<-15?UP:0)|(y>15?DOWN:0);changed()}
+$('stick').onpointerdown=e=>{$('stick').setPointerCapture(e.pointerId);move(e)};
+$('stick').onpointermove=e=>{if($('stick').hasPointerCapture(e.pointerId))move(e)};
+$('stick').onpointerup=$('stick').onpointercancel=()=>{stick=0;$('knob').style.transform='';changed()};
+$('jump').onpointerdown=e=>{$('jump').setPointerCapture(e.pointerId);jump=JUMP;changed()};
+$('jump').onpointerup=$('jump').onpointercancel=()=>{jump=0;changed()};
+
+let shown=0,since=performance.now();
+async function show(png,text){const old=img.src;img.src=URL.createObjectURL(new Blob([png],{type:'image/png'}));
+ try{await img.decode()}catch(e){}if(old)URL.revokeObjectURL(old);
+ shown++;const n=performance.now();if(n-since>1000){$('i').textContent=`${Math.round(shown*1000/(n-since))} fps, ${text} | arrows or WASD, space jumps`;shown=0;since=n}}
+// the stream: "F <bytes> <text>\n" and a PNG, again and again. Only the newest frame is drawn when they come faster than the page can show them
+async function stream(){const r=(await fetch('/v?id='+id,{cache:'no-store'})).body.getReader();live=true;got=0;count=0;sentKeys=0;send();
+ let buf=new Uint8Array(0),next=null,drawing=false;
+ for(;;){const {done,value}=await r.read();if(done)return;
+  const b=new Uint8Array(buf.length+value.length);b.set(buf);b.set(value,buf.length);buf=b;
+  for(;;){const e=buf.indexOf(10);if(e<0)break;const h=new TextDecoder().decode(buf.subarray(0,e)).split(' '),n=+h[1];
+   if(h[0]!='F'||!(n>0))return;if(buf.length<e+1+n)break;
+   next=[buf.slice(e+1,e+1+n),h.slice(2).join(' ')];buf=buf.slice(e+1+n);got++}
+  if(next&&!drawing){drawing=true;(async()=>{while(next){const f=next;next=null;await show(...f)}drawing=false})()}}}
+(async()=>{for(;;){try{await stream()}catch(e){}live=false;$('i').textContent='connecting again';await new Promise(f=>setTimeout(f,1000))}})();
+</script></body></html>

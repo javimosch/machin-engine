@@ -2,7 +2,8 @@
 
 One card per job: the commands, what they print, and what to do when they print something else. Every card was run as written on a fresh clone
 (x86-64 Linux, machin 0.153, gcc 13). Lines after `$` are typed, the others are the output; `...` stands for numbers that differ per computer.
-Start every card in the root of the clone. Numbers in `hash` do not differ: another hash is another game.
+Start every card in the root of the clone. The hashes are those of the untouched clone and are the same on every
+computer; after you change the scene, the rules or the picture yours differ, and `starter/pinned.txt` holds the one to compare with.
 
 First, once:
 

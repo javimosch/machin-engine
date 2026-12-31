@@ -24,7 +24,7 @@ The server listens on this computer only. For a phone in the same network: `./st
 | `serve.src` | `./starter serve`: the stream to that page, the keys back |
 | `web.src`, `web.js` | `./build.sh web`: the game inside that page |
 | `main.src` | the commands: `./starter help` |
-| `pinned.txt` | the hash of the pilot's game. After a change of the rules: `./starter record -o run.rr`, put the new hash in |
+| `pinned.txt` | the hash of the pilot's game. After a change of the rules or of the scene: `./starter record -o run.rr`, put the new hash in |
 
 The rule that keeps replays true: `sim.src` and `pilot.src` use no clock, no random number without a seed in the state, and no fraction that stays.
 
@@ -34,18 +34,43 @@ Edit `scene.txt` (lengths in cm, its first lines explain it), then look without 
     ./starter shot --tick 0 -o a.png        # the picture at the start
     ./starter trace | grep event            # does the pilot still finish it?
 
-A new level is a new game: old recordings are refused with exit 90, and `./test.sh` wants the new hash in `pinned.txt`.
+One more coin is one line, `coin X Z`; nothing else is needed, coins already vanish when touched and count down in the HUD. The program reads the
+file at its start; the web page holds a copy, so run `./build.sh web` again.
+
+A new level is a new game (the pilot takes another way, too): old recordings are refused with exit 90, and `./test.sh` wants the new hash in `pinned.txt`.
+
+## Show a number: a score in the HUD
+1. `sim.src`: a place for it in the state, below `func TICK()`, and the size of the state in the two lines after it.
+
+        func SCORE() (v) { v = 12 }
+        func S_LEN() (v) { v = 13 }          // instead of 12
+        var g_s = make([]int, 13)            // instead of 12
+
+2. `sim.src`, in `coin_step`, below `g_e[o + A()] = 1`: what changes it.
+
+        g_s[SCORE()] = g_s[SCORE()] + 10
+
+3. `view.src`, in `draw_hud`, below the line with `"LIVES "`: position, text, colour, size.
+
+        text(8, 32, "SCORE " + str(g_s[SCORE()]), 16777215, 1)
+
+4. `sim.src`, in `sim_text`, below `s = "t=" ...`: to read it without a picture.
+
+        s = s + " score=" + str(g_s[SCORE()])
+
+Then `./build.sh && ./starter trace | tail -1` shows `score=80`: eight coins. All of `g_s` starts at 0 in a new game and is part of the hash and of every
+replay, so this is a change of the rules: put the new hash in `pinned.txt`. A number that follows from the state (coins taken) can be a function instead.
 
 ## Add an entity: a spring that throws you up
 1. `sim.src`, below `func ROVER()`: the kind.
 
         func SPRING() (v) { v = 4 }
 
-2. `sim.src`, in `scene_load`, below `if w[0] == "size" { want = 1 }`: its word and how many numbers follow it.
+2. `sim.src`, in `scene_read`, below `if w[0] == "size" { want = 1 }`: its word and how many numbers follow it.
 
         if w[0] == "spring" { want = 2 }
 
-3. `sim.src`, in `scene_load`, below the line that adds a coin: from the words to the entity.
+3. `sim.src`, in `scene_read`, below the line that adds a coin: from the words to the entity.
 
         if w[0] == "spring" { es = add(es, SPRING(), v[0], v[1], 0, 0, 0, 0) }
 

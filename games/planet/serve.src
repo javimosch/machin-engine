@@ -102,6 +102,9 @@ func sv_w_input(k, line) {
         if go_ == 0 { go_ = 1 }
     }
     sv_w_use(k)
+    // tm = minutes the sun moves on (or back); one sun for everybody who looks
+    tm := clampi(parse_int(qget(line, "tm")), 0 - 720, 720)
+    if tm != 0 { sun_move(float(tm) / 60.0) }
     // a jump: the next frame may make many bricks at once, so the new place appears nearly complete
     if go_ > 0 || parse_int(qget(line, "gnd")) == 1 { g_sv_jump[0] = 1 }
     if go_ == 90 {

@@ -5,35 +5,16 @@ func LKN() (r) { r = 256 }          // lake cells along a face
 func wcos(x) (r) { r = cos(x) }
 func wsin(x) (r) { r = sin(x) }
 
-// The light is baked: a splat carries its final colour (water: negative).
+// The light is worked out per pixel (sun.src); what is kept with a splat is how much of it arrives.
 // ground: vis = sun not hidden by terrain, gs = not hidden by plants, ao = open to the sky
 func lit_ground(e, p, col, nrm, u, vis, gs, ao, water, rad) {
-    sd := sun_dir()
-    ndl := fcl(vdot(nrm, sd), 0.0, 1.0) * vis
-    term := sstep(0.0 - 0.12, 0.12, vdot(u, sd))
-    su2 := ndl * term * 1.30 * gs
-    amb := (0.42 + 0.42 * term) * ao
-    su2 = su2 * (0.55 + 0.45 * fmin(ao, 1.0))
-    sgn := 1.0
-    if water == 1 { sgn = 0.0 - 1.0 }
-    put_splat(e, p, V3{sgn * col.x * (su2 + 0.11 * amb), sgn * col.y * (0.95 * su2 + 0.15 * amb), sgn * col.z * (0.84 * su2 + 0.23 * amb)}, rad)
+    kind := LK_LAND()
+    if water == 1 { kind = LK_WATER() }
+    put_lit(e, p, col, nrm, kind, vis * gs * (0.55 + 0.45 * fmin(ao, 1.0)), ao, rad)
 }
-// leaves: occ = light that reaches this depth of the crown
-func lit_leaf(e, p, c, nw, u, occ, rad) {
-    sd := sun_dir()
-    ndl := fcl(vdot(nw, sd) * 0.8 + 0.2, 0.0, 1.0)
-    term := sstep(0.0 - 0.12, 0.12, vdot(u, sd))
-    l := ndl * term * 1.30 * fmin(occ * 1.25, 1.0)
-    am := (0.12 + 0.10 * term) * occ
-    put_splat(e, p, V3{c.x * (l + am * 0.8), c.y * (l * 0.96 + am), c.z * (l * 0.85 + am * 1.35)}, rad)
-}
+// vis = sun not hidden by the land. Leaves: occ = light that reaches this depth of the crown
+func lit_leaf(e, p, c, nw, u, occ, vis, rad) { put_lit(e, p, c, nw, LK_LEAF(), fmin(occ * 1.25, 1.0) * vis, occ, rad) }
 // bark: bd = the side of the stem, tone = streaks
-func lit_bark(e, p, bd, tone, rad) {
-    l := 0.24 + 0.34 * fcl(vdot(bd, sun_dir()) + 0.25, 0.0, 1.0) + tone
-    put_splat(e, p, V3{0.24 * l, 0.17 * l, 0.11 * l}, rad)
-}
+func lit_bark(e, p, bd, tone, vis, rad) { put_lit(e, p, V3{0.24, 0.17, 0.11}, bd, LK_BARK(), vis, 0.24 + tone, rad) }
 // grass and flowers: k = darker at the root
-func lit_blade(e, p, c, u, k, rad) {
-    l := fcl(vdot(u, sun_dir()), 0.0, 1.0) * 1.15 + 0.12
-    put_splat(e, p, vmul(c, l * k), rad)
-}
+func lit_blade(e, p, c, u, k, vis, rad) { put_lit(e, p, vmul(c, k), u, LK_BLADE(), vis, 1.0, rad) }

@@ -421,6 +421,13 @@ func main() {
             wp := world_place(parse_int(popt(a, "--place", "0")), parse_int(popt(a, "--turn", "0")))
             println("world " + world_name(wk) + " seed " + str(g_wseed[0]) + " lakes_ms=" + str(tw2 - tw) + " place_ms=" + str(now_ms() - tw2) + " found=" + str(wp.ok) + " height=" + str(int(world_height(wp.u, 1.0))) + " temp=" + str(int(world_temp(wp.u, world_height(wp.u, 1.0)))) + " moisture=" + str(int(world_moist(wp.u) * 100.0)) + "%")
             wcam := sphere_cam(wp.u.x, wp.u.y, wp.u.z, parse_float(popt(a, "--alt", "1.8")), wp.yaw + parse_float(popt(a, "--yaw", "0")), parse_float(popt(a, "--pitch", "-3")))
+            // --hour H: local solar time there (the places are searched for where the sun of the start stands well)
+            // --from-hour A: a picture at that hour first, then the sun moves (tests: the result must be the same)
+            if popt(a, "--from-hour", "") != "" {
+                sun_set(parse_float(popt(a, "--from-hour", "12")), wp.u)
+                wsa := splat_frame(wcam, f, w, h)
+            }
+            if popt(a, "--hour", "") != "" { sun_set(parse_float(popt(a, "--hour", "12")), wp.u) }
             tw = now_ms()
             wsv := splat_frame(wcam, f, w, h)
             tw2 = now_ms()

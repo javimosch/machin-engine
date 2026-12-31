@@ -124,7 +124,6 @@ func height(u, foot) (h) {
     }
 }
 
-func sun_dir() (s) { s = vnorm(V3{0.95, 0.12, -0.25}) }
 
 // ray / sphere (centre 0): returns t of the first and second hit, or t1 < 0 when missed
 type Hit2 struct {

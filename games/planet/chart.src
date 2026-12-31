@@ -722,7 +722,9 @@ func splat_atmo(cam, x, y, px, py, pz, dd, c) (r) {
         trans := g_ab[bi * 6]
         sk := V3{g_ab[bi * 6 + 1], g_ab[bi * 6 + 2], g_ab[bi * 6 + 3]}
         sc := c
-        if c.x < 0.0 {
+        if g_wk[0] > 0 {
+            sc = lit_pixel(c, d, vnorm(vadd(cam.pos, V3{px, py, pz})))
+        } else if c.x < 0.0 {
             // sea: the baked colour is the lit water; add the sky reflection (Fresnel) and the sun glint, which depend on the view
             sc = V3{0.0 - c.x, 0.0 - c.y, 0.0 - c.z}
             sd := sun_dir()

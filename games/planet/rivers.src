@@ -447,7 +447,7 @@ func river_carve(u, foot, s) (r) {
                     hw := fmix(float(rg[o + 12] & 16777215), float(rg[o + 12] >> 24), bt * 0.125) * 0.01
                     // seen from far a river is drawn at least one splat wide
                     he := hw
-                    if hw > foot * 0.08 && he < foot * 0.6 { he = foot * 0.6 }
+                    if hw > foot * 0.08 && he < foot * 0.75 { he = foot * 0.75 }
                     x := bd - he
                     if x < 0.0 {
                         wl = fmin(wl, lv)

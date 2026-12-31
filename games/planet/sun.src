@@ -1,0 +1,157 @@
+// the sun and the light of the procedural worlds. The default planet and the real Earth keep their fixed sun, baked into the splats (chart.src).
+// Here a splat keeps its colour, its normal and how much sunlight the land and the plants around it let through; the light itself is worked out
+// per pixel for the sun of the moment. The cast shadows belong to the sun a brick was made for: bricks that lag are made anew, a few per frame.
+//   sun_set(hour, place)  local solar time at a place, sun_move(hours)
+var g_sun = []float{0.0, 0.95, 0.12, 0.0 - 0.25}      // angle since the start (radians), direction (made a unit vector by sun_turn)
+var g_ba = []float{}                                  // per brick: the angle it was made for
+func SUNLAG() (r) { r = 0.035 }                       // 2 degrees = 8 minutes of the day
+
+func sun_dir() (s) {
+    if g_wk[0] == 0 { s = vnorm(V3{0.95, 0.12, 0.0 - 0.25}) } else { s = vnorm(V3{g_sun[1], g_sun[2], g_sun[3]}) }
+}
+// the angle of the sun around the axis; it goes west
+func sun_turn(a) {
+    t := 6.283185307179586
+    a = a - floor(a / t) * t
+    g_sun[0] = a
+    g_sun[1] = 0.95 * cos(a) + 0.25 * sin(a)
+    g_sun[3] = 0.95 * sin(a) - 0.25 * cos(a)
+}
+func lon_east(u) (l) { l = atan2(0.0 - u.z, u.x) }
+// local solar time at u: 6 sunrise, 12 noon, 18 sunset
+func sun_hour(u) (h) {
+    h = 12.0 + (lon_east(u) - lon_east(V3{g_sun[1], 0.0, g_sun[3]})) * 3.819718634
+    h = h - floor(h / 24.0) * 24.0
+}
+func sun_move(hours) { sun_turn(g_sun[0] + hours * 0.2617993878) }
+func sun_set(hour, u) { sun_move(hour - sun_hour(u)) }
+func clock_text(h) (s) {
+    m := int(h * 60.0) % 1440
+    s = str(m % 60)
+    if m % 60 < 10 { s = "0" + s }
+    s = str(m / 60) + ":" + s
+}
+
+// a brick was made in this slot, for the sun of now
+func sun_made(slot) { g_ba[slot] = g_sun[0] }
+func sun_init() {
+    if len(g_ba) == 0 { g_ba = make([]float, NB()) }
+}
+// after the plan of a frame: bricks in view whose shadows lag are made anew, at most n (0 = all of them), the worst first
+func sun_refresh(n) {
+    if g_wk[0] == 0 { return }
+    left := n
+    if n == 0 { left = NB() }
+    lim := SUNLAG() * 4.0
+    while left > 0 && lim >= SUNLAG() {
+        i := 0
+        while i < g_nr[0] && left > 0 {
+            slot := g_rs[i] / 1024
+            if g_rs[i] < NB() * 1024 && g_np[0] < len(g_pl) {
+                d := fabs(g_sun[0] - g_ba[slot])
+                if d > 3.14159265 { d = 6.283185307179586 - d }
+                if d > lim {
+                    k := g_sk[slot]
+                    q := g_np[0]
+                    g_piz[q] = (k & 67108863) - 33554432
+                    g_pix[q] = ((k >> 26) & 67108863) - 33554432
+                    g_pl[q] = ((k >> 26) - 33554432 - g_pix[q]) / 67108864
+                    g_pst[q] = slot * 1024
+                    g_np[0] = q + 1
+                    // marked at once: a brick can be in two runs
+                    g_ba[slot] = g_sun[0]
+                    left = left - 1
+                }
+            }
+            i = i + 1
+        }
+        lim = lim * 0.25
+        if lim < SUNLAG() && lim > SUNLAG() * 0.9 { lim = SUNLAG() }
+    }
+}
+
+// ---- what a splat keeps: colour 3 x 14 bits (0..2) and kind; normal 2 x 12 bits (octahedron), sunlight that arrives 10 bits, open sky 10 bits
+func LK_LAND() (k) { k = 0 }
+func LK_WATER() (k) { k = 1 }
+func LK_LEAF() (k) { k = 2 }
+func LK_BARK() (k) { k = 3 }
+func LK_BLADE() (k) { k = 4 }
+func q14(x) (i) { i = clampi(int(x * 8191.0 + 0.5), 0, 16383) }
+func put_lit(e, p, col, n, kind, light, ao, rad) {
+    s := fabs(n.x) + fabs(n.y) + fabs(n.z)
+    a := n.x / s
+    b := n.y / s
+    if n.z < 0.0 {
+        a = 1.0 - fabs(n.y / s)
+        if n.x < 0.0 { a = 0.0 - a }
+        b = 1.0 - fabs(n.x / s)
+        if n.y < 0.0 { b = 0.0 - b }
+    }
+    nn := (int((a + 1.0) * 2047.5 + 0.5) << 12) | int((b + 1.0) * 2047.5 + 0.5)
+    put_splat(e, p, V3{float((((q14(col.x) << 14) | q14(col.y)) << 14 | q14(col.z)) << 3 | kind), float(((nn << 10) | clampi(int(light * 1023.0 + 0.5), 0, 1023)) << 10 | clampi(int(ao * 511.0 + 0.5), 0, 1023)), 0.0}, rad)
+}
+
+// the colour of sunlight that comes in at this height of the sun (sine)
+func sun_tint(su) (c) {
+    w := 1.0 - sstep(0.02, 0.34, su)
+    c = V3{1.0, 1.0 - 0.42 * w, 1.0 - 0.72 * w}
+}
+
+// a kept splat, lit. d = from the eye, up = away from the planet
+func lit_pixel(c, d, up) (r) {
+    v := int(c.x)
+    q := int(c.y)
+    kind := v & 7
+    al := V3{float(v >> 31) / 8191.0, float((v >> 17) & 16383) / 8191.0, float((v >> 3) & 16383) / 8191.0}
+    a := float(q >> 32) / 2047.5 - 1.0
+    b := float((q >> 20) & 4095) / 2047.5 - 1.0
+    z := 1.0 - fabs(a) - fabs(b)
+    if z < 0.0 {
+        t := a
+        a = 1.0 - fabs(b)
+        if t < 0.0 { a = 0.0 - a }
+        b0 := b
+        b = 1.0 - fabs(t)
+        if b0 < 0.0 { b = 0.0 - b }
+    }
+    n := vnorm(V3{a, b, z})
+    light := float((q >> 10) & 1023) / 1023.0
+    ao := float(q & 1023) / 511.0
+    sd := sun_dir()
+    su := vdot(up, sd)
+    term := sstep(0.0 - 0.12, 0.12, su)
+    ti := sun_tint(su)
+    ns := vdot(n, sd)
+    l := 0.0
+    am := V3{0.0, 0.0, 0.0}
+    if kind == LK_LEAF() {
+        l = fcl(ns * 0.8 + 0.2, 0.0, 1.0) * term * 1.30 * light
+        k := (0.05 + 0.17 * term) * ao
+        am = V3{0.8 * k, k, 1.35 * k}
+    } else if kind == LK_BARK() {
+        l = 0.34 * fcl(ns + 0.25, 0.0, 1.0) * term * light
+        k := ao * (0.25 + 0.75 * term) * (0.45 + 0.55 * light)
+        am = V3{k, k, k}
+    } else if kind == LK_BLADE() {
+        l = fcl(su, 0.0, 1.0) * 1.15 * light
+        k := 0.03 + 0.09 * term
+        am = V3{k, k, k * 1.2}
+    } else {
+        l = fcl(ns, 0.0, 1.0) * term * 1.30 * light
+        k := (0.24 + 0.60 * term) * ao
+        am = V3{0.11 * k, 0.15 * k, 0.23 * k}
+    }
+    r = V3{al.x * (l * ti.x + am.x), al.y * (l * 0.95 * ti.y + am.y), al.z * (l * 0.84 * ti.z + am.z)}
+    if kind == LK_WATER() {
+        // the sky in it, and the sun
+        cosv := fcl(0.0 - vdot(d, up), 0.0, 1.0)
+        f := 1.0 - cosv
+        fr := f * f * f * f * f * 0.9 + 0.04
+        refl := vsub(d, vmul(up, 2.0 * vdot(d, up)))
+        gl := pow(fcl(vdot(refl, sd), 0.0, 1.0), 220.0) * 6.0 * term * fmin(light * 1.5, 1.0)
+        // towards the sun the evening sky is warm
+        w := (1.0 - sstep(0.05, 0.30, su)) * (0.35 + 0.65 * fcl(vdot(refl, sd), 0.0, 1.0))
+        sk := vmul(cmix(V3{0.35, 0.55, 0.9}, V3{0.95, 0.50, 0.26}, w), 0.04 + 0.96 * term)
+        r = vadd(cmix(r, sk, fr), V3{gl * ti.x, gl * 0.95 * ti.y, gl * 0.8 * ti.z})
+    }
+}

@@ -80,6 +80,7 @@ func fill_brick_sphere(code, ix, iz, start) {
     face := (code - SBASE()) % 192 / 32
     lv := (code - SBASE()) % 32
     if g_wk[0] > 0 {
+        sun_made(start / 1024)
         fill_brick_world(face, lv, ix, iz, start)
         return
     }
@@ -378,6 +379,7 @@ func sphere_plan(cam, w, h, hfov) (sv) {
             newb = newb + 1
         }
     }
+    if g_budget[0] == 0 { sun_refresh(0) } else { sun_refresh(2 + g_budget[0] / 4) }
     g_ph[0] = mono_ns() - tp0
     g_ph[1] = 0
     g_ct[0] = bricks

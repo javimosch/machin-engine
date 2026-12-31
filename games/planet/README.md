@@ -24,7 +24,11 @@ Whole planets from a kind and a seed, with no downloaded data. The default plane
 - Up to eight worlds share the brick pool (each has its own range of brick codes); a ninth takes the oldest slot and empties the pool.
 - Cost of the rivers: about 1 s when a world is first used (0.4 s -> 1.5 s with its lakes), 145 MB; pictures as fast as before once cached, new terrain
   up to 1.4 times slower in the mountains.
-- Not physical: no erosion simulation, no brooks closer than ~40 km, a river may cross a ridge in a gorge; the sun does not move.
+- Not physical: no erosion simulation, no brooks closer than ~40 km, a river may cross a ridge in a gorge; no moon, no seasons.
+- **The sun** (`sun.src`) goes around once a day: `--hour 17.6` = local solar time at the place. In the app J / L = earlier / later, K = it moves or
+  stands (`--day M`: a day in M minutes, 12 if not given; `--hour H`), in the page the same keys and a button. Light, sky, water and clouds follow it per
+  pixel; the cast shadows are in the bricks, and those more than 2 degrees (8 minutes) behind are made anew, 6 per frame at `--budget 16`, so they creep
+  after a fast sun. A place is always the same one, whatever the hour. The default planet and the real Earth keep their fixed sun.
 
 # planet spike A: an Earth-sized planet by software ray marching
 

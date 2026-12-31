@@ -31,9 +31,9 @@ body[data-mode=desktop] .btns{grid-template-columns:repeat(2,64px)}
 <div id="hud"></div>
 <div id="tip">left stick moves &middot; drag the right side to look<br>&#9650; &#9660; change height &middot; RUN speeds up<br>start: orbit over the Alps &mdash; hold &#9660; to dive</div>
 <div id="rot">Turn the phone to landscape<br><small>(the picture is wide)</small></div>
-<div id="deskhelp"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> move &middot; <kbd>Space</kbd>/<kbd>C</kbd> up / down &middot; <kbd>Shift</kbd> run &middot; mouse: click the picture to look, <kbd>Esc</kbd> releases &middot; wheel = height &middot; <kbd>F</kbd> fade &middot; <kbd>H</kbd> hide this</div>
+<div id="deskhelp"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> move &middot; <kbd>Space</kbd>/<kbd>C</kbd> up / down &middot; <kbd>Shift</kbd> run &middot; mouse: click the picture to look, <kbd>Esc</kbd> releases &middot; wheel = height &middot; <kbd>F</kbd> fade &middot; <kbd>H</kbd> hide this<span class="wonly"> &middot; sun: <kbd>J</kbd> earlier <kbd>L</kbd> later <kbd>K</kbd> moves / stands</span></div>
 <div id="stick"><div id="knob"></div></div>
-<div class="btns"><div class="b touchonly" id="bup">&#9650;</div><div class="b touchonly" id="bdn">&#9660;</div><div class="b" id="brun">RUN</div><div class="b on" id="bfade">FADE</div><div class="b" id="bgo">BAUGES</div><div class="b w wonly" id="bplace">NEXT<br>PLACE</div><div class="b w wonly" id="bgnd">GROUND</div><div class="b w wonly" id="bkind">WORLD<br>TYPE</div><div class="b w wonly" id="bseed">NEW<br>SEED</div><div class="b w wonly" id="borb">SPACE</div></div>
+<div class="btns"><div class="b touchonly" id="bup">&#9650;</div><div class="b touchonly" id="bdn">&#9660;</div><div class="b" id="brun">RUN</div><div class="b on" id="bfade">FADE</div><div class="b" id="bgo">BAUGES</div><div class="b w wonly" id="bplace">NEXT<br>PLACE</div><div class="b w wonly" id="bgnd">GROUND</div><div class="b w wonly" id="bkind">WORLD<br>TYPE</div><div class="b w wonly" id="bseed">NEW<br>SEED</div><div class="b w wonly" id="bsun">SUN<br>MOVES</div><div class="b w wonly" id="borb">SPACE</div></div>
 <div id="credit">Earth: Terrarium (SRTM, ETOPO1&hellip;), NASA Blue Marble &middot; Bauges: IGN LiDAR HD, BD ORTHO (Licence Ouverte 2.0)</div>
 <script>
 var cv=document.getElementById('c'),cx=cv.getContext('2d'),hud=document.getElementById('hud'),stick=document.getElementById('stick'),knob=document.getElementById('knob');
@@ -74,7 +74,12 @@ function press(id,key,fn){var el=document.getElementById(id);var f=function(e){i
   el.addEventListener('touchstart',f,{passive:false});el.addEventListener('mousedown',function(e){if(Date.now()-lastTouch>1000)f(e);});document.addEventListener('keydown',function(e){if(WORLDS&&e.code===key&&!e.repeat)f(e);});}
 press('bplace','KeyP',function(){W.place=(W.place+1)%7;S.go=W.place+1;});press('bgnd','KeyG',function(){W.gnd=1;});press('borb','KeyO',function(){S.go=90;});
 press('bkind','KeyT',function(){W.kind=W.kind%4+1;W.place=0;setUrl();});press('bseed','KeyN',function(){W.seed=1+Math.floor(Math.random()*9999);W.place=0;setUrl();});
-function wargs(){if(!WORLDS)return '';var r='&kind='+W.kind+'&seed='+W.seed+'&gnd='+W.gnd;W.gnd=0;return r;}
+// the sun: J earlier, L later (held), K lets it run, a day in 12 minutes. Whole minutes are sent, the rest waits
+var SUN={run:0,t:0,last:performance.now(),dn:{}};
+document.addEventListener('keydown',function(e){SUN.dn[e.code]=1;});document.addEventListener('keyup',function(e){SUN.dn[e.code]=0;});
+press('bsun','KeyK',function(){SUN.run=1-SUN.run;});
+function sunMin(){var n=performance.now(),dt=Math.min(1,(n-SUN.last)/1000);SUN.last=n;SUN.t+=dt*(SUN.run*2+((SUN.dn.KeyL||0)-(SUN.dn.KeyJ||0))*90);var m=Math.trunc(SUN.t);SUN.t-=m;return m;}
+function wargs(){if(!WORLDS)return '';var m=sunMin(),r='&kind='+W.kind+'&seed='+W.seed+'&gnd='+W.gnd+(m?'&tm='+m:'');W.gnd=0;return r;}
 function wtext(p){return p.length>7?p[4]+' #'+p[5]+'  '+p[6]+'\n':'';}
 var runEl=document.getElementById('brun'),fadeEl=document.getElementById('bfade');
 function tog(el,fn){var f=function(e){e.preventDefault();fn();};el.addEventListener('touchstart',f,{passive:false});el.addEventListener('click',function(e){if(e.detail!==0&&!('ontouchstart' in window))fn();});}

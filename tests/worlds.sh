@@ -1,22 +1,22 @@
 #!/bin/sh
 # procedural worlds checks (games/planet/worlds.src): pinned frames of the four kinds, same picture on 1 and 6 threads and in a bounds-checked
-# build, and a server whose sessions keep switching worlds without growing. usage: tests/worlds.sh [--print] (under a minute; needs python3)
+# build, and a server whose sessions keep switching worlds without growing. usage: tests/worlds.sh [--print] (about two minutes, 8 GB of memory; needs python3)
 #   --print shows the current hashes in the form of the PINS list (after a deliberate change of the pictures)
 cd "$(dirname "$0")/.."
 D=$(mktemp -d "${TMPDIR:-/tmp}/worlds.XXXXXX"); srv=; trap '[ -n "$srv" ] && kill $srv 2>/dev/null; rm -rf "$D"' EXIT; trap 'exit 1' TERM INT
 CORE="engine/06_util.src engine/10_png.src engine/20_soft.src engine/104_font.src engine/splat/00_base.src engine/splat/10_pool.src engine/splat/20_draw.src engine/splat/30_trace.src"
 P=games/planet
-machin encode $CORE $P/planet.src $P/chart.src $P/cube.src $P/trees.src $P/worlds_hooks.src $P/worlds.src $P/rivers.src $P/real.src $P/earth.src $P/serve.src $P/cli.src > "$D/w.mfl" || exit 1
+machin encode $CORE $P/planet.src $P/chart.src $P/cube.src $P/trees.src $P/sun.src $P/worlds_hooks.src $P/worlds.src $P/rivers.src $P/real.src $P/earth.src $P/serve.src $P/cli.src > "$D/w.mfl" || exit 1
 # ./planet is used as it is when it is newer than every source; the bounds-checked copy is always built
 cp "$D/w.mfl" "$D/s.mfl"
 if [ -x planet ] && [ -z "$(find $CORE $P/*.src -newer planet)" ]; then cp planet "$D/fast"
-else (timeout 200 machin build "$D/w.mfl" -o "$D/f" > "$D/b1" 2>&1 && mv "$D/f" "$D/fast") & fi
+else timeout 200 machin build "$D/w.mfl" -o "$D/fast" > "$D/b1" 2>&1; fi
+[ -x "$D/fast" ] || { echo "FAIL build"; cat "$D/b1"; exit 1; }
+# one build at a time: each needs 5 to 6 GB of memory
 timeout 200 machin build "$D/s.mfl" --safe -o "$D/safe" > "$D/b2" 2>&1 & sb=$!
-i=0; while [ ! -x "$D/fast" ] && [ $i -lt 400 ]; do sleep 0.5; i=$((i+1)); done; sleep 0.5
-[ -x "$D/fast" ] || { echo "FAIL build"; cat "$D"/b?; exit 1; }
 ok()  { echo "ok   $1" >> "$D/log"; }
 bad() { echo "FAIL $1" >> "$D/log"; }
-PINS="earth-1-0-420=b3d2e16570a0cf72 earth-7-3-260=4214a8d8a2364325 dry-1-0-420=ae9f0099f7ba94d9 ice-1-0-420=c6baf8e863b920cb jungle-1-6-150=6cc91ed179027c4d earth-1-0-9000000=3807975360075213"
+PINS="earth-1-0-420=08264f00e9936840 earth-7-3-260=80d60d3ebfafd020 dry-1-0-420=b4b0ad623021b9eb ice-1-0-420=5062f8b8ddc890da jungle-1-6-150=e7aac5971ab807dc earth-1-0-9000000=11920214b914fe75"
 hash() { grep -o 'hash=[0-9a-f]*' "$1" | cut -d= -f2; }
 shot() { pt=-9; [ "$6" = 9000000 ] && pt=-88; timeout 60 "$D/$1" orbit-view --threads $2 --world $3 --seed $4 --place $5 --alt $6 --pitch $pt -o "$D/$7.png" > "$D/$7" 2>&1; }
 one() { # kind seed place height pinned-hash
@@ -33,6 +33,11 @@ wait $sb; [ -x "$D/safe" ] || { bad "bounds-checked build"; cat "$D/b2"; }
 # bounds-checked: an eye-level forest (every plant level, shadows, grass) and a coast
 safe() { shot safe 3 $1 $2 $3 $4 s$1; shot fast 3 $1 $2 $3 $4 f$1; [ -n "$(hash "$D/s$1")" ] && [ "$(hash "$D/s$1")" = "$(hash "$D/f$1")" ] && ok "$1 eye level: bounds-checked run draws the same" || bad "$1 bounds-checked: $(tail -2 "$D/s$1")"; }
 safe jungle 1 1 1.8 & safe earth 1 2 1.8 & wait
+# the sun: the hour a picture is taken at does not depend on how the sun got there
+sun() { timeout 60 "$D/$1" orbit-view --threads 3 --world $2 --seed 1 --place $3 --alt $4 --pitch -9 --hour $5 $7 $8 -o "$D/$6.png" > "$D/$6" 2>&1; }
+sun fast earth 0 420 17.6 u1 & sun fast earth 0 420 17.6 u2 --from-hour 9 & sun safe jungle 1 30 6.6 u3 --from-hour 23 & sun fast jungle 1 30 6.6 u4 & wait
+[ -n "$(hash "$D/u1")" ] && [ "$(hash "$D/u1")" = "$(hash "$D/u2")" ] && ok "evening after a morning = evening" || bad "moved sun: $(hash "$D/u1") $(hash "$D/u2")"
+[ -n "$(hash "$D/u3")" ] && [ "$(hash "$D/u3")" = "$(hash "$D/u4")" ] && ok "sunrise after a night, bounds-checked = sunrise" || bad "moved sun: $(tail -1 "$D/u3") $(hash "$D/u4")"
 # rivers: water only falls, joins without a step, reaches the sea
 for k in earth dry ice jungle; do (r=$("$D/$([ $k = earth ] && echo safe || echo fast)" world-check --world $k --seed 3 2>&1); case "$r" in *" mouths="[1-9]*" rises=0 steps=0") ok "$k rivers: $r" ;; *) bad "$k rivers: $r" ;; esac) & done; wait $!; sleep 0.1; wait
 # two sessions of a server walk through ten worlds (more than the eight slots)

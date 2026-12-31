@@ -279,6 +279,7 @@ func world_init() {
         g_wo = make([]float, 52 * 3)
         g_wp = make([]float, 8)
     }
+    sun_init()
     rivers_init()
 }
 
@@ -435,8 +436,8 @@ func WTBRO() (c) { c = V3{0.095, 0.200, 0.045} }
 func WTJUN() (c) { c = V3{0.050, 0.175, 0.040} }
 
 // n splats of one plant at base gp (up u), into entries from b0 + cnt; a = random seed of the plant. A plant may be split into `parts` lists
-// of n splats (this is number `part`): more, smaller splats
-func emit_plant(kind, gp, u, ht, n, part, parts, a, snow, b0, cnt0) (cnt) {
+// of n splats (this is number `part`): more, smaller splats. vis = the sunlight the land lets through to it
+func emit_plant(kind, gp, u, ht, n, part, parts, a, snow, vis, b0, cnt0) (cnt) {
     cnt = cnt0
     ref := V3{0.0, 1.0, 0.0}
     if fabs(u.y) > 0.999 { ref = V3{1.0, 0.0, 0.0} }
@@ -466,9 +467,9 @@ func emit_plant(kind, gp, u, ht, n, part, parts, a, snow, b0, cnt0) (cnt) {
         bd := vadd(vmul(e, cos(ta)), vmul(no, sin(ta)))
         tone := 0.05 * hv(a, int(ta * 5.0), 60)
         if parts == 1 {
-            lit_bark(b0 + cnt, p, bd, tone, fmax(tw, th / float(nt) * 0.55))
+            lit_bark(b0 + cnt, p, bd, tone, vis, fmax(tw, th / float(nt) * 0.55))
         } else {
-            lit_bark(b0 + cnt, vadd(p, vmul(bd, tw * 0.62)), bd, tone, fmax(tw * 0.42, th / float(nt * parts) * 1.1))
+            lit_bark(b0 + cnt, vadd(p, vmul(bd, tw * 0.62)), bd, tone, vis, fmax(tw * 0.42, th / float(nt * parts) * 1.1))
         }
         cnt = cnt + 1
         q = q + 1
@@ -587,7 +588,7 @@ func emit_plant(kind, gp, u, ht, n, part, parts, a, snow, b0, cnt0) (cnt) {
         nw := vnorm(vadd(vmul(e, nr.x), vadd(vmul(no, nr.z), vmul(u, nr.y))))
         c := vmul(base, 0.82 + 0.36 * h3)
         if snow > 0.0 && up > 0.35 { c = cmix(c, V3{0.85, 0.88, 0.95}, snow) }
-        lit_leaf(b0 + cnt, p, c, nw, u, occ, sr * (0.8 + 0.4 * h2))
+        lit_leaf(b0 + cnt, p, c, nw, u, occ, vis, sr * (0.8 + 0.4 * h2))
         cnt = cnt + 1
         q = q + 1
     }
@@ -635,6 +636,10 @@ func fill_brick_world(face, lv, ix, iz, start) {
     sd := sun_dir()
     smax := 8
     if sp > 1.2 { smax = 6 }
+    // a low sun throws long shadows; at night there are none
+    el := vdot(uc, sd)
+    smax = smax + clampi(int((0.40 - el) * 10.0), 0, 3)
+    if el < 0.0 - 0.15 { smax = 0 }
     bst := 2
     if sp > 0.3 { bst = 4 }
     if sp > 5.0 { bst = 8 }
@@ -725,7 +730,7 @@ func fill_brick_world(face, lv, ix, iz, start) {
                 ao = fcl(1.0 - cv * 1.6, 0.62, 1.15)
             }
             vis := 1.0
-            if h > 0.0 && vdot(nrm, sd) > 0.0 {
+            if h > 0.0 && vdot(nrm, sd) > 0.0 - 0.06 {
                 bi := ((k - 1) / bst) * 16 + (j - 1) / bst
                 if vsb[bi] < 0.0 {
                     st := sp * 2.5 + 3.0
@@ -745,13 +750,18 @@ func fill_brick_world(face, lv, ix, iz, start) {
                 }
                 vis = vsb[bi]
             }
+            // land that faces away from the sun shades its plants too
+            if h > 0.0 && gw[i] != 1 && vdot(nrm, sd) <= 0.0 - 0.06 {
+                bj := ((k - 1) / bst) * 16 + (j - 1) / bst
+                if vsb[bj] < 0.0 { vsb[bj] = 0.25 }
+            }
             si := start + (k - 1) * n + (j - 1)
             lit_ground(si, vadd(p, vmul(u, lift)), col, nrm, u, vis, gs[(k - 1) * 32 + j - 1], ao, water, sp * 0.8 / fcl(nu, 0.35, 1.0))
             j = j + 1
         }
         k = k + 1
     }
-    world_plants(face, lv + WLS(), ix, iz, start, sp, gp, gh, gw, tc, mc, u0, v0, du)
+    world_plants(face, lv + WLS(), ix, iz, start, sp, gp, gh, gw, tc, mc, u0, v0, du, vsb, bst)
     }
 }
 
@@ -855,10 +865,10 @@ func plant_shadows(face, lv, ix, iz, sp, gh, gw, gs, tc, mc, u0, v0, du, uc) {
     sa := 0.0 - vdot(ea, sd) / el
     sb := 0.0 - vdot(eb, sd) / el
     sl := sqrt(sa * sa + sb * sb) + 0.0001
-    if sl > 3.0 {
-        sa = sa * 3.0 / sl
-        sb = sb * 3.0 / sl
-        sl = 3.0
+    if sl > 5.0 {
+        sa = sa * 5.0 / sl
+        sb = sb * 5.0 / sl
+        sl = 5.0
     }
     ha := sa / sl
     hb := sb / sl
@@ -873,10 +883,21 @@ func plant_shadows(face, lv, ix, iz, sp, gh, gw, gs, tc, mc, u0, v0, du, uc) {
         cx0 = ix * cells
         cz0 = iz * cells
     }
-    qz := 0 - 3
-    while qz < cells + 3 {
-        qx := 0 - 3
-        while qx < cells + 3 {
+    // only the cells a shadow can come from: up to 20 m of plant, against the direction of the shadows
+    cw := 32.0 * sp / float(cells)
+    if lv > 20 { cw = 32.0 * sp * float(1 << (lv - 20)) }
+    ma := int(18.0 * fabs(sa) / cw) + 1
+    mb := int(18.0 * fabs(sb) / cw) + 1
+    qa0 := 0 - 1
+    qa1 := cells + 1
+    qb0 := 0 - 1
+    qb1 := cells + 1
+    if sa > 0.0 { qa0 = 0 - ma } else { qa1 = cells + ma }
+    if sb > 0.0 { qb0 = 0 - mb } else { qb1 = cells + mb }
+    qz := qb0
+    while qz < qb1 {
+        qx := qa0
+        while qx < qa1 {
             cx := cx0 + qx
             cz := cz0 + qz
             dc := 2.0 / float(1 << TLV())
@@ -952,9 +973,15 @@ func plant_shadows(face, lv, ix, iz, sp, gh, gw, gs, tc, mc, u0, v0, du, uc) {
     }
 }
 
+// the sun that the land lets through at grid point (jx, jz) of a brick
+func plant_vis(vsb, bst, jx, jz) (v) {
+    v = vsb[(jz / bst) * 16 + jx / bst]
+    if v < 0.0 { v = 1.0 }
+}
+
 // the plants standing on a brick, into its tree slot. Positions depend on the cell only; the ground under them is the brick's own surface.
 // Bricks smaller than a cell (levels 21, 22, within ~16 m) share the cell's plant: each carries a part of its splats, so near trees are finest
-func world_plants(face, lv, ix, iz, start, sp, gp, gh, gw, tc, mc, u0, v0, du) {
+func world_plants(face, lv, ix, iz, start, sp, gp, gh, gw, tc, mc, u0, v0, du, vsb, bst) {
     b0 := STB() + (start / 1024) * TSLOT()
     i := 0
     while i < TSLOT() {
@@ -984,9 +1011,9 @@ func world_plants(face, lv, ix, iz, start, sp, gp, gh, gw, tc, mc, u0, v0, du) {
             hb := world_height(up, 0.2)
             nn := n
             if p.kind == 6 || p.kind == 8 { nn = n / 2 }
-            cnt = emit_plant(p.kind, vmul(up, PR() + hb - 0.05), up, p.ht, nn, part, parts, cx * 131 + cz * 7 + face * 977, sstep(0.0 - 0.5, 0.0 - 3.0, tc - 6.3 * hb / 1000.0), b0, cnt)
+            cnt = emit_plant(p.kind, vmul(up, PR() + hb - 0.05), up, p.ht, nn, part, parts, cx * 131 + cz * 7 + face * 977, sstep(0.0 - 0.5, 0.0 - 3.0, tc - 6.3 * hb / 1000.0), plant_vis(vsb, bst, 16, 16), b0, cnt)
         }
-        if mc > 0.16 { cnt = world_grass(lv, ix, iz, sp, gp, gh, gw, tc, mc, b0, cnt) }
+        if mc > 0.16 { cnt = world_grass(lv, ix, iz, sp, gp, gh, gw, tc, mc, vsb, bst, b0, cnt) }
         return
     }
     cells := 1 << (20 - lv)
@@ -1018,7 +1045,7 @@ func world_plants(face, lv, ix, iz, start, sp, gp, gh, gw, tc, mc, u0, v0, du) {
                         if p.kind == 6 || p.kind == 8 { nn = (n + 1) / 2 }
                         ht := p.ht
                         if lv == 15 { ht = ht * 1.25 }
-                        cnt = emit_plant(p.kind, vmul(up, PR() + hb - 0.05), up, ht, nn, 0, 1, cx * 131 + cz * 7 + face * 977, sstep(0.0 - 0.5, 0.0 - 3.0, tc - 6.3 * hb / 1000.0), b0, cnt)
+                        cnt = emit_plant(p.kind, vmul(up, PR() + hb - 0.05), up, ht, nn, 0, 1, cx * 131 + cz * 7 + face * 977, sstep(0.0 - 0.5, 0.0 - 3.0, tc - 6.3 * hb / 1000.0), plant_vis(vsb, bst, jx, jz), b0, cnt)
                     }
                 }
             }
@@ -1029,7 +1056,7 @@ func world_plants(face, lv, ix, iz, start, sp, gp, gh, gw, tc, mc, u0, v0, du) {
 }
 
 // blades of grass and a few flowers on the finest bricks (within ~16 m of the eye)
-func world_grass(lv, ix, iz, sp, gp, gh, gw, tc, mc, b0, cnt0) (cnt) {
+func world_grass(lv, ix, iz, sp, gp, gh, gw, tc, mc, vsb, bst, b0, cnt0) (cnt) {
     cnt = cnt0
     m := SPN() + 3
     q := 0
@@ -1075,7 +1102,7 @@ func world_grass(lv, ix, iz, sp, gp, gh, gw, tc, mc, b0, cnt0) (cnt) {
                     }
                     if lv == 21 { rr = rr * 1.5 }
                     // blades bend outwards
-                    lit_blade(b0 + cnt, vadd(p, vadd(vmul(u, tall * s), vadd(vmul(ex, bx * s * s * tall / sp), vmul(ez, bz * s * s * tall / sp)))), cc, u, kd, rr)
+                    lit_blade(b0 + cnt, vadd(p, vadd(vmul(u, tall * s), vadd(vmul(ex, bx * s * s * tall / sp), vmul(ez, bz * s * s * tall / sp)))), cc, u, kd, plant_vis(vsb, bst, jx, jz), rr)
                     cnt = cnt + 1
                     k = k + 1
                 }
@@ -1111,7 +1138,14 @@ func step_dir(u, an, dist) (p) {
     p = vnorm(vadd(u, vadd(vmul(n, cos(an) * dist / PR()), vmul(e, sin(an) * dist / PR()))))
 }
 
+// found under the sun of the start, so the same places at any hour
 func world_place(kind, turn) (b) {
+    a := g_sun[0]
+    sun_turn(0.0)
+    b = world_place_lit(kind, turn)
+    sun_turn(a)
+}
+func world_place_lit(kind, turn) (b) {
     b = Place{V3{1.0, 0.0, 0.0}, 0.0, 0}
     sd := sun_dir()
     best := 0.0 - 1.0e9

@@ -2,7 +2,7 @@
 // Keys: W A S D move, Space / C up / down, Shift fast, arrows or mouse (click to capture, Esc to release) look,
 // 1..8 number of threads, F toggles the level-of-detail cross-fade (to compare), H help, F12 saves a PNG; the window button quits.
 // Where: T next kind of procedural world, N another seed of it, E the real Earth (with --earth DIR), B the real Bauges (with --real DIR),
-// P next place, G down to the ground, O up to space. --world earth|dry|ice|jungle --seed N --place K starts on a procedural world. A per-frame trace (phase times, new bricks...) is written to
+// P next place, G down to the ground, O up to space. On a procedural world: J / L the sun earlier / later, K it moves or stands (--hour H, --day MINUTES). --world earth|dry|ice|jungle --seed N --place K starts on a procedural world. A per-frame trace (phase times, new bricks...) is written to
 // play-trace.csv in the app folder every 600 frames and on exit (--trace FILE to change, --trace "" to turn it off);
 // --selftest N draws N pictures without keys or text, then prints the hash of the last one (and saves it: --png F).
 // --autofly N flies a fixed fast script for N frames (the same one `planet splat-trace` flies); --budget N = bricks generated per frame (0 = unlimited).
@@ -140,6 +140,12 @@ func main() {
         jump = 1
     }
     budget := g_budget[0]
+    // the sun of the worlds: --hour H (local time at the start), --day M (a day lasts M minutes; 0 = the sun stands still)
+    daylen := parse_float(popt(a, "--day", "0"))
+    if daylen <= 0.0 { daylen = 12.0 }
+    sunrun := 0
+    if parse_float(popt(a, "--day", "0")) > 0.0 { sunrun = 1 }
+    hour := parse_float(popt(a, "--hour", "0"))
     help := 1
     // the self test hashes its last picture: no frame rate or milliseconds in it
     if selftest > 0 { help = 0 }
@@ -221,6 +227,16 @@ func main() {
             ag = g_to[3]
             yaw = g_to[4]
             pit = g_to[5]
+        }
+        if g_at[0] > 0 {
+            here := vnorm(V3{float(gx), float(gy), float(gz)})
+            // a place keeps the hour that was chosen; until then it has the sun it was searched for
+            if jump == 1 && hour > 0.0 { sun_set(hour, here) }
+            if hit(75) == 1 { sunrun = 1 - sunrun }
+            tm := float(kd(76) - kd(74)) * 1.5 * dt
+            if sunrun == 1 { tm = tm + dt * 24.0 / (daylen * 60.0) }
+            if tm != 0.0 { sun_move(tm) }
+            if tm != 0.0 || hour > 0.0 { hour = sun_hour(here) + 0.0001 }
         }
         fast := 1
         if kd(16) == 1 { fast = 4 }
@@ -316,6 +332,10 @@ func main() {
         if help == 1 {
             draw_text(f, 4, 4, "HEIGHT " + fmt_h(ag) + "   FPS " + str(int(fps)) + "   " + str(sms) + " MS   THREADS " + str(g_thr[0]) + "/" + str(ncpu), rgb(255, 255, 255), 1, 255)
             draw_text(f, 4, 14, where_am_i(), rgb(255, 230, 150), 1, 255)
+            if g_at[0] > 0 {
+                draw_text(f, 4, 24, "TIME " + clock_text(sun_hour(vnorm(V3{float(gx), float(gy), float(gz)}))) + []string{"", "  RUNNING"}[sunrun], rgb(255, 230, 150), 1, 255)
+                draw_text(f, 4, 162, "J EARLIER  L LATER  K SUN MOVES / STANDS", rgb(230, 230, 230), 1, 255)
+            }
             draw_text(f, 4, 172, "T WORLD N SEED E EARTH B BAUGES P PLACE G GROUND O SPACE", rgb(230, 230, 230), 1, 255)
             draw_text(f, 4, 182, "WASD SPACE/C  SHIFT=FAST  CLICK=MOUSE  1-8 THREADS H=HIDE", rgb(230, 230, 230), 1, 255)
         }

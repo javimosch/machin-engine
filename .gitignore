@@ -40,3 +40,6 @@ planet-app.exe
 /examples/slides/*.exe
 planet-gl
 planet-gl.exe
+/planet-app
+/starter/starter-app
+/examples/slides/slides-app

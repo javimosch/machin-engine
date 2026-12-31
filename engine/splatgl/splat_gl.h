@@ -330,6 +330,14 @@ void sg_show(int on) {
     (void)on;
 #endif
 }
+/* 1 = sg_present shows the picture; 0 = it has no window: use sg_read */
+int sg_direct(void) {
+#ifdef _WIN32
+    return sg_ok && sg_parent;
+#else
+    return 0;
+#endif
+}
 void sg_present(void) {
 #ifdef _WIN32
     if (!sg_ok || !sg_parent) return;

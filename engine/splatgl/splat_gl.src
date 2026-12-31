@@ -18,6 +18,7 @@ extern "sg" {
     fn sg_read(ptr)
     fn sg_show(i32)
     fn sg_present()
+    fn sg_direct() i32
 }
 func GBW() (n) { n = 16 }
 func GBH() (n) { n = 9 }

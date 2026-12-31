@@ -9,6 +9,7 @@ renderer: no graphics card, no library, only `machin` and a C compiler.
     ./test.sh                        # about 20 s; the last line is "23 passed, 0 failed" (fewer without zig or Chrome); with zig and Chrome it takes about 0.9 GB
     ./build.sh web                   # -> web/index.html: the whole game in one page, no server (needs zig)
     ./build.sh app                   # -> starter-app.exe: the game in a window of its own, for Windows (needs zig); copy scene.txt with it
+    ./build.sh linux-app             # -> starter-app: the same window on Linux (X11, or Wayland through XWayland)
     ./build.sh windows               # -> starter.exe, for Windows (needs zig); copy scene.txt and page.html with it
 
 Elsewhere on your disk: `cp -r starter ~/mygame && cd ~/mygame && ME=/path/to/machin-engine ./build.sh`.

@@ -1,5 +1,8 @@
 /* Win32 window for the planet app: a real window procedure, a software blit (no GL, no GPU), keyboard by polling, mouse look by recentring.
-   Header-only so machin's extern block can include it; only built for the Windows target. */
+   Header-only so machin's extern block can include it. On Linux x11_shim.h does the same. */
+#ifndef _WIN32
+#include "x11_shim.h"
+#else
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 
@@ -101,3 +104,4 @@ void *ps_window(void) { return (void *)ps_hw; }
 int ps_width(void) { RECT r = { 0, 0, 0, 0 }; if (ps_hw) GetClientRect(ps_hw, &r); return r.right; }
 int ps_height(void) { RECT r = { 0, 0, 0, 0 }; if (ps_hw) GetClientRect(ps_hw, &r); return r.bottom; }
 int ps_focused(void) { return ps_hw && GetForegroundWindow() == ps_hw; }
+#endif

@@ -1,4 +1,4 @@
-// planet desktop app (Windows): a native window, software rendered on the CPU, splat renderer on all cores. V (or --gpu 1) draws the same splats on
+// planet desktop app (Windows, Linux): a native window, software rendered on the CPU, splat renderer on all cores. V (or --gpu 1) draws the same splats on
 // the graphics card instead (OpenGL 4.5, engine/splatgl), R (or --gpu-full 0) switches its picture between 352x192 and the size of the window.
 // Keys: W A S D move, Space / C up / down, Shift fast, arrows or mouse (click to capture, Esc to release) look,
 // 1..8 number of threads, F toggles the level-of-detail cross-fade (to compare), H help, F12 saves a PNG; the window button quits.
@@ -77,8 +77,8 @@ func where_am_i() (s) {
     if g_at[0] > 0 { s = []string{"", "EARTH-LIKE", "DRY", "ICE", "JUNGLE"}[g_at[0]] + " WORLD  SEED " + str(g_at[1]) + "  " + to_upper(place_name(g_at[2])) }
 }
 
-// the graphics card: on, whole window, tried and failed
-var g_gpu = make([]int, 3)
+// the graphics card: on, whole window, tried and failed, pixels and address of the picture read back
+var g_gpu = make([]int, 5)
 func gpu_set(on) {
     if on == 1 && splat_gl_open(ps_window()) == 0 {
         g_gpu[2] = 1
@@ -410,7 +410,18 @@ func main() {
             hud := 0
             if help == 1 { hud = raw }
             sv = splat_frame_gl(cam, w, h, gs, hud, w, h)
-            sg_present()
+            if sg_direct() == 1 {
+                sg_present()
+            } else {
+                // Linux: the picture comes back and goes to the window as the CPU one does
+                if g_gpu[3] != w * gs * h * gs {
+                    if g_gpu[4] != 0 { free(g_gpu[4]) }
+                    g_gpu[3] = w * gs * h * gs
+                    g_gpu[4] = alloc(g_gpu[3] * 4)
+                }
+                sg_read(g_gpu[4])
+                ps_blit(g_gpu[4], w * gs, h * gs)
+            }
             g_budget[0] = budget
             sms = now_ms() - t0
         } else {

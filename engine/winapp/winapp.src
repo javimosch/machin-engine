@@ -1,5 +1,6 @@
-// winapp module (Windows only): a native Win32 window with a software blit and polled input, through win_shim.h (a C shim with a real
-// window procedure). Link contract: programs using it build with `machin build --target windows` and pass -Iengine/winapp (cflags below).
+// winapp module: a native window with a software blit and polled input, through win_shim.h (Win32, a C shim with a real window procedure) or
+// x11_shim.h (Linux). Link contract: programs using it pass -Iengine/winapp (cflags below) and build with `machin build --target windows`; for
+// Linux without the two `link` lines, which name Windows libraries: grep -v '^    link ' engine/winapp/winapp.src
 extern "ps" {
     header "win_shim.h"
     cflags "-Iengine/winapp"

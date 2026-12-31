@@ -3,8 +3,8 @@
 //   kind 1 earth, 2 dry (red, mesas and dunes), 3 ice, 4 jungle.  world_use(kind, seed) switches; up to 8 worlds share the brick pool (each has
 //   its own range of brick codes).
 // Terrain: warped continents -> mountain belts -> ridged octaves (each octave is strong only where the coarser one is a ridge, so valleys stay
-// smooth) -> river valleys (contour lines of a noise) -> lakes (one possible lake per cell of a 6 x LKN x LKN grid, level = the lowest point of
-// its rim). Climate: temperature = latitude + altitude + noise, moisture = latitude bands + noise; colours and plants are functions of both.
+// smooth) -> lakes (one possible lake per cell of a 6 x LKN x LKN grid, level = the lowest point of
+// its rim) -> river valleys (rivers.src). Climate: temperature = latitude + altitude + noise, moisture = latitude bands + noise; colours and plants are functions of both.
 // The game brings the radius PR(), the sun, the noise and the hooks of worlds_hooks.src.
 var g_wk = []int{0}
 var g_wseed = []int{0}
@@ -146,7 +146,7 @@ func site_dist(u) (d) {
     d = sqrt(dx * dx + dy * dy + dz * dz) * PR()
 }
 
-// full terrain: h = the surface (water surfaces included), w = 1 fresh water. The sea is h <= 0
+// full terrain: h = the surface (water surfaces included), w = 1 fresh water, 2 a bare river bank. The sea is h <= 0
 func world_at(u, foot) (s) {
     s = world_wild(u, foot)
     if g_site[5] > 0.0 {
@@ -160,27 +160,6 @@ func world_at(u, foot) (s) {
 func world_wild(u, foot) (s) {
     s = world_land(u, foot)
     if s.h <= 0.0 || foot > 4000.0 { return }
-    // rivers: the zero line of a noise, bent by finer octaves; only in the lowlands
-    if s.mk < 0.3 && g_wp[3] > 0.0 - 0.3 {
-        n := wn(u, 62.0 * WSC(), 36) + 0.35 * wn(u, 250.0 * WSC(), 37)
-        if fabs(n) < 0.16 {
-            n = n + 0.05 * wn(u, 1500.0 * WSC(), 38) + 0.012 * wn(u, 7000.0 * WSC(), 39)
-            d := fabs(n) * 60000.0
-            k := (1.0 - sstep(0.12, 0.3, s.mk)) * (1.0 - sstep(500.0, 900.0, s.h))
-            if d < 3500.0 && k > 0.0 {
-                lv := fmin(s.h, 1.0 + s.h * 0.45)
-                v := sstep(0.02, 1.0, d / 3500.0)
-                lv = fmix(s.h, lv, k)
-                hw := 90.0 * k
-                if d < hw && k > 0.35 {
-                    // the surface follows the smooth land only, so it has no ripples of the fine octaves
-                    s = WS{lv - 2.0, 1, s.mk}
-                } else {
-                    s = WS{fmix(lv, s.h, v), 0, s.mk}
-                }
-            }
-        }
-    }
     // lakes
     fc := face_of(u)
     ci := clampi(int((fc.a + 1.0) * float(LKN()) * 0.5), 0, LKN() - 1)
@@ -207,12 +186,7 @@ func world_wild(u, foot) (s) {
             }
         }
     }
-}
-
-// how far from a river line, in noise units (60 km each); the same noise as in world_at
-func river_n(u) (d) {
-    d = 1.0
-    if g_wp[3] > 0.0 - 0.3 { d = fabs(wn(u, 62.0 * WSC(), 36) + 0.35 * wn(u, 250.0 * WSC(), 37) + 0.05 * wn(u, 1500.0 * WSC(), 38) + 0.012 * wn(u, 7000.0 * WSC(), 39)) }
+    if s.w == 0 { s = river_carve(u, foot, s) }
 }
 
 func world_height(u, foot) (h) {
@@ -305,6 +279,7 @@ func world_init() {
         g_wo = make([]float, 52 * 3)
         g_wp = make([]float, 8)
     }
+    rivers_init()
 }
 
 // make (kind, seed) the current world; kind 0 is the default planet. The first use of a world finds its lakes (0.2-0.7 s)
@@ -351,6 +326,7 @@ func world_use(kind, seed) {
             dn := <-ch
             i = i + 1
         }
+        rivers_make(slot, seed)
     }
     g_wslot[0] = slot
     g_wb[0] = SBASE() + slot * 192
@@ -732,7 +708,8 @@ func fill_brick_world(face, lv, ix, iz, start) {
             } else {
                 slope := 1.0 - nu
                 col = world_albedo(u, h, slope, sp, t, mo, gm[i])
-                if far > 0.0 && h > 5.0 {
+                if gw[i] == 2 { col = cmix(col, vmul(V3{0.46, 0.42, 0.35}, 1.0 + 0.30 * wgrain(u, 1.1, 48, sp) + 0.15 * wgrain(u, 9.0, 49, sp)), 0.75 * fcl(t * 0.25 + 1.0, 0.0, 1.0)) }
+                if far > 0.0 && h > 5.0 && gw[i] == 0 {
                     fl := flora(u, h, t, mo, slope, sp)
                     fs := fl.con + fl.bro + fl.jun
                     if fs > 0.01 {
@@ -842,7 +819,7 @@ func cell_plant(face, cx, cz, tc, mc) (p) {
     b := 0.0 - 1.0 + dc * (float(cz) + 0.5)
     s0 := world_at(face_dir(face, a, b), 0.6)
     p = Pl{0, 0.0, a, b}
-    if s0.w == 1 || s0.h <= 3.0 { return }
+    if s0.w > 0 || s0.h <= 3.0 { return }
     // two points an eighth of a cell away
     ca := face_dir(face, a + dc * 0.125, b)
     cb := face_dir(face, a, b + dc * 0.125)
@@ -1144,6 +1121,10 @@ func world_place(kind, turn) (b) {
     if g_wk[0] == 3 { opt = 0.0 - 3.0 }
     if g_wk[0] == 4 { opt = 24.0 }
     q := 0
+    if kind == 6 {
+        b = river_place(turn, opt)
+        q = 5000
+    }
     while q < 5000 {
         u := vnorm(V3{hv(q, turn, 81), hv(q, turn, 82), hv(q, turn, 83)})
         up := vdot(u, sd)
@@ -1186,10 +1167,6 @@ func world_place(kind, turn) (b) {
                 if kind == 3 { sc = fmin(rel, 1.8) * 1.6 - fabs(t - opt + 3.0) * 0.08 + fmin(m, 0.6) * 2.0 }
                 if kind == 4 { sc = 3.0 - m * 6.0 + t * 0.04 + fmin(rel, 0.8) }
                 if kind == 5 && t < 0.0 - 4.0 { sc = 2.0 - fabs(t + 8.0) * 0.1 + fmin(rel, 1.5) * 1.5 }
-                if kind == 6 {
-                    // on a river: fresh water here but not a lake
-                    if s.mk < 0.12 && s.h > 25.0 && s.h < 450.0 && river_n(u) < 0.02 { sc = 3.0 - fabs(t - opt) * 0.05 + m * 2.0 + fmin(rel, 1.0) }
-                }
                 if sc > best {
                     best = sc
                     b = Place{u, ha * 57.29578, 1}
@@ -1222,34 +1199,6 @@ func world_place(kind, turn) (b) {
             if vdot(vsub(step_dir(sh, y1, 1000.0), sh), sd) > vdot(vsub(step_dir(sh, best - 0.75, 1000.0), sh), sd) { y1 = best - 0.75 }
             b = Place{sh, y1 * 57.29578, 1}
         }
-    }
-    if kind == 6 && b.ok == 1 {
-        // go down to the water and look along it
-        bd2 := 1.0e9
-        k := 0
-        while k < 400 {
-            c2 := step_dir(b.u, float(k % 16) * 0.3926991, 60.0 * float(k / 16) + 1.0)
-            v := river_n(c2)
-            if v < bd2 {
-                bd2 = v
-                q = k
-            }
-            k = k + 1
-        }
-        c := step_dir(b.u, float(q % 16) * 0.3926991, 60.0 * float(q / 16) + 1.0)
-        bd2 = 1.0e9
-        y2 := 0.0
-        k = 0
-        while k < 32 {
-            an := float(k) * 0.1963495
-            v := river_n(step_dir(c, an, 500.0)) + river_n(step_dir(c, an, 1000.0)) + 0.004 * fcl(vdot(vnorm(vsub(step_dir(c, an, 1000.0), c)), sd), 0.0, 1.0)
-            if v < bd2 {
-                bd2 = v
-                y2 = an
-            }
-            k = k + 1
-        }
-        b = Place{step_dir(c, y2 + 3.14159265, 250.0), y2 * 57.29578, 1}
     }
     // do not stand inside a tree
     q = 0

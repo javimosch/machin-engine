@@ -1,0 +1,562 @@
+// rivers of a procedural world: one drainage network for the whole planet, made once per world (rivers_make), then asked per point (river_carve).
+//   1 every land cell of the lake grid (6 x LKN x LKN, ~40 km) has a node at a low place, or in its lake
+//   2 the land is flooded from the sea, lowest pass first: that gives each cell the neighbour it drains to, so every river reaches the sea
+//   3 rain (from the moisture) runs down and adds up: the width follows the flow, tributaries join at the nodes
+//   4 each river piece bends through the lowest ground between its two nodes (9 points); the water level only falls on the way down
+// The valley is cut into the land around that level: narrow banks, then a U that ends where the land is lower.
+func RCAP() (n) { n = 240000 }      // river pieces per world
+func RST() (n) { n = 13 }           // ints per piece: 9 points, 9 levels (16 bits, 0.1 m), 2 half widths (cm)
+func RREACH() (r) { r = 3500.0 }    // a valley is never wider, each side, in metres
+// per cell and slot: 1 + piece that starts here (20 bits), bit 20 = a piece starts in one of the 9 cells around
+var g_rvc = []int{}
+// the pieces of each slot, made when the slot is first used
+var g_rvg = [][]int{}
+var g_rvn = []int{}
+// while a network is made (workers get copies of slices given to them, so these are shared): per cell the node (packed), its height, its rain,
+// the neighbour it drains to, 8 passes; per piece the cell it starts in and the land at its 9 points
+var g_rvp = []int{}
+var g_rvh = []float{}
+var g_rvr = []float{}
+var g_rvd = []int{}
+var g_rve = []float{}
+var g_rvo = []int{}
+var g_rvl = []float{}
+
+func rivers_init() {
+    if len(g_rvc) == 0 {
+        g_rvc = make([]int, LKS() / 5 * WSLOTS())
+        g_rvg = make([][]int, WSLOTS())
+        g_rvn = make([]int, WSLOTS())
+        n := LKS() / 5
+        g_rvp = make([]int, n)
+        g_rvh = make([]float, n)
+        g_rvr = make([]float, n)
+        g_rvd = make([]int, n)
+        g_rve = make([]float, n * 8)
+        g_rvo = make([]int, RCAP())
+        g_rvl = make([]float, RCAP() * 9)
+    }
+}
+
+func pk21(x) (i) { i = int((x + 1.0) * 1048575.0 + 0.5) }
+func un21(i) (x) { x = float(i & 2097151) / 1048575.0 - 1.0 }
+func rpack(u) (i) { i = pk21(u.x) | (pk21(u.y) << 21) | (pk21(u.z) << 42) }
+func rpoint(i) (u) { u = V3{un21(i), un21(i >> 21), un21(i >> 42)} }
+
+// neighbour k (0..7) of cell c = face * LKN^2 + j * LKN + i, over the edges of the cube too
+func rcell(u) (c) {
+    f := face_of(u)
+    c = (f.face * LKN() + clampi(int((f.b + 1.0) * float(LKN()) * 0.5), 0, LKN() - 1)) * LKN() + clampi(int((f.a + 1.0) * float(LKN()) * 0.5), 0, LKN() - 1)
+}
+func rnb(c, k) (n) {
+    n9 := k
+    if k > 3 { n9 = k + 1 }
+    di := n9 % 3 - 1
+    dj := n9 / 3 - 1
+    nn := LKN()
+    i := c % nn + di
+    j := c / nn % nn + dj
+    if i >= 0 && j >= 0 && i < nn && j < nn {
+        n = c + dj * nn + di
+    } else {
+        du := 2.0 / float(nn)
+        n = rcell(face_dir(c / (nn * nn), 0.0 - 1.0 + du * (float(i) + 0.5), 0.0 - 1.0 + du * (float(j) + 0.5)))
+    }
+}
+
+func rmid(a, b) (m) { m = vnorm(vadd(a, b)) }
+
+// nodes: position (packed), height, rain
+func rnode_worker(slot, seed, face, ch) {
+    nn := LKN()
+    j := 0
+    while j < nn {
+        arena {
+            i := 0
+            while i < nn {
+                c := (face * nn + j) * nn + i
+                o := (slot - 1) * LKS() + c * 5
+                du := 2.0 / float(nn)
+                a := 0.0 - 1.0 + du * (float(i) + 0.5 + 0.16 * hv(i, j + face * 1000, 511))
+                b := 0.0 - 1.0 + du * (float(j) + 0.5 + 0.16 * hv(i, j + face * 1000, 512))
+                u := face_dir(face, a, b)
+                h := 0.0
+                if g_lk[o + 4] > 0.0 {
+                    u = V3{g_lk[o], g_lk[o + 1], g_lk[o + 2]}
+                    h = g_lk[o + 3]
+                } else {
+                    s := world_land(u, 6000.0)
+                    h = s.h
+                    if h > 0.0 - 200.0 {
+                        k := 0
+                        while k < 4 {
+                            v := face_dir(face, a + du * 0.22 * float(k % 2 * 2 - 1), b + du * 0.22 * float(k / 2 * 2 - 1))
+                            t := world_land(v, 6000.0)
+                            // a cell is land when most of it is
+                            if t.h > 0.0 && (t.h < h || h <= 0.0) {
+                                h = t.h
+                                u = v
+                            }
+                            k = k + 1
+                        }
+                    }
+                }
+                g_rvp[c] = rpack(u)
+                g_rvh[c] = h
+                g_rvr[c] = 0.0
+                if h > 0.0 { g_rvr[c] = (world_moist(u) - 0.22) * 1.4 }
+                i = i + 1
+            }
+        }
+        j = j + 1
+    }
+    ch <- 1
+}
+
+// the height of the pass between a cell and each neighbour
+func rpass_worker(face, ch) {
+    nn := LKN()
+    c := face * nn * nn
+    while c < (face + 1) * nn * nn {
+        arena {
+            if g_rvh[c] > 0.0 {
+                k := 0
+                while k < 8 {
+                    s := world_land(rmid(rpoint(g_rvp[c]), rpoint(g_rvp[rnb(c, k)])), 6000.0)
+                    g_rve[c * 8 + k] = s.h
+                    k = k + 1
+                }
+            }
+        }
+        c = c + 1
+    }
+    ch <- 1
+}
+
+// the lowest of three places beside the middle of a and b
+type Rlow struct {
+    u V3
+    h float
+}
+func rlow(a, b, w) (m) {
+    c := rmid(a, b)
+    s := vcross(c, vsub(b, a))
+    t := world_land(c, 2500.0)
+    m = Rlow{c, t.h}
+    k := 0
+    while k < 2 {
+        v := vnorm(vadd(c, vmul(s, w * float(k * 2 - 1))))
+        t = world_land(v, 2500.0)
+        if t.h < m.h { m = Rlow{v, t.h} }
+        k = k + 1
+    }
+}
+
+// the way of the pieces e = w, w + 6, ...: 9 points and the land there
+func rpath_worker(slot, w, n, ch) {
+    rg := g_rvg[slot - 1]
+    e := w
+    while e < n {
+        arena {
+            o := e * RST()
+            c := g_rvo[e]
+            p0 := rpoint(g_rvp[c])
+            p8 := rpoint(g_rvp[g_rvd[c]])
+            p4 := rlow(p0, p8, 0.20)
+            p2 := rlow(p0, p4.u, 0.20)
+            p6 := rlow(p4.u, p8, 0.20)
+            rput(rg, o, e, 0, Rlow{p0, g_rvh[c]})
+            rput(rg, o, e, 1, rlow(p0, p2.u, 0.18))
+            rput(rg, o, e, 2, p2)
+            rput(rg, o, e, 3, rlow(p2.u, p4.u, 0.18))
+            rput(rg, o, e, 4, p4)
+            rput(rg, o, e, 5, rlow(p4.u, p6.u, 0.18))
+            rput(rg, o, e, 6, p6)
+            rput(rg, o, e, 7, rlow(p6.u, p8, 0.18))
+            rput(rg, o, e, 8, Rlow{p8, g_rvh[g_rvd[c]]})
+        }
+        e = e + 6
+    }
+    ch <- 1
+}
+func rput(rg, o, e, k, p) {
+    rg[o + k] = rpack(p.u)
+    g_rvl[e * 9 + k] = p.h
+}
+
+func rwait(ch, n) {
+    i := 0
+    while i < n {
+        d := <-ch
+        i = i + 1
+    }
+}
+
+func rhalf(q) (w) { w = 27.0 * sqrt(q) }
+
+// the network of the current world into its slot; the lakes are known already
+func rivers_make(slot, seed) {
+    if len(g_rvg[slot - 1]) == 0 { g_rvg[slot - 1] = make([]int, RCAP() * RST()) }
+    arena {
+    rg := g_rvg[slot - 1]
+    nc := LKS() / 5
+    ch := make(chan int)
+    f := 0
+    while f < 6 {
+        go rnode_worker(slot, seed, f, ch)
+        f = f + 1
+    }
+    rwait(ch, 6)
+    f = 0
+    while f < 6 {
+        go rpass_worker(f, ch)
+        f = f + 1
+    }
+    rwait(ch, 6)
+    // flood: buckets of 2 m; an entry = a cell that can drain to `from`
+    head := make([]int, 4096)
+    cap := nc * 4
+    qn := make([]int, cap)
+    qc := make([]int, cap)
+    qf := make([]int, cap)
+    n := 1
+    best := make([]int, nc)
+    order := make([]int, nc)
+    no := 0
+    c := 0
+    while c < nc {
+        best[c] = 1 << 30
+        g_rvd[c] = 0 - 1
+        if g_rvh[c] <= 0.0 { best[c] = 0 - 1 }
+        c = c + 1
+    }
+    c = 0
+    while c < nc {
+        if g_rvh[c] <= 0.0 {
+            k := 0
+            while k < 8 {
+                m := rnb(c, k)
+                if g_rvh[m] > 0.0 {
+                    z := clampi(int(g_rvh[m] * 0.5), 0, 4095)
+                    if z < best[m] && n < cap {
+                        best[m] = z
+                        qc[n] = m
+                        qf[n] = c
+                        qn[n] = head[z]
+                        head[z] = n
+                        n = n + 1
+                    }
+                }
+                k = k + 1
+            }
+        }
+        c = c + 1
+    }
+    z := 0
+    while z < 4096 {
+        if head[z] == 0 { z = z + 1 } else {
+            q := head[z]
+            head[z] = qn[q]
+            c = qc[q]
+            if g_rvd[c] < 0 {
+                g_rvd[c] = qf[q]
+                order[no] = c
+                no = no + 1
+                k := 0
+                while k < 8 {
+                    m := rnb(c, k)
+                    if g_rvh[m] > 0.0 && g_rvd[m] < 0 {
+                        zm := clampi(int(fmax(g_rvh[m], g_rve[c * 8 + k]) * 0.5), z, 4095)
+                        if zm < best[m] && n < cap {
+                            best[m] = zm
+                            qc[n] = m
+                            qf[n] = c
+                            qn[n] = head[zm]
+                            head[zm] = n
+                            n = n + 1
+                        }
+                    }
+                    k = k + 1
+                }
+            }
+        }
+    }
+    // flow, from the last cell reached to the first
+    flow := make([]float, nc)
+    piece := make([]int, nc)
+    ups := make([]int, nc)
+    np1 := 0
+    base := (slot - 1) * nc
+    c = 0
+    while c < nc {
+        g_rvc[base + c] = 0
+        c = c + 1
+    }
+    i := no - 1
+    while i >= 0 {
+        c = order[i]
+        // where it is dry a river loses water, and may end
+        flow[c] = fmax(0.0, flow[c] + g_rvr[c])
+        flow[g_rvd[c]] = flow[g_rvd[c]] + flow[c]
+        if flow[c] > 0.30 && np1 < RCAP() {
+            g_rvo[np1] = c
+            np1 = np1 + 1
+            piece[c] = np1
+            ups[g_rvd[c]] = ups[g_rvd[c]] + 1
+        }
+        i = i - 1
+    }
+    g_rvn[slot - 1] = np1
+    f = 0
+    while f < 6 {
+        go rpath_worker(slot, f, np1, ch)
+        f = f + 1
+    }
+    rwait(ch, 6)
+    // levels, from the springs down: `own` is in that order
+    lvl := make([]float, nc)
+    c = 0
+    while c < nc {
+        lvl[c] = 1.0e9
+        c = c + 1
+    }
+    tmp := make([]float, 9)
+    e := 0
+    while e < np1 {
+        c = g_rvo[e]
+        o := e * RST()
+        lo := (slot - 1) * LKS() + c * 5
+        l := fmin(lvl[c], g_rvl[e * 9] - 1.5)
+        if g_lk[lo + 4] > 0.0 {
+            // a lake: the river leaves at its level, and it lies no higher than the rivers that come in
+            l = fmin(lvl[c], g_lk[lo + 3])
+            if g_lk[lo + 3] - l > 50.0 { g_lk[lo + 4] = 0.0 } else { g_lk[lo + 3] = l }
+        }
+        l = fmax(l, 0.4)
+        lvl[c] = l
+        k := 0
+        while k < 9 {
+            if k > 0 { l = fmax(0.4, fmin(l - 0.1, g_rvl[e * 9 + k] - 1.5)) }
+            tmp[k] = l
+            k = k + 1
+        }
+        d := g_rvd[c]
+        lvl[d] = fmin(lvl[d], l)
+        k = 0
+        while k < 3 {
+            rg[o + 9 + k] = int(tmp[k * 3] * 10.0) | (int(tmp[k * 3 + 1] * 10.0) << 16) | (int(tmp[k * 3 + 2] * 10.0) << 32)
+            k = k + 1
+        }
+        // a spring is a brook
+        w0 := 4.0
+        if ups[c] > 0 { w0 = rhalf(fmax(0.0, flow[c] - g_rvr[c])) }
+        w1 := rhalf(flow[c])
+        if piece[d] == 0 && g_rvh[d] > 0.0 { w1 = 0.0 }
+        rg[o + 12] = int(w0 * 100.0) | (int(w1 * 100.0) << 24)
+        e = e + 1
+    }
+    // the last level of a piece is that of its node; mark the cells
+    e = 0
+    while e < np1 {
+        c = g_rvo[e]
+        o := e * RST()
+        d := g_rvd[c]
+        if piece[d] > 0 { rg[o + 11] = (rg[o + 11] & 4294967295) | (int(lvl[d] * 10.0) << 32) }
+        g_rvc[base + c] = (g_rvc[base + c] & (1 << 20)) | (e + 1) | (1 << 20)
+        k := 0
+        while k < 8 {
+            m := base + rnb(c, k)
+            g_rvc[m] = g_rvc[m] | (1 << 20)
+            k = k + 1
+        }
+        e = e + 1
+    }
+    }
+}
+
+// rivers wind: the point is moved a little before the network is asked
+func rwarp(u) (v) {
+    f1 := 1270.0 * WSC()
+    f2 := 4900.0 * WSC()
+    a := 700.0 / PR()
+    b := 170.0 / PR()
+    v = vnorm(V3{u.x + a * wn(u, f1, 38) + b * wn(u, f2, 39), u.y + a * wn(u, f1, 36) + b * wn(u, f2, 37), u.z - a * wn(u, f1, 39) - b * wn(u, f2, 36)})
+}
+
+// the land s at u with its river, if one is near
+func river_carve(u, foot, s) (r) {
+    r = s
+    if foot > 3000.0 { return }
+    base := (g_wslot[0] - 1) * (LKS() / 5)
+    c := rcell(u)
+    if g_rvc[base + c] == 0 { return }
+    v := rwarp(u)
+    rg := g_rvg[g_wslot[0] - 1]
+    cap := 1.0e9
+    flr := 0.0 - 1.0e9
+    wl := 1.0e9
+    bank := 0
+    xc := 0.0
+    k := 0
+    while k < 9 {
+        q := c
+        if k < 8 { q = rnb(c, k) }
+        e := g_rvc[base + q] & 1048575
+        if e > 0 {
+            o := (e - 1) * RST()
+            a := rpoint(rg[o])
+            z := rpoint(rg[o + 8])
+            // far from the whole piece?
+            mx := (a.x + z.x) * 0.5 - v.x
+            my := (a.y + z.y) * 0.5 - v.y
+            mz := (a.z + z.z) * 0.5 - v.z
+            lx := a.x - z.x
+            ly := a.y - z.y
+            lz := a.z - z.z
+            rr := sqrt(lx * lx + ly * ly + lz * lz) * 0.80 + RREACH() / PR()
+            if mx * mx + my * my + mz * mz < rr * rr {
+                bd := 1.0e9
+                bt := 0.0
+                i := 0
+                while i < 8 {
+                    b := rpoint(rg[o + i + 1])
+                    ex := b.x - a.x
+                    ey := b.y - a.y
+                    ez := b.z - a.z
+                    dx := v.x - a.x
+                    dy := v.y - a.y
+                    dz := v.z - a.z
+                    t := fcl((dx * ex + dy * ey + dz * ez) / (ex * ex + ey * ey + ez * ez + 1.0e-18), 0.0, 1.0)
+                    dx = dx - t * ex
+                    dy = dy - t * ey
+                    dz = dz - t * ez
+                    d := dx * dx + dy * dy + dz * dz
+                    if d < bd {
+                        bd = d
+                        bt = float(i) + t
+                    }
+                    a = b
+                    i = i + 1
+                }
+                bd = sqrt(bd) * PR()
+                if bd < RREACH() {
+                    i = clampi(int(bt), 0, 7)
+                    l0 := float((rg[o + 9 + i / 3] >> (i % 3 * 16)) & 65535) * 0.1
+                    l1 := float((rg[o + 9 + (i + 1) / 3] >> ((i + 1) % 3 * 16)) & 65535) * 0.1
+                    lv := fmix(l0, l1, bt - float(i))
+                    hw := fmix(float(rg[o + 12] & 16777215), float(rg[o + 12] >> 24), bt * 0.125) * 0.01
+                    // seen from far a river is drawn at least one splat wide
+                    he := hw
+                    if hw > foot * 0.08 && he < foot * 0.6 { he = foot * 0.6 }
+                    x := bd - he
+                    if x < 0.0 {
+                        wl = fmin(wl, lv)
+                    } else {
+                        if x < 5.0 + hw * (0.30 + 0.35 * wn(u, PR() / 160.0, 41)) { bank = 2 }
+                        cq := lv + 1.0 + 0.03 * x + x * x / 3200.0
+                        if cq < cap {
+                            cap = cq
+                            xc = x
+                        }
+                        flr = fmax(flr, lv + 0.6 - 0.3 * fmax(x - 0.5 * hw - 6.0, 0.0))
+                    }
+                }
+            }
+        }
+        k = k + 1
+    }
+    if wl < 1.0e8 {
+        // beside a lower river the water comes down with that valley, so they meet without a step
+        r = WS{fmin(wl, cap), 1, s.mk}
+        return
+    }
+    h := s.h
+    if h > cap {
+        // the cut sides keep some of the relief and roughness, more of it away from the water
+        w := sstep(0.0, 40.0, h - cap) * sstep(10.0, 700.0, xc)
+        x := cap
+        if foot < 300.0 { x = x + w * wn(u, PR() / 210.0, 40) * fmin((h - cap) * 0.12, 24.0) }
+        h = fmin(h, x + w * (h - cap) * 0.12)
+    }
+    h = fmax(h, fmin(flr, cap))
+    r = WS{h, bank, s.mk}
+}
+
+// a river to look at: sunlit, pleasant, neither a brook nor flat land only. Position on the bank, looking along the water
+func river_place(turn, opt) (b) {
+    b = Place{V3{1.0, 0.0, 0.0}, 0.0, 0}
+    n := g_rvn[g_wslot[0] - 1]
+    rg := g_rvg[g_wslot[0] - 1]
+    if n == 0 { return }
+    sd := sun_dir()
+    best := 0.0 - 1.0e9
+    q := 0
+    while q < 4000 {
+        o := ih(q, turn, 86) % n * RST()
+        u := vnorm(rpoint(rg[o + 4]))
+        up := vdot(u, sd)
+        if up > 0.35 && up < 0.80 {
+            lv := float((rg[o + 10] >> 16) & 65535) * 0.1
+            hw := float(rg[o + 12] >> 24) * 0.01
+            t := world_temp(u, lv)
+            m := world_moist(u)
+            sc := 0.0 - fabs(t - opt) * 0.10 + m * 2.0 - fabs(hw - 80.0) * 0.03
+            if lv < 6.0 { sc = sc - 4.0 }
+            if sc > best - 1.5 {
+                // hills beside it
+                s1 := world_land(step_dir(u, 0.0, 6000.0), 1000.0)
+                s2 := world_land(step_dir(u, 2.1, 6000.0), 1000.0)
+                s3 := world_land(step_dir(u, 4.2, 6000.0), 1000.0)
+                sc = sc + fmin((fmax(s1.h, fmax(s2.h, s3.h)) - lv) / 500.0, 1.5)
+                if sc > best {
+                    best = sc
+                    // where the winding puts it
+                    p := u
+                    k := 0
+                    while k < 6 {
+                        w := rwarp(p)
+                        p = vnorm(vadd(p, vsub(u, w)))
+                        k = k + 1
+                    }
+                    d := vsub(rpoint(rg[o + 5]), u)
+                    if vdot(vnorm(d), sd) > 0.0 { d = vsub(rpoint(rg[o + 3]), u) }
+                    ref := V3{0.0, 1.0, 0.0}
+                    if fabs(p.y) > 0.999 { ref = V3{1.0, 0.0, 0.0} }
+                    e := vnorm(vcross(ref, p))
+                    no := vcross(p, e)
+                    y := atan2(vdot(d, e), vdot(d, no))
+                    b = Place{step_dir(p, y + 1.5708, hw + 25.0), (y - 0.12) * 57.29578, 1}
+                }
+            }
+        }
+        q = q + 1
+    }
+}
+
+func rlevel(rg, o, i) (l) { l = float((rg[o + 9 + i / 3] >> (i % 3 * 16)) & 65535) * 0.1 }
+
+// the rules of the network, for tests: water never rises on its way, joins without a step, ends in the sea or (in dry land) runs out
+func river_check() (s) {
+    n := g_rvn[g_wslot[0] - 1]
+    rg := g_rvg[g_wslot[0] - 1]
+    rises := 0
+    steps := 0
+    dry := 0
+    mouths := 0
+    wide := 0.0
+    e := 0
+    while e < n {
+        o := e * RST()
+        i := 1
+        while i < 9 {
+            if rlevel(rg, o, i) > rlevel(rg, o, i - 1) + 0.01 { rises = rises + 1 }
+            i = i + 1
+        }
+        d := g_rvd[g_rvo[e]]
+        q := g_rvc[(g_wslot[0] - 1) * (LKS() / 5) + d] & 1048575
+        if g_rvh[d] <= 0.0 { mouths = mouths + 1 } else if q == 0 { dry = dry + 1 } else if fabs(rlevel(rg, (q - 1) * RST(), 0) - rlevel(rg, o, 8)) > 0.11 { steps = steps + 1 }
+        wide = fmax(wide, float(rg[o + 12] >> 24) * 0.02)
+        e = e + 1
+    }
+    s = "pieces=" + str(n) + " mouths=" + str(mouths) + " run_dry=" + str(dry) + " widest_m=" + str(int(wide)) + " rises=" + str(rises) + " steps=" + str(steps)
+}

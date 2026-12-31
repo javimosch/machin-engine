@@ -12,13 +12,19 @@ Whole planets from a kind and a seed, with no downloaded data. The default plane
 - Kinds: `earth`, `dry` (red, mesas, dunes), `ice`, `jungle`. Places (`--place`): 0 mountains, 1 forest, 2 coast, 3 lake, 4 dry land, 5 snow, 6 river;
   each is searched for on the sunlit side (a few ms); `--turn N` finds another one.
 - **Terrain**: warped continents, mountain belts, ridged octaves (an octave is strong only where the coarser one is a ridge, so valleys stay smooth),
-  mesas and dunes on dry land, rivers along the zero lines of a noise in the lowlands, one possible lake per ~40 km cell (level = lowest point of its rim).
+  mesas and dunes on dry land, one possible lake per ~40 km cell (level = lowest point of its rim).
+- **Rivers** (`rivers.src`): one drainage network per world. The land is flooded from the sea over the ~40 km cells, lowest pass first, so every cell
+  gets a neighbour it drains to; rain runs down it and adds up, so tributaries join and rivers grow from brooks to 1-3 km; each piece bends through the
+  lowest ground between two nodes; its water level only falls, and a valley is cut where the land is higher. Lakes lie on the network. In dry land a
+  river loses water and may run out. `./planet world-check --world earth --seed 3` prints the network and counts broken rules (`rises=0 steps=0`).
 - **Climate**: temperature = latitude + altitude + noise, moisture = latitude bands + noise. Ground colour is a table over both; rock by slope,
   scree above the tree line, beaches, snow where it is cold and not steep, frozen water.
 - **Plants**: conifer, broadleaf, jungle tree, palm, umbrella tree, bush, cactus, boulder; density is a function of climate, slope and clearings. They cast
   baked shadows. Close to the eye (levels 21, 22) one plant is shared by the bricks of its cell, so it has more and smaller splats; grass and flowers too.
 - Up to eight worlds share the brick pool (each has its own range of brick codes); a ninth takes the oldest slot and empties the pool.
-- Not physical: rivers follow noise, not the slope, so they do not join or start at springs; there is no erosion simulation; the sun does not move.
+- Cost of the rivers: about 1 s when a world is first used (0.4 s -> 1.5 s with its lakes), 145 MB; pictures as fast as before once cached, new terrain
+  up to 1.4 times slower in the mountains.
+- Not physical: no erosion simulation, no brooks closer than ~40 km, a river may cross a ridge in a gorge; the sun does not move.
 
 # planet spike A: an Earth-sized planet by software ray marching
 

@@ -403,6 +403,11 @@ func main() {
         println("fade=" + str(g_fade[0]) + " frames=" + str(n) + " stand-out (worst block / typical block): median " + str(med) + " p95 " + str(p95) + " max " + str(mx) + "; frames with a block standing out more than 3x: " + str(over3))
         return
     }
+    if verb == "world-check" {
+        world_use(world_kind(popt(a, "--world", "earth")), parse_int(popt(a, "--seed", "1")))
+        println(river_check())
+        return
+    }
     if verb == "orbit-view" {
         chart_init()
         g_mode[0] = 1

@@ -35,6 +35,7 @@ twice (now and one picture ago). The words:
   `boxes` (36 vertices per row of table 0) `strip` (four corners) `points` (table 1) `text` (one program only)
 - how: `depth` (shadow maps only) `bake` (paints a sky) `atopen` (painted once by `gp_open`) `glow` (blended, leaves depth)
   `cull` `nocolor`
+- `bones`: its vertex shader reads the bones given by `gp_bones` (below)
 - `w=N`: how long it takes to build against the others; the slowest are built first.
 
 Single lines: `font FILE.ttf` (letters; needs a build with `STB=`), `surfaces FILE LAYERS` (square RGBA8 layers, one file,
@@ -42,7 +43,27 @@ binding 7), `more FILE` (a second such file, at binding 9), `data FILE` (32-bit 
 `gp_reload`), `grid X Y` (the grid's size, default 150 190).
 
 Bindings, set 0: 0 the program's numbers, 1 the sky, 2 the small (moving) shadow map, 3 the large (still) one, 4 and 5 the
-second sky and shadows (`gp_second`), 6 the letter sheet, 7 the surfaces, 8 the data, 9 the more data.
+second sky and shadows (`gp_second`), 6 the letter sheet, 7 the surfaces, 8 the data, 9 the more data, 10 the bones (vertex shaders of programs with the word `bones`).
+
+## Bones
+A skinned shape's bones do not have to fit the 1600 bytes. A `mesh` program with the word `bones` reads up to **128**, 48 bytes each, from a buffer of their own:
+
+```
+program skin 144 1 0 mesh bones
+```
+```glsl
+layout(std140, set = 0, binding = 10) uniform B_ { vec4 bone[384]; };   // three rows a bone: bone[3 * k], + 1, + 2
+```
+
+`gp_bones(ptr, n)` gives them: n bones (1 to 128) of twelve 32-bit floats, three rows of four, the place last in each row. They hold for every later `gp_draw` of a program with the word, in any pass and in the next pictures, until the next call; what several draws share is written once a picture. A mesh's weights and bone numbers are its attributes 3 and 4 (four bytes each).
+
+- It returns -1 and keeps the old ones when n is out of range or no program has the word. `gp_draw` returns -1 when no bones were given yet, or when the picture's 4 MB are full: 681 sets of 128, more of smaller ones.
+- Bones past n are not defined: a mesh must not name them.
+- With MOTION 1, the `.m` shader declares `vec4 bone[768]`: from `bone[384]` on are the same thing's bones one picture ago. Each draw then writes its own set.
+- `gp_override` does not reach them. Adding or removing the word wants a restart, not a reload.
+- Without the word in `uniforms.txt` nothing is made and nothing changes. With it: 8 MB.
+
+A few bones still fit among a program's own numbers (33 would fill them). The example draws a shape of 128 both ways: `./raster shot raster.d a.png --bones whole` and `--bones parts` give the same picture (`tools/raster/example/bones`).
 
 ## Bloom (opt-in)
 
@@ -70,5 +91,5 @@ The example has a second folder with it, `raster.d/bloom`: `./raster shot raster
 and boxes, `gp_end(path or "")`. `tools/raster/50_main.src` is the worked example.
 
 ## Limits
-32 programs, 32 numbers a program, 96 meshes.
+32 programs, 32 numbers a program, 96 meshes, 128 bones a shape.
 Tried: the off-screen path on llvmpipe. Not yet tried here: a window, Windows, FSR, the `strip` and `points` kinds.

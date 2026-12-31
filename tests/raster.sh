@@ -26,6 +26,19 @@ cmp -s "$T/a.png" "$T/g.png" && fail "bloom changes nothing"
 "$R" shot "$D" "$T/g2.png" --size 480x270 --bloom >/dev/null && cmp -s "$T/g.png" "$T/g2.png" || fail "the same bloomed still twice differs"
 "$R" shot "$D" "$T/g2.png" --size 480x270 --bloom --second >/dev/null || fail "bloom with a second sky"
 "$R" shot "$D" "$T/a2.png" --size 480x270 >/dev/null && cmp -s "$T/a.png" "$T/a2.png" || fail "the plain still changed after a bloomed one"
+# bones outside the program's numbers: a shape of 128 as one piece looks exactly like its eight parts with sixteen each among the numbers
+grep -q ' bones$' "$D/shaders/uniforms.txt" && fail "the plain example has bones"
+err 85 shot "$D" "$T/w.png" --bones some
+err 80 shot "$D" "$T/w.png" --bones whole --bloom
+o=$("$R" shot "$D" "$T/w.png" --size 480x270 --bones whole) || fail "bones: $o"
+"$R" shot "$D" "$T/e.png" --size 480x270 --bones parts >/dev/null || fail "bones in parts"
+cmp -s "$T/w.png" "$T/e.png" || fail "128 bones in one piece and in parts differ"
+cmp -s "$T/a.png" "$T/w.png" && fail "the shape with bones is not in the picture"
+# and it stays the picture it was: known for the driver below, others round otherwise
+case $o in
+  *'"llvmpipe (LLVM 20.1.2, 256 bits)"'*) [ "$(sha256sum < "$T/w.png" | cut -c1-16)" = eb8c4a9a1e7a20ab ] || fail "the picture with 128 bones changed" ;;
+  *) echo "raster: no known picture with 128 bones for this device, not compared: $o" >&2 ;;
+esac
 printf 'bloom 9\n' >> "$D/shaders/uniforms.txt"; o=$("$R" shot "$D" "$T/n.png" 2>/dev/null); [ $? -eq 105 ] || fail "a wrong bloom line is refused: $o"
 sed -i '/^bloom 9$/d' "$D/shaders/uniforms.txt"
 cp "$D/shaders/uniforms.txt" "$T/u"; sed -i 's/^program sky 64 1 0 full/program sky 64 1 0 ful/' "$D/shaders/uniforms.txt"

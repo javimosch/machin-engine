@@ -1,0 +1,18 @@
+program skin 144 1 0 mesh bones
+vp 0 mat4 0
+lvp 64 mat4 0
+sun 128 vec3 0
+sc 140 float 0
+program skindeep 144 0 0 mesh depth bones
+lvp 64 mat4 0
+sc 140 float 0
+program part 912 1 0 mesh
+vp 0 mat4 0
+lvp 64 mat4 0
+sun 128 vec3 0
+sc 140 float 0
+bone 144 vec4 48
+program partdeep 912 0 0 mesh depth
+lvp 64 mat4 0
+sc 140 float 0
+bone 144 vec4 48

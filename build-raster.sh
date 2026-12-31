@@ -45,3 +45,10 @@ for f in tools/raster/example/*.vert tools/raster/example/*.frag engine/vk/text.
 done
 cp "$D/shaders/uniforms.txt" "$D/bloom/shaders/uniforms.txt"; echo "bloom 0.25 1.0 2.0 gamma" >> "$D/bloom/shaders/uniforms.txt"
 if [ -d "$D/font" ]; then cp -r "$D/font" "$D/bloom/"; fi
+# the same scene with a shape of 128 bones (raster shot ... --bones whole|parts)
+rm -rf "$D/bones/shaders"; mkdir -p "$D/bones"; cp -r "$D/shaders" "$D/bones/shaders"
+B=tools/raster/example/bones; cat $B/uniforms.txt >> "$D/bones/shaders/uniforms.txt"
+spv $B/skin.vert ../bones/shaders/skin.vert; spv $B/skin.vert ../bones/shaders/skindeep.vert -DDEEP
+spv $B/skin.vert ../bones/shaders/part.vert -DPART; spv $B/skin.vert ../bones/shaders/partdeep.vert "-DPART -DDEEP"
+for n in skin part; do cp "$D/shaders/solid.frag.spv" "$D/bones/shaders/$n.frag.spv"; cp "$D/shaders/deep.frag.spv" "$D/bones/shaders/${n}deep.frag.spv"; done
+if [ -d "$D/font" ]; then cp -r "$D/font" "$D/bones/"; fi

@@ -12,6 +12,7 @@ extern "gp" {
   fn gp_begin() int
   fn gp_pass(int) int
   fn gp_draw(int, int) int
+  fn gp_bones(int, int) int
   fn gp_puffs(int, int, int) int
   fn gp_text(f64, f64, f64, f64, string, int, f64, f64, int, f64) f64
   fn gp_box(f64, f64, f64, f64, int, f64, f64) int
@@ -151,6 +152,110 @@ func make_shapes(dir) {
     put(dir + "/surf.rgba", s, w * w * 4 * 2)
 }
 
+// a flower of eight arms, sixteen bones each: at rest they all lie along x, only the bones spread them. first, arms: which of them; the
+// bones are counted from the first arm in the file
+func make_arms(path, first, arms) {
+    nv := arms * 256
+    ni := arms * 384
+    size := 16 + nv * 24 + ni * 2
+    p := alloc(size)
+    poke_i32(p, 4, nv)
+    poke_i32(p, 8, ni)
+    poke_f32(p, 12, 16.0)
+    v := 0
+    q := 16 + nv * 24
+    b := 0
+    while b < arms * 16 {
+        i := b % 16
+        arm := first + b / 16
+        half := 600 - i * 30
+        side := 0
+        while side < 4 {
+            k := 0
+            while k < 4 {
+                at := 16 + v * 24
+                // the four corners round the bone, side and side + 1; k / 2: its near or its far end
+                c := (side + k % 2) % 4
+                y := half
+                z := half
+                if c == 1 || c == 2 { y = 0 - half }
+                if c > 1 { z = 0 - half }
+                poke_i16(p, at, (i + k / 2) * 900)
+                poke_i16(p, at + 2, y)
+                poke_i16(p, at + 4, z)
+                poke_i16(p, at + 6, 32767)
+                if side == 0 { poke_i8(p, at + 10, 127) }
+                if side == 1 { poke_i8(p, at + 9, 0 - 127) }
+                if side == 2 { poke_i8(p, at + 10, 0 - 127) }
+                if side == 3 { poke_i8(p, at + 9, 127) }
+                poke_u8(p, at + 12, 60 + arm * 24)
+                poke_u8(p, at + 13, 200 - i * 9)
+                poke_u8(p, at + 14, 70 + (i % 2) * 90)
+                poke_u8(p, at + 15, 255)
+                // the near end is held half by the bone before
+                if k < 2 && i > 0 {
+                    poke_u8(p, at + 16, 128)
+                    poke_u8(p, at + 17, 127)
+                    poke_u8(p, at + 21, b - 1)
+                } else {
+                    poke_u8(p, at + 16, 255)
+                }
+                poke_u8(p, at + 20, b)
+                v = v + 1
+                k = k + 1
+            }
+            for _, c := range []int{0, 1, 2, 1, 3, 2} {
+                poke_i16(p, q, v - 4 + c)
+                q = q + 2
+            }
+            side = side + 1
+        }
+        b = b + 1
+    }
+    put(path, p, size)
+    free(p)
+}
+
+// the 128 bones of the flower in the world, rest taken out: three rows of four numbers each
+func flower() (m) {
+    m = []float{}
+    step := 900.0 * 16.0 / 32767.0
+    arm := 0
+    while arm < 8 {
+        turn := float(arm) * pi() / 4.0 + 0.2
+        up := 0.15
+        x := 1.0
+        y := 1.2
+        z := 3.0
+        i := 0
+        while i < 16 {
+            c := cos(up)
+            s := sin(up)
+            cx := cos(turn)
+            cz := sin(turn)
+            // along the bone, over it, beside it
+            a := []float{c * cx, s, c * cz}
+            o := []float{0.0 - s * cx, c, 0.0 - s * cz}
+            e := []float{0.0 - cz, 0.0, cx}
+            j := []float{x, y, z}
+            k := 0
+            while k < 3 {
+                m = append(m, a[k])
+                m = append(m, o[k])
+                m = append(m, e[k])
+                m = append(m, j[k] - a[k] * float(i) * step)
+                k = k + 1
+            }
+            x = x + a[0] * step
+            y = y + a[1] * step
+            z = z + a[2] * step
+            up = up + 0.06 + 0.012 * float(arm)
+            i = i + 1
+        }
+        arm = arm + 1
+    }
+}
+
 func num(name, v, lo, hi) (n) {
     bad := len(v) == 0 || len(v) > 6
     i := 0
@@ -172,12 +277,22 @@ type Scene struct {
     boxes int
     solid int
     spark int
+    skin int
+    skindeep int
+    rig []int
+    pose int
 }
 
 // opens the layer and sets the scene up, once
-func scene(dir, w, h, second, title) (sc) {
+func scene(dir, w, h, second, title, bones) (sc) {
     if len(read_file_bytes(dir + "/shaders/uniforms.txt")) == 0 { cli_fail(92, "not_found", "no shaders/uniforms.txt under " + dir + " (./build-raster.sh example makes the folder)", "raster guide") }
     make_shapes(dir)
+    if bones == "whole" { make_arms(dir + "/mesh/flower.swm", 0, 8) }
+    arm := 0
+    while bones == "parts" && arm < 8 {
+        make_arms(dir + "/mesh/arm" + str(arm) + ".swm", arm, 1)
+        arm = arm + 1
+    }
 
     rc := gp_open(w, h, title, dir, 4)
     if rc != 0 { gpu_fail("no_vulkan", "the raster layer did not start", rc) }
@@ -207,7 +322,25 @@ func scene(dir, w, h, second, title) (sc) {
         if rc != 0 { gpu_fail("setup_failed", "no second sky and shadows", rc) }
     }
 
-    sc = Scene{stone, deep, deepbox, sky, ground, boxes, solid, spark}
+    // the flower: one shape with its 128 bones outside the program's numbers, or eight with sixteen among them; the same picture
+    skin := -1
+    skindeep := -1
+    rig := []int{}
+    pose := 0
+    if len(bones) > 0 {
+        prog := "skin"
+        if bones == "parts" { prog = "part" }
+        skin = gp_prog_id(prog)
+        skindeep = gp_prog_id(prog + "deep")
+        set(skin, "lvp", lvp)
+        set(skin, "sun", sun)
+        set(skindeep, "lvp", lvp)
+        pose = floats(flower())
+        if bones == "whole" { rig = append(rig, gp_mesh("flower")) }
+        while bones == "parts" && len(rig) < 8 { rig = append(rig, gp_mesh("arm" + str(len(rig)))) }
+        for _, r := range rig { if r < 0 { gpu_fail("setup_failed", "the shape with bones did not load", r) } }
+    }
+    sc = Scene{stone, deep, deepbox, sky, ground, boxes, solid, spark, skin, skindeep, rig, pose}
 }
 
 // the example's own camera, and how a camera reaches its shaders (lens: half the height as a tangent)
@@ -224,26 +357,40 @@ func look(sc, v) {
     set(sc.sky, "cu", u)
     set(sc.sky, "fov", []float{tx, ty})
     for _, p := range []int{sc.ground, sc.boxes, sc.solid, sc.spark} { set(p, "vp", vp) }
+    if sc.skin >= 0 { set(sc.skin, "vp", vp) }
     set(sc.spark, "cr", r)
     set(sc.spark, "cu", u)
+}
+
+func flowers(sc, p) (rc) {
+    rc = 0
+    if len(sc.rig) == 1 { rc = gp_bones(sc.pose, 128) }
+    for i, m := range sc.rig {
+        if len(sc.rig) > 1 { gp_set(p, "bone", sc.pose + i * 768, 192) }
+        if rc == 0 { rc = gp_draw(p, m) }
+    }
 }
 
 func frame(sc, out) (rc) {
     rc = gp_begin()
     if rc != 0 { return }
+    bad := 0
     gp_pass(0)
     gp_draw(sc.deepbox, 0)
     gp_draw(sc.deep, sc.stone)
+    bad = bad + flowers(sc, sc.skindeep)
     gp_pass(2)
     gp_draw(sc.sky, 0)
     gp_draw(sc.ground, 0)
     gp_draw(sc.boxes, 0)
     gp_draw(sc.solid, sc.stone)
+    bad = bad + flowers(sc, sc.skin)
     gp_puffs(sc.spark, floats([]float{-6.0, 4.0, 2.0, 1.4, 1.0, 0.6, 0.2, 0.8, -4.5, 5.2, 2.5, 0.9, 1.0, 0.8, 0.4, 0.7}), 2)
     gp_wipe()
     gp_box(16.0, 16.0, 220.0, 8.0, 14388028, 1.0, 0.2)
     gp_text(16.0, 30.0, 22.0, 0.0, "raster: the example scene", 15326402, 1.0, 0.0, 0, 0.6)
     rc = gp_end(out)
+    if rc == 0 { rc = bad }
 }
 
 // two frames: the last one is the still
@@ -256,6 +403,7 @@ func shot(a) {
     size := "960x540"
     second := false
     bloom := false
+    bones := ""
     pos := []string{}
     i := 2
     while i < len(a) {
@@ -265,6 +413,11 @@ func shot(a) {
         } else if t == "--bloom" {
             bloom = true
         } else if t == "--json" || t == "--yes" || t == "-y" || t == "--no-interactive" {
+        } else if t == "--bones" {
+            if i + 1 >= len(a) { cli_fail(82, "missing_argument", "missing value for " + t, "raster help-json") }
+            i = i + 1
+            bones = a[i]
+            if bones != "whole" && bones != "parts" { cli_fail(85, "invalid_value", "--bones wants whole or parts, got: " + bones, "raster help-json") }
         } else if t == "--size" {
             if i + 1 >= len(a) { cli_fail(82, "missing_argument", "missing value for " + t, "raster help-json") }
             i = i + 1
@@ -283,8 +436,10 @@ func shot(a) {
     w := num("width", wh[0], 160, 4096)
     h := num("height", wh[1], 90, 4096)
     dir := pos[0]
+    if bloom && len(bones) > 0 { cli_fail(80, "invalid_argument", "--bloom or --bones, not both", "raster help-json") }
     if bloom { dir = dir + "/bloom" }
-    sc := scene(dir, w, h, second, "")
+    if len(bones) > 0 { dir = dir + "/bones" }
+    sc := scene(dir, w, h, second, "", bones)
     cam := start_view()
     cam.aspect = float(w) / float(h)
     look(sc, cam)
@@ -323,7 +478,7 @@ func draw(a) {
     if len(dir) == 0 { cli_fail(82, "missing_argument", "want DIR", "raster help-json") }
     title := ""
     if window { title = "raster: draw loop" }
-    sc := scene(dir, 960, 540, false, title)
+    sc := scene(dir, 960, 540, false, title, "")
     why := view_run(dir, window, seconds, idle, start_view(), func(v, out) {
         look(sc, v)
         return frame(sc, out)
@@ -335,7 +490,7 @@ func draw(a) {
 
 func help_json() (s) {
     s = "{\"version\":\"" + VERSION() + "\",\"tool\":\"raster\",\"output\":\"json\",\"commands\":{"
-    s = s + "\"shot\":{\"args\":[\"DIR\",\"OUT.png\"],\"flags\":[\"--size WxH\",\"--second\",\"--bloom\"],\"auth\":false,\"desc\":\"one still of the example scene, no window; DIR holds shaders/ (build-raster.sh example)\"},"
+    s = s + "\"shot\":{\"args\":[\"DIR\",\"OUT.png\"],\"flags\":[\"--size WxH\",\"--second\",\"--bloom\",\"--bones whole|parts\"],\"auth\":false,\"desc\":\"one still of the example scene, no window; DIR holds shaders/ (build-raster.sh example)\"},"
     s = s + "\"draw\":{\"args\":[\"DIR\"],\"flags\":[\"--seconds N\",\"--idle N\",\"--window\"],\"auth\":false,\"desc\":\"stay running: fly-in along DIR/fly.txt, fly by hand, take requests from DIR/draw (docs/DRAW.md)\"},"
     s = s + "\"guide\":{\"args\":[],\"flags\":[],\"auth\":false,\"desc\":\"what the layer expects\"},"
     s = s + "\"help-json\":{\"args\":[],\"flags\":[],\"auth\":false,\"desc\":\"this catalog\"},"
@@ -344,7 +499,7 @@ func help_json() (s) {
 }
 
 func guide() {
-    g := []string{"DIR holds shaders/NAME.{vert,frag,comp}.spv, shaders/uniforms.txt (programs, their kinds and numbers), mesh/ and whatever uniforms.txt names.", "The layer's contract is docs/RASTER.md. shot writes its own small shapes into DIR, then draws one PNG.", "shot --bloom (or DIR/bloom for draw): the example from DIR/bloom, whose uniforms.txt has the 'bloom' line and whose shaders give linear light (docs/RASTER.md).", "A picture is view only: nothing of it enters a sim."}
+    g := []string{"DIR holds shaders/NAME.{vert,frag,comp}.spv, shaders/uniforms.txt (programs, their kinds and numbers), mesh/ and whatever uniforms.txt names.", "The layer's contract is docs/RASTER.md. shot writes its own small shapes into DIR, then draws one PNG.", "shot --bloom (or DIR/bloom for draw): the example from DIR/bloom, whose uniforms.txt has the 'bloom' line and whose shaders give linear light (docs/RASTER.md).", "shot --bones whole|parts: with a shape of 128 bones, as one piece (gp_bones) or as eight with sixteen among the program's numbers; both give the same picture.", "A picture is view only: nothing of it enters a sim."}
     parts := []string{}
     for _, x := range g { parts = append(parts, json(x)) }
     println("{\"ok\":true,\"version\":\"" + VERSION() + "\",\"tool\":\"raster\",\"guide\":[" + join(parts, ",") + "]}")

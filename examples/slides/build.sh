@@ -1,0 +1,17 @@
+#!/bin/sh
+# slides: usage ./build.sh [web]   -> ./slides (needs machin and a C compiler), or web/index.html: the talk in one page (needs zig)
+# A copy of this folder elsewhere builds with ME=/path/to/machin-engine ./build.sh
+set -e
+case "$1" in ""|web) ;; -h|--help) sed -n '2,/^[^#]/s/^# \{0,1\}//p' "$0"; exit 0 ;; *) echo "unknown option: $1 (see $0 --help)" >&2; exit 80 ;; esac
+cd "$(dirname "$0")"
+E="${ME:-../..}/engine"
+[ -f "$E/60_r3d.src" ] || { echo "no engine in $E: set ME=/path/to/machin-engine" >&2; exit 92; }
+command -v machin >/dev/null || { echo "machin is not on PATH: https://github.com/javimosch/machin" >&2; exit 92; }
+T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
+END="$E/stream/png_plain.src main.src"; [ "$1" != web ] || END="$E/web/web.src web.src"
+machin encode "$E/05_cli.src" "$E/06_util.src" "$E/10_png.src" "$E/20_soft.src" "$E/60_r3d.src" "$E/104_font.src" slides.src $END > "$T/slides.mfl"
+if [ "$1" = web ]; then
+  mkdir -p web; sh "$E/web/pack.sh" page.html "$T/slides.mfl" deck.txt web.js > "$T/index.html"; mv "$T/index.html" web/index.html
+  echo "built web/index.html"; exit
+fi
+machin build "$T/slides.mfl" -o "${OUT:-slides}"

@@ -207,3 +207,25 @@ each phase of each frame, on a fixed flight:
 
 Look at `p99` and the "top 8 frames" before the mean: a stutter is one slow frame. Compare two builds with the same `--threads` on an idle computer;
 the same `hash` says that both drew the same.
+
+## 8. Make a presentation
+The deck is one text file, `deck.txt`; the result is one web page to open or send.
+
+    $ cd examples/slides && ./build.sh
+    built slides
+    $ ./slides check
+    {"ok":true,"slides":5}
+    $ ./slides shot 3 -o slide3.png
+    {"ok":true,"slide":3,"picture":"a832703ade1c5a5e"}
+    $ ./build.sh web
+    ...
+    built web/index.html
+
+Edit `deck.txt`: `# ` begins a slide, `- ` a bullet, `box X Z HALF-WIDTH HALF-DEPTH HEIGHT COLOUR` puts a box into the slide's 3D scene, any other line is text.
+Run `./slides check` after each change. [examples/slides/README.md](../examples/slides/README.md) has the rest, one page.
+
+| It says | Do |
+| --- | --- |
+| `line 12: does not fit on slide 3, ...` (exit 85) | shorten that line, or begin a new slide with `# ` before it. With boxes a slide has half the width for text |
+| `line 4: the font has no sign for column 9` (exit 85) | capitals, digits and common signs only: write `cafe`, not an accent; a plain `-` and `'`, not the typographic ones |
+| `line 9: box wants X Z ...` (exit 85) | six values after `box`, whole numbers, the colour as `RRGGBB` without `#` |

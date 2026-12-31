@@ -1,0 +1,244 @@
+// slides: a talk from one text file. The state is two integers (which slide, how many steps it has been up); the picture is a function of them.
+func W() (v) { v = 640 }
+func H() (v) { v = 360 }
+func SW() (v) { v = 296 }                 // the scene's part of the picture, right
+func SH() (v) { v = 256 }
+func PAPER() (v) { v = 1053979 }          // 0x10151B
+func INK() (v) { v = 15264999 }           // 0xE8ECE7
+func ACCENT() (v) { v = 15106615 }        // 0xE68237
+
+var g_at = 0
+var g_tick = 0
+// the deck: one entry per line that shows. g_first: where each slide begins, and the end
+var g_line = []string{}
+var g_no = []int{}
+var g_first = []int{}
+var g_px = make([]int, 640 * 360)
+var g_fb = fb_new(296, 256)
+var g_cam = Cam{0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0, 0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0}
+
+func fmax(a, b) (r) {
+    r = a
+    if b > a { r = b }
+}
+
+func slides() (n) { n = len(g_first) - 1 }
+
+func words_of(s) (w) {
+    w = []string{}
+    for _, t := range split(s, " ") { if len(t) > 0 { w = append(w, t) } }
+}
+
+// the text in lines of at most n letters
+func wrap(s, n) (out) {
+    out = []string{}
+    l := ""
+    for _, t := range words_of(s) {
+        if len(l) > 0 && len(l) + 1 + len(t) > n {
+            out = append(out, l)
+            l = ""
+        }
+        if len(l) > 0 { l = l + " " }
+        l = l + t
+    }
+    if len(l) > 0 { out = append(out, l) }
+}
+
+func hexval(s) (v) {
+    v = 0
+    for _, c := range split(to_upper(s), "") { v = v * 16 + index("0123456789ABCDEF", c) }
+}
+
+// err says which line is wrong and how, "" when the deck can be shown
+func deck_read(text) (err) {
+    err = ""
+    ls := []string{}
+    no := []int{}
+    fs := []int{}
+    n := 0
+    for _, raw := range split(text, "\n") {
+        n = n + 1
+        s := trim(raw)
+        if len(s) == 0 { continue }
+        at := "line " + str(n) + ": "
+        if s == "#" || index(s, "# ") == 0 { fs = append(fs, len(ls)) }
+        if len(fs) == 0 { return at + "a deck begins with a title: # TITLE" }
+        if index(s, "box ") == 0 {
+            w := words_of(s)
+            if len(w) != 7 { return at + "box wants X Z HALF-WIDTH HALF-DEPTH HEIGHT COLOUR" }
+            k := 1
+            while k < 6 {
+                if str(parse_int(w[k])) != w[k] || iabs(parse_int(w[k])) > 100000 { return at + "not a whole number: " + w[k] }
+                k = k + 1
+            }
+            if len(w[6]) != 6 { return at + "a colour is six digits, RRGGBB: " + w[6] }
+            for _, c := range split(to_upper(w[6]), "") { if index("0123456789ABCDEF", c) < 0 { return at + "a colour is six digits, RRGGBB: " + w[6] } }
+        } else {
+            i := 0
+            while i < len(s) {
+                c := to_upper(s[i:i + 1])
+                if index(font_chars() + "\"", c) < 0 { return at + "the font has no sign for column " + str(i + 1) + ". It has A-Z 0-9 and " + font_chars()[37:len(font_chars())] }
+                i = i + 1
+            }
+        }
+        ls = append(ls, s)
+        no = append(no, n)
+    }
+    if len(fs) == 0 { return "the deck is empty" }
+    fs = append(fs, len(ls))
+    g_line = ls
+    g_no = no
+    g_first = fs
+    g_at = 0
+    g_tick = 0
+    i := 0
+    while i < slides() {
+        bad := slide_draw(i, 0)
+        if bad != "" { return bad }
+        i = i + 1
+    }
+}
+
+func go_to(n) {
+    n = clampi(n, 0, slides() - 1)
+    if n != g_at { g_tick = 0 }
+    g_at = n
+}
+
+func say(x, y, s, col, sc) {
+    // the font has one kind of quotation mark
+    draw_text(Canvas{W(), H(), g_px}, x, y, replace(to_upper(s), "\"", "'"), col, sc, 255)
+}
+
+func fill_rect(x, y, w, h, col) {
+    j := y
+    while j < y + h && j < H() {
+        i := x
+        while i < x + w {
+            g_px[j * W() + i] = col
+            i = i + 1
+        }
+        j = j + 1
+    }
+}
+
+// slide n after t steps, into g_px. err: the line that does not fit
+func slide_draw(n, t) (err) {
+    err = ""
+    fill_rect(0, 0, W(), H(), PAPER())
+    a := g_first[n]
+    b := g_first[n + 1]
+    scene := 0
+    body := 0
+    i := a + 1
+    while i < b {
+        if index(g_line[i], "box ") == 0 { scene = 1 } else { body = 1 }
+        i = i + 1
+    }
+    // the first slide is the cover: larger letters, in the middle
+    sc := 3
+    y := 28
+    if n == 0 {
+        sc = 4
+        y = 110
+    }
+    title := g_line[a]
+    for _, l := range wrap(title[1:len(title)], (W() - 64) / (6 * sc)) {
+        if len(l) * 6 * sc > W() - 32 { err = "line " + str(g_no[a]) + ": a word is too long" }
+        say(32, y, l, INK(), sc)
+        y = y + 9 * sc
+    }
+    if y > H() - 42 && err == "" { err = "line " + str(g_no[a]) + ": the title is too long" }
+    fill_rect(32, y, 72, 4, ACCENT())
+    y = y + 22
+    room := W() - 64
+    if scene == 1 { room = W() - 64 - SW() }
+    i = a + 1
+    while i < b {
+        s := g_line[i]
+        if index(s, "box ") != 0 {
+            x := 32
+            if index(s, "- ") == 0 {
+                s = s[2:len(s)]
+                fill_rect(34, y + 4, 6, 6, ACCENT())
+                x = 52
+            }
+            for _, l := range wrap(s, (room - x + 32) / 12) {
+                if (x + len(l) * 12 > 32 + room || y > H() - 42) && err == "" { err = "line " + str(g_no[i]) + ": does not fit on slide " + str(n + 1) + ", shorten it or begin a new slide" }
+                if y <= H() - 42 && x + len(l) * 12 <= W() { say(x, y, l, INK(), 2) }
+                y = y + 20
+            }
+            y = y + 8
+        }
+        i = i + 1
+    }
+    if scene == 1 {
+        x0 := W() - SW() - 20
+        if body == 0 { x0 = (W() - SW()) / 2 }
+        scene_draw(a + 1, b, t)
+        j := 0
+        while j < SH() {
+            k := 0
+            while k < SW() {
+                g_px[(j + 76) * W() + x0 + k] = g_fb.px[j * SW() + k]
+                k = k + 1
+            }
+            j = j + 1
+        }
+    }
+    foot := str(n + 1) + "/" + str(slides())
+    say(W() - 32 - 6 * len(foot), H() - 18, foot, 9148563, 1)
+}
+
+// the boxes among lines a..b, seen from a camera that goes round them once in 40 s
+func scene_draw(a, b, t) {
+    fb_clear(g_fb, PAPER())
+    // how far away: so that the widest and the highest box fit
+    r := 1.0
+    top := 0.0
+    i := a
+    while i < b {
+        w := words_of(g_line[i])
+        if w[0] == "box" && len(w) == 7 {
+            r = fmax(r, hypot(float(iabs(parse_int(w[1])) + iabs(parse_int(w[3]))), float(iabs(parse_int(w[2])) + iabs(parse_int(w[4])))))
+            top = fmax(top, float(parse_int(w[5])))
+        }
+        i = i + 1
+    }
+    r = fmax(r, top * 0.62) / 100.0
+    yaw := 0.5 + float(t) * 0.00314159
+    pitch := 0.0 - 0.42
+    d := r * 3.1
+    g_cam = Cam{0.0 - sin(yaw) * d * cos(pitch), top / 200.0 - sin(pitch) * d, 0.0 - cos(yaw) * d * cos(pitch), yaw, pitch, 300.0, SW(), SH(), cos(yaw), sin(yaw), cos(pitch), sin(pitch), 1.0, 0.0, 1048576.0}
+    i = a
+    while i < b {
+        w := words_of(g_line[i])
+        if w[0] == "box" && len(w) == 7 {
+            v := []float{}
+            k := 1
+            while k < 6 {
+                v = append(v, float(parse_int(w[k])) / 100.0)
+                k = k + 1
+            }
+            box_draw(v[0] - v[2], v[0] + v[2], 0.0, v[4], v[1] - v[3], v[1] + v[3], hexval(w[6]))
+        }
+        i = i + 1
+    }
+}
+
+func box_draw(x0, x1, y0, y1, z0, z1, col) {
+    if g_cam.z < z0 { quad_draw(x0, y0, z0, x1, y0, z0, x1, y1, z0, x0, y1, z0, scale3(col, 78)) }
+    if g_cam.z > z1 { quad_draw(x0, y0, z1, x1, y0, z1, x1, y1, z1, x0, y1, z1, scale3(col, 78)) }
+    if g_cam.x < x0 { quad_draw(x0, y0, z0, x0, y0, z1, x0, y1, z1, x0, y1, z0, scale3(col, 58)) }
+    if g_cam.x > x1 { quad_draw(x1, y0, z0, x1, y0, z1, x1, y1, z1, x1, y1, z0, scale3(col, 58)) }
+    quad_draw(x0, y1, z0, x1, y1, z0, x1, y1, z1, x0, y1, z1, col)
+}
+
+func quad_draw(ax, ay, az, bx, by, bz, cx, cy, cz, dx, dy, dz, col) {
+    a := to_cam(g_cam, ax, ay, az)
+    c := to_cam(g_cam, cx, cy, cz)
+    draw_tri(g_fb, g_cam, a, to_cam(g_cam, bx, by, bz), c, col, 0, 0, 0, g_fb, 0)
+    draw_tri(g_fb, g_cam, a, c, to_cam(g_cam, dx, dy, dz), col, 0, 0, 0, g_fb, 0)
+}
+
+func picture_hash() (h) { h = frame_hash(Canvas{W(), H(), g_px}) }

@@ -1,0 +1,32 @@
+// slides: the command line. JSON answers; an error is typed JSON and the exit status is its code
+func main() {
+    a := args()
+    verb := "help"
+    if len(a) > 1 { verb = a[1] }
+    if verb != "check" && verb != "shot" {
+        println("slides: a talk from deck.txt")
+        println("  check                       does every line parse and fit? exit 85 names the first that does not")
+        println("  shot N [--tick T] -o F.png  slide N, 1 is the first; T: steps of 1/50 s since it came up")
+        println("  --deck FILE                 another deck than deck.txt")
+        if verb != "help" && verb != "--help" && verb != "-h" { cli_fail(80, "invalid_argument", "unknown command " + verb, "slides help") }
+        exit(0)
+    }
+    file := opt(a, "--deck", "deck.txt")
+    text := read_file(file)
+    if len(text) == 0 { cli_fail(92, "not_found", "cannot read " + file, "--deck FILE") }
+    err := deck_read(text)
+    if err != "" { cli_fail(85, "bad_deck", file + " " + err, "") }
+    if verb == "check" {
+        println("{\"ok\":true,\"slides\":" + str(slides()) + "}")
+        exit(0)
+    }
+    n := 0
+    if len(a) > 2 { n = parse_int(a[2]) }
+    if n < 1 || n > slides() { cli_fail(85, "bad_value", "shot wants a slide from 1 to " + str(slides()), "slides shot 1 -o a.png") }
+    out := opt(a, "-o", "")
+    if out == "" { cli_fail(82, "missing_argument", "shot wants -o FILE.png", "") }
+    pp_init()
+    slide_draw(n - 1, parse_int(opt(a, "--tick", "0")))
+    if write_file_bytes(out, png_plain(W(), H(), g_px)) < 0 { cli_fail(92, "not_writable", "cannot write " + out, "") }
+    println("{\"ok\":true,\"slide\":" + str(n) + ",\"picture\":\"" + picture_hash() + "\"}")
+}

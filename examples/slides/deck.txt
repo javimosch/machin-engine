@@ -1,0 +1,30 @@
+# One text file is the whole deck
+No editor, no pictures to export. This line stands under the title.
+
+# How to write it
+- "# " begins a slide, "- " a bullet
+- Any other line is plain text
+- Long lines wrap by themselves
+- Empty lines are ignored
+
+# Boxes make pictures
+- box X Z HALF-WIDTH HALF-DEPTH HEIGHT COLOUR
+- Lengths in cm, colour as RRGGBB
+- The scene turns by itself
+box 0 0 300 200 20 C9B48A
+box -170 40 60 60 90 3E6FA3
+box 0 40 60 60 160 E68237
+box 170 40 60 60 240 5E9641
+
+# Bars are boxes too
+- 2024: 12
+- 2025: 31
+- 2026: 58
+box -120 0 40 40 48 7C8FA3
+box 0 0 40 40 124 7C8FA3
+box 120 0 40 40 232 E68237
+
+# Now change deck.txt
+- ./slides check: does it all fit?
+- ./slides shot 3 -o a.png: look at slide 3
+- ./build.sh web: one page to send

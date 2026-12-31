@@ -23,7 +23,7 @@ With machin and a C compiler only, 2 seconds to build, no Jolt, no graphics card
     tools/doctor.sh                                     # what this computer lacks, and how to get it
     cd starter && ./build.sh && ./starter serve         # play: http://127.0.0.1:8830/
 
-[starter/](starter/README.md) is a small complete game to copy. [docs/WORKFLOWS.md](docs/WORKFLOWS.md) has a card for each common job.
+[starter/](starter/README.md) is a small complete game to copy; [examples/slides/](examples/slides/README.md) makes a presentation out of one text file. Both also build to one web page without a server. [docs/WORKFLOWS.md](docs/WORKFLOWS.md) has a card for each common job.
 
 ## Quick start
 

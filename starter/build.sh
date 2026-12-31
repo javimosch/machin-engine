@@ -15,11 +15,7 @@ MORE="$E/stream/png_plain.src"; MAIN="serve.src main.src"; [ "$1" != web ] || { 
 machin encode "$E/05_cli.src" "$E/06_util.src" "$E/07_journal.src" "$E/10_png.src" "$E/20_soft.src" "$E/60_r3d.src" "$E/104_font.src" \
   $MORE sim.src pilot.src view.src live.src $MAIN > "$T/starter.mfl"
 if [ "$1" = web ]; then
-  command -v "${ZIG:-zig}" >/dev/null || { echo "zig is not on PATH: https://ziglang.org/download/" >&2; exit 92; }
-  # without -s the program carries 1.2 MB of names for a debugger; machin hands no flags on for this target
-  printf '#!/bin/sh\nexec "%s" "$@" -s\n' "${ZIG:-zig}" > "$T/zig"; chmod +x "$T/zig"
-  ZIG="$T/zig" machin build "$T/starter.mfl" --target wasm -o "$T/starter.wasm"
-  mkdir -p web; sh "$E/web/pack.sh" page.html "$T/starter.wasm" scene.txt web.js > "$T/index.html"; mv "$T/index.html" web/index.html
+  mkdir -p web; sh "$E/web/pack.sh" page.html "$T/starter.mfl" scene.txt web.js > "$T/index.html"; mv "$T/index.html" web/index.html
   echo "built web/index.html"; exit
 fi
 machin build "$T/starter.mfl" -o "${OUT:-starter}" $W ${CFLAGS_EXTRA:+--cflags "$CFLAGS_EXTRA"}

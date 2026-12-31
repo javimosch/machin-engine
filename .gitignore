@@ -35,3 +35,5 @@ planet-app.exe
 /starter/*.exe
 /starter/web/
 /starter/*.rr
+/examples/slides/slides
+/examples/slides/web/

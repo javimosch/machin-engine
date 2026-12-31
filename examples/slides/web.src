@@ -1,0 +1,16 @@
+// the web build: what web.js calls
+export func web_init(p) (err) { err = deck_read(ptr_str(p)) }
+export func web_go(n) (at) {
+    go_to(n)
+    at = g_at
+}
+export func web_step() { g_tick = g_tick + 1 }
+export func web_frame() (p) {
+    arena {
+        bad := slide_draw(g_at, g_tick)
+        web_show(g_px, W() * H())
+    }
+    p = g_web
+}
+export func web_hash() (h) { h = picture_hash() }
+export func web_count() (n) { n = slides() }

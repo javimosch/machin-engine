@@ -17,5 +17,7 @@ async function program(){
   text:(f,...a)=>text(x['web_'+f](...a.map(big))),
   give(f,s){const b=new TextEncoder().encode(s),p=x.web_alloc(BigInt(b.length+1));new Uint8Array(mem.buffer).set([...b,0],Number(p));
    const r=text(x['web_'+f](p));x.web_free(p);return r},
+  put(f,u,...a){const p=x.web_alloc(BigInt(u.length));new Uint8Array(mem.buffer).set(u,Number(p));return Number(x['web_'+f](p,...a.map(big)))},   // bytes, the program keeps them
+  bytes(p,n){return new Uint8ClampedArray(mem.buffer,p,n)},
   show(canvas){const p=Number(x.web_frame()),c=canvas.getContext('2d');
    c.putImageData(new ImageData(new Uint8ClampedArray(mem.buffer,p,canvas.width*canvas.height*4),canvas.width,canvas.height),0,0)}}}

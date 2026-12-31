@@ -1,0 +1,559 @@
+// cpumesh: skinned, textured meshes drawn on the processor, no graphics card (docs/CPU-MESH.md). The same code runs native and as wasm in a page.
+// Raw memory and a fixed size throughout, nothing is allocated while drawing; + - * / and square roots only, so both give the same picture.
+var c_w = 0
+var c_h = 0
+var c_px = 0           // the picture, rgba bytes
+var c_z = 0            // 1 / depth, f32
+var c_y0 = 0           // rows drawn: several workers can share a picture
+var c_y1 = 0
+var c_f = 0.0          // focal length in pixels
+var c_v = 0            // points on their way: x y (1/16 pixel) i32, 1/z u/z v/z light f32
+var c_vn = 0
+var c_cam = []float{0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0}      // place, right, up, ahead
+var c_sun = []float{0.0 - 0.5025, 0.7035, 0.0 - 0.5025}
+var c_n = []int{0, 0, 0}                 // triangles given, drawn, points drawn (of the last picture)
+var c_m = 0            // a bone's 3 x 4 into the camera, the sun and the sky as the bone sees them: 18 f64 each
+var c_sh = 0           // shadows on the ground, SHN x SHN bytes each
+var c_row = 0          // how dark a row of ground is
+var c_shn = []int{0}
+var c_shp = []float{}  // their middles x z
+func SHN() (n) { n = 96 }
+func SHW() (m) { m = 3.0 }               // metres
+func NEAR() (z) { z = 0.15 }
+
+func halves(at, side) (end) {
+    while side > 1 {
+        q := at + side * side * 4
+        h := side / 2
+        i := 0
+        while i < h * h * 4 {
+            k := at + (i / 4 / h * 2 * side + i / 4 % h * 2) * 4 + i % 4
+            poke_u8(q, i, (peek_u8(k, 0) + peek_u8(k, 4) + peek_u8(k, side * 4) + peek_u8(k, side * 4 + 4) + 2) / 4)
+            i = i + 1
+        }
+        at = q
+        side = h
+    }
+    end = at + 4
+}
+func dsin(x) (r) {                       // the same on every system, good to 1e-6
+    t := x * 0.15915494309189535
+    t = (t - floor(t + 0.5)) * 6.283185307179586
+    if t > 1.5707963267948966 { t = 3.141592653589793 - t }
+    if t < 0.0 - 1.5707963267948966 { t = 0.0 - 3.141592653589793 - t }
+    q := t * t
+    r = t * (1.0 + q * (0.0 - 0.16666666666 + q * (0.00833333333 + q * (0.0 - 0.00019841269 + q * (0.0000027557319 - q * 0.0000000250521)))))
+}
+func dcos(x) (r) { r = dsin(x + 1.5707963267948966) }
+
+func c_size(w, h, y0, y1) {
+    if w != c_w || h != c_h {
+        if c_px != 0 {
+            free(c_px)
+            free(c_z)
+            free(c_row)
+        }
+        c_px = alloc(w * h * 4)
+        c_z = alloc(w * h * 4)
+        c_row = alloc(w)
+        c_w = w
+        c_h = h
+    }
+    c_y0 = y0
+    c_y1 = y1
+    if c_m == 0 {
+        c_m = alloc(256 * 144)
+        c_sh = alloc(SHN() * SHN() * 32)
+        c_shp = make([]float, 64)
+    }
+}
+// eye, a point looked at, half the picture's height as a tangent
+func c_look(ex, ey, ez, tx, ty, tz, half) {
+    fx := tx - ex
+    fy := ty - ey
+    fz := tz - ez
+    l := sqrt(fx * fx + fy * fy + fz * fz)
+    fx = fx / l
+    fy = fy / l
+    fz = fz / l
+    s := sqrt(fx * fx + fz * fz)         // right = ahead x up, level
+    rx := 0.0 - fz / s
+    rz := fx / s
+    c_cam[0] = ex
+    c_cam[1] = ey
+    c_cam[2] = ez
+    c_cam[3] = rx
+    c_cam[4] = 0.0
+    c_cam[5] = rz
+    c_cam[6] = 0.0 - rz * fy
+    c_cam[7] = rz * fx - rx * fz
+    c_cam[8] = rx * fy
+    c_cam[9] = fx
+    c_cam[10] = fy
+    c_cam[11] = fz
+    c_f = float(c_h) * 0.5 / half
+}
+func c_begin() {
+    n := (c_y1 - c_y0) * c_w
+    p := c_z + c_y0 * c_w * 4
+    i := 0
+    while i + 1 < n {
+        poke_i64(p, i * 4, 0)
+        i = i + 2
+    }
+    if i < n { poke_i32(p, i * 4, 0) }
+    c_n[0] = 0
+    c_n[1] = 0
+    c_n[2] = 0
+    c_shn[0] = 0
+}
+func c_room(n) {
+    if n > c_vn {
+        if c_v != 0 { free(c_v) }
+        c_v = alloc(n * 24)
+        c_vn = n
+    }
+}
+
+// matrix m (12 numbers, rows, f32 at a; b and t: the frame to go on to and how far) for bone k, turned by yaw (co si), at x z, scaled: into c_m
+func c_bone(a, b, t, k, co, si, x, y, z, sc) {
+    o := c_m + k * 144
+    r := 0
+    while r < 4 {
+        // column r of the bone in the world
+        m0 := peek_f32(a, r * 4)
+        m1 := peek_f32(a, 16 + r * 4)
+        m2 := peek_f32(a, 32 + r * 4)
+        m0 = (m0 + (peek_f32(b, r * 4) - m0) * t) * sc
+        m1 = (m1 + (peek_f32(b, 16 + r * 4) - m1) * t) * sc
+        m2 = (m2 + (peek_f32(b, 32 + r * 4) - m2) * t) * sc
+        wx := co * m0 + si * m2
+        wz := co * m2 - si * m0
+        if r == 3 {
+            wx = wx + x
+            m1 = m1 + y
+            wz = wz + z
+            wx = wx - c_cam[0]
+            m1 = m1 - c_cam[1]
+            wz = wz - c_cam[2]
+        } else {
+            poke_f64(o, 96 + r * 8, (wx * c_sun[0] + m1 * c_sun[1] + wz * c_sun[2]) / sc)
+            poke_f64(o, 120 + r * 8, m1 / sc)
+        }
+        poke_f64(o, r * 8, wx * c_cam[3] + m1 * c_cam[4] + wz * c_cam[5])
+        poke_f64(o, 32 + r * 8, wx * c_cam[6] + m1 * c_cam[7] + wz * c_cam[8])
+        poke_f64(o, 64 + r * 8, wx * c_cam[9] + m1 * c_cam[10] + wz * c_cam[11])
+        r = r + 1
+    }
+}
+// points through their bones to the picture
+func c_points(p, n) {
+    hw := float(c_w) * 0.5
+    hh := float(c_h) * 0.5
+    f := c_f
+    i := 0
+    o := c_v
+    while i < n {
+        px := peek_f32(p, 0)
+        py := peek_f32(p, 4)
+        pz := peek_f32(p, 8)
+        nx := peek_f32(p, 12)
+        ny := peek_f32(p, 16)
+        nz := peek_f32(p, 20)
+        x := 0.0
+        y := 0.0
+        z := 0.0
+        s := 0.0
+        u := 0.0
+        k := 32
+        while k < 36 {
+            wi := peek_u8(p, k + 4)
+            if wi == 0 { k = 36 } else {
+                w := float(wi) * 0.00392156862745098
+                m := c_m + peek_u8(p, k) * 144
+                x = x + w * (peek_f64(m, 0) * px + peek_f64(m, 8) * py + peek_f64(m, 16) * pz + peek_f64(m, 24))
+                y = y + w * (peek_f64(m, 32) * px + peek_f64(m, 40) * py + peek_f64(m, 48) * pz + peek_f64(m, 56))
+                z = z + w * (peek_f64(m, 64) * px + peek_f64(m, 72) * py + peek_f64(m, 80) * pz + peek_f64(m, 88))
+                s = s + w * (peek_f64(m, 96) * nx + peek_f64(m, 104) * ny + peek_f64(m, 112) * nz)
+                u = u + w * (peek_f64(m, 120) * nx + peek_f64(m, 128) * ny + peek_f64(m, 136) * nz)
+                k = k + 1
+            }
+        }
+        if z < NEAR() { poke_f32(o, 8, 0.0) } else {
+            q := 1.0 / z
+            if s < 0.0 { s = 0.0 }
+            poke_i32(o, 0, int((hw + x * q * f) * 16.0 + 65536.5) - 65536)
+            poke_i32(o, 4, int((hh - y * q * f) * 16.0 + 65536.5) - 65536)
+            poke_f32(o, 8, q)
+            poke_f32(o, 12, peek_f32(p, 24) * q)
+            poke_f32(o, 16, peek_f32(p, 28) * q)
+            poke_f32(o, 20, 108.0 + 48.0 * u + 260.0 * s)
+        }
+        p = p + 40
+        o = o + 24
+        i = i + 1
+    }
+    c_n[2] = c_n[2] + n
+}
+// triangles between the points of c_v. tex: a square picture, side a power of two, its halves behind it
+func c_tris(ix, n, tex, side) {
+    w := c_w
+    v := c_v
+    drawn := 0
+    ymin := c_y0
+    ymax := c_y1 - 1
+    fs := float(side)
+    i := 0
+    while i < n {
+        a := v + peek_i32(ix, 0) * 24
+        b := v + peek_i32(ix, 4) * 24
+        c := v + peek_i32(ix, 8) * 24
+        ix = ix + 12
+        i = i + 1
+        ax := peek_i32(a, 0)
+        ay := peek_i32(a, 4)
+        bx := peek_i32(b, 0)
+        by := peek_i32(b, 4)
+        cx := peek_i32(c, 0)
+        cy := peek_i32(c, 4)
+        // turned away, or flat
+        ar := (bx - ax) * (cy - ay) - (by - ay) * (cx - ax)
+        if ar >= 0 { continue }
+        x0 := ax
+        x1 := ax
+        if bx < x0 { x0 = bx } else if bx > x1 { x1 = bx }
+        if cx < x0 { x0 = cx } else if cx > x1 { x1 = cx }
+        y0 := ay
+        y1 := ay
+        if by < y0 { y0 = by } else if by > y1 { y1 = by }
+        if cy < y0 { y0 = cy } else if cy > y1 { y1 = cy }
+        // points of the picture lie at 8 + 16 n
+        x0 = (x0 + 7) >> 4
+        x1 = (x1 - 8) >> 4
+        y0 = (y0 + 7) >> 4
+        y1 = (y1 - 8) >> 4
+        if x0 < 0 { x0 = 0 }
+        if x1 >= w { x1 = w - 1 }
+        if y0 < ymin { y0 = ymin }
+        if y1 > ymax { y1 = ymax }
+        if x0 > x1 || y0 > y1 { continue }
+        za := peek_f32(a, 8)
+        zb := peek_f32(b, 8)
+        zc := peek_f32(c, 8)
+        if za == 0.0 || zb == 0.0 || zc == 0.0 { continue }
+        drawn = drawn + 1
+        // three edges, inside is 0 and more; a border shared by two triangles belongs to one of them
+        ex := ay - by
+        fx := by - cy
+        gx := cy - ay
+        ey := bx - ax
+        fy := cx - bx
+        gy := ax - cx
+        px := x0 * 16 + 8
+        py := y0 * 16 + 8
+        // (the area is negative: the signs are turned round)
+        e0 := 0 - ((px - ax) * ex + (py - ay) * ey)
+        f0 := 0 - ((px - bx) * fx + (py - by) * fy)
+        g0 := 0 - ((px - cx) * gx + (py - cy) * gy)
+        inv := 1.0 / float(0 - ar)
+        // shares of c, a, b at the first point, and what a step to the right and down adds
+        sc := float(e0) * inv
+        sa := float(f0) * inv
+        dcx := float(0 - ex * 16) * inv
+        dax := float(0 - fx * 16) * inv
+        dcy := float(0 - ey * 16) * inv
+        day := float(0 - fy * 16) * inv
+        if !(ex < 0 || (ex == 0 && ey < 0)) { e0 = e0 - 1 }
+        if !(fx < 0 || (fx == 0 && fy < 0)) { f0 = f0 - 1 }
+        if !(gx < 0 || (gx == 0 && gy < 0)) { g0 = g0 - 1 }
+        ua := peek_f32(a, 12)
+        ub := peek_f32(b, 12)
+        uc := peek_f32(c, 12)
+        va := peek_f32(a, 16)
+        vb := peek_f32(b, 16)
+        vc := peek_f32(c, 16)
+        la := peek_f32(a, 20)
+        lb := peek_f32(b, 20)
+        lc := peek_f32(c, 20)
+        // the picture's size that has about one point a pixel
+        q := 3.0 / (za + zb + zc)
+        t := ((ub - ua) * (vc - va) - (vb - va) * (uc - ua)) * q * q * fs * fs * inv * 256.0
+        if t < 0.0 { t = 0.0 - t }
+        tx := tex
+        sd := side
+        while t > 2.0 && sd > 1 {
+            tx = tx + sd * sd * 4
+            sd = sd >> 1
+            t = t * 0.25
+        }
+        fd := float(sd)
+        ms := sd - 1
+        zx := dax * (za - zb) + dcx * (zc - zb)
+        ux := dax * (ua - ub) + dcx * (uc - ub)
+        vx := dax * (va - vb) + dcx * (vc - vb)
+        lx := dax * (la - lb) + dcx * (lc - lb)
+        y := y0
+        while y <= y1 {
+            e := e0
+            ff := f0
+            g := g0
+            z := zb + sa * (za - zb) + sc * (zc - zb)
+            uu := ub + sa * (ua - ub) + sc * (uc - ub)
+            vv := vb + sa * (va - vb) + sc * (vc - vb)
+            l := lb + sa * (la - lb) + sc * (lc - lb)
+            at := (y * w + x0) * 4
+            end := (y * w + x1) * 4
+            while at <= end {
+                if (e | ff | g) >= 0 && z > peek_f32(c_z, at) {
+                    poke_f32(c_z, at, z)
+                    d := fd / z
+                    k := peek_i32(tx, ((int(vv * d) & ms) * sd + (int(uu * d) & ms)) * 4)
+                    li := int(l)
+                    r := ((k & 255) * li) >> 8
+                    gr := (((k >> 8) & 255) * li * 31) >> 13
+                    bl := (((k >> 16) & 255) * li * 29) >> 13
+                    if r > 255 { r = 255 }
+                    if gr > 255 { gr = 255 }
+                    if bl > 255 { bl = 255 }
+                    poke_i32(c_px, at, r | (gr << 8) | (bl << 16) | (0 - 16777216))
+                }
+                e = e - ex * 16
+                ff = ff - fx * 16
+                g = g - gx * 16
+                z = z + zx
+                uu = uu + ux
+                vv = vv + vx
+                l = l + lx
+                at = at + 4
+            }
+            e0 = e0 - ey * 16
+            f0 = f0 - fy * 16
+            g0 = g0 - gy * 16
+            sa = sa + day
+            sc = sc + dcy
+            y = y + 1
+        }
+    }
+    c_n[0] = c_n[0] + n
+    c_n[1] = c_n[1] + drawn
+}
+
+// a packed model at x z, turned by yaw, `frames` into its clip, sc metres a unit, its lowest step on the ground
+func c_model(p, x, z, yaw, frames, sc) {
+    np := peek_i32(p, 4)
+    nt := peek_i32(p, 8)
+    c_pose(p, x, z, yaw, frames, sc)
+    c_shade(np, x, z)
+    c_tris(p + 32 + np * 40, nt, p + 32 + np * 40 + nt * 12, peek_i32(p, 20))
+}
+// its bones and points only
+func c_pose(p, x, z, yaw, frames, sc) {
+    lift := 0.0 - peek_f32(p, 24) * sc
+    np := peek_i32(p, 4)
+    nj := peek_i32(p, 12)
+    nk := peek_i32(p, 16)
+    side := peek_i32(p, 20)
+    an := p + 32 + np * 40 + peek_i32(p, 8) * 12 + (side * side * 4 - 1) / 3 * 4
+    k := int(frames)
+    t := frames - float(k)
+    k = k % (nk - 1)
+    co := dcos(yaw)
+    si := dsin(yaw)
+    j := 0
+    while j < nj {
+        c_bone(an + (k * nj + j) * 48, an + ((k + 1) * nj + j) * 48, t, j, co, si, x, lift, z, sc)
+        j = j + 1
+    }
+    c_room(np)
+    c_points(p + 32, np)
+}
+// where the points' shadows fall on the ground: a small map round x z. Points are many, so dots of 2 x 2 close up
+func c_shade(np, x, z) {
+    s := c_shn[0]
+    if s >= 32 { return }
+    n := SHN()
+    m := c_sh + s * n * n
+    i := 0
+    while i < n * n {
+        poke_i64(m, i, 0)
+        i = i + 8
+    }
+    c_shp[s * 2] = x
+    c_shp[s * 2 + 1] = z
+    c_shn[0] = s + 1
+    // back from the picture into the world, then along the sun down to the ground
+    hw := float(c_w) * 0.5
+    hh := float(c_h) * 0.5
+    kx := c_sun[0] / c_sun[1]
+    kz := c_sun[2] / c_sun[1]
+    g := float(n) / SHW()
+    step := 1 + np / 8000                // some thousand dots are enough
+    i = 0
+    o := c_v
+    while i < np {
+        q := peek_f32(o, 8)
+        if q > 0.0 {
+            d := 1.0 / q
+            a := (float(peek_i32(o, 0)) * 0.0625 - hw) * d / c_f
+            b := (hh - float(peek_i32(o, 4)) * 0.0625) * d / c_f
+            wy := c_cam[1] + b * c_cam[7] + d * c_cam[10]
+            wx := c_cam[0] + a * c_cam[3] + b * c_cam[6] + d * c_cam[9] - wy * kx
+            wz := c_cam[2] + a * c_cam[5] + b * c_cam[8] + d * c_cam[11] - wy * kz
+            u := int((wx - x) * g + float(n) * 0.5)
+            v := int((wz - z) * g + float(n) * 0.5)
+            if u >= 1 && v >= 1 && u < n - 2 && v < n - 2 {
+                e := m + v * n + u
+                poke_u8(e, 0, 1)
+                poke_u8(e, 1, 1)
+                poke_u8(e, n, 1)
+                poke_u8(e, n + 1, 1)
+            }
+        }
+        i = i + step
+        o = o + step * 24
+    }
+}
+// how dark each point of a row of ground is, 0 to 4, into c_row; the row starts at wx wz and goes sx sz a point. A shadow is only asked for the
+// stretch of the row that crosses its map. Returns 0 if none does
+func c_dark(wx, wz, sx, sz) (any) {
+    any = 0
+    n := SHN()
+    g := float(n) / SHW()
+    k := 0
+    while k < c_shn[0] {
+        // in the map's own squares; it holds dots from 1 to n - 2
+        u := (wx - c_shp[k * 2]) * g + float(n) * 0.5
+        v := (wz - c_shp[k * 2 + 1]) * g + float(n) * 0.5
+        a0, a1 := c_span(u, sx * g, 0.0, float(c_w))
+        i, i1 := c_span(v, sz * g, a0, a1)
+        if i < i1 && any == 0 {
+            any = 1
+            q := 0
+            while q < c_w {
+                poke_u8(c_row, q, 0)
+                q = q + 1
+            }
+        }
+        at := int(i)
+        end := int(i1)
+        m := c_sh + k * n * n
+        while at < end {
+            e := m + int(v + sz * g * float(at)) * n + int(u + sx * g * float(at))
+            d := peek_u8(e, 0) + peek_u8(e, 1) + peek_u8(e, n) + peek_u8(e, n + 1)
+            if d > peek_u8(c_row, at) { poke_u8(c_row, at, d) }
+            at = at + 1
+        }
+        k = k + 1
+    }
+}
+// the part of lo .. hi where u + s * i lies in the map
+func c_span(u, s, lo, hi) (a, b) {
+    a = lo
+    b = hi
+    end := float(SHN() - 2)
+    if s < 0.000001 && s > 0.0 - 0.000001 {
+        if u < 1.001 || u > end - 0.001 { b = a }
+    } else {
+        p := (1.001 - u) / s
+        q := (end - 0.001 - u) / s
+        if p > q {
+            t := p
+            p = q
+            q = t
+        }
+        if p > a { a = floor(p) + 1.0 }
+        if q < b { b = floor(q) + 1.0 }
+        if b < a { b = a }
+    }
+}
+// what no mesh has covered: a flat ground at height 0 with a picture `metres` wide, the sky above. A level camera sees each row at one depth
+func c_ground(tex, side, metres) {
+    w := c_w
+    y := c_y0
+    while y < c_y1 {
+        b := (float(c_h) * 0.5 - float(y) - 0.5) / c_f
+        dy := b * c_cam[7] + c_cam[10]
+        at := y * w * 4
+        end := at + w * 4
+        t := 0.0
+        if dy < 0.0 - 0.0001 { t = 0.0 - c_cam[1] / dy }
+        haze := t * 0.012
+        if t == 0.0 || haze > 1.0 { haze = 1.0 }
+        g := dy * 1.6
+        if g < 0.0 { g = 0.0 }
+        if g > 1.0 { g = 1.0 }
+        sr := 205.0 - 95.0 * g
+        sg := 214.0 - 60.0 * g
+        sb := 222.0 - 22.0 * g
+        sky := int(sr) | (int(sg) << 8) | (int(sb) << 16) | (0 - 16777216)
+        if t == 0.0 || haze >= 1.0 {
+            while at < end {
+                if peek_i32(c_z, at) == 0 { poke_i32(c_px, at, sky) }
+                at = at + 4
+            }
+        } else {
+            a := (0.5 - float(w) * 0.5) / c_f
+            wx := c_cam[0] + t * (a * c_cam[3] + b * c_cam[6] + c_cam[9])
+            wz := c_cam[2] + t * (a * c_cam[5] + b * c_cam[8] + c_cam[11])
+            sx := t * c_cam[3] / c_f
+            sz := t * c_cam[5] / c_f
+            tx := tex
+            sd := side
+            q := t / c_f * float(side) / metres * 2.0       // (rows are seen flat: a size smaller)
+            while q > 1.0 && sd > 1 {
+                tx = tx + sd * sd * 4
+                sd = sd >> 1
+                q = q * 0.5
+            }
+            ms := sd - 1
+            fd := float(sd) / metres
+            keep := int((1.0 - haze) * 256.0)
+            hr := int(haze * sr)
+            hg := int(haze * sg)
+            hb := int(haze * sb)
+            near := 0
+            if t < 40.0 { near = c_dark(wx, wz, sx, sz) }
+            i := 0
+            while at < end {
+                if peek_i32(c_z, at) == 0 {
+                    k := peek_i32(tx, ((int(wz * fd + 1048576.0) & ms) * sd + (int(wx * fd + 1048576.0) & ms)) * 4)
+                    li := keep
+                    if near == 1 { li = li - (li * peek_u8(c_row, i) * 9) / 64 }
+                    poke_i32(c_px, at, ((((k & 255) * li) >> 8) + hr) | (((((k >> 8) & 255) * li >> 8) + hg) << 8) | (((((k >> 16) & 255) * li >> 8) + hb) << 16) | (0 - 16777216))
+                }
+                wx = wx + sx
+                wz = wz + sz
+                i = i + 1
+                at = at + 4
+            }
+        }
+        y = y + 1
+    }
+}
+// one point of a plain shape, in metres, straight into the picture's list
+func c_spot(i, x, y, z, u, v, light) {
+    o := c_v + i * 24
+    x = x - c_cam[0]
+    y = y - c_cam[1]
+    z = z - c_cam[2]
+    d := x * c_cam[9] + y * c_cam[10] + z * c_cam[11]
+    poke_f32(o, 8, 0.0)
+    if d >= NEAR() {
+        q := 1.0 / d
+        poke_i32(o, 0, int((float(c_w) * 0.5 + (x * c_cam[3] + z * c_cam[5]) * q * c_f) * 16.0 + 65536.5) - 65536)
+        poke_i32(o, 4, int((float(c_h) * 0.5 - (x * c_cam[6] + y * c_cam[7] + z * c_cam[8]) * q * c_f) * 16.0 + 65536.5) - 65536)
+        poke_f32(o, 8, q)
+        poke_f32(o, 12, u * q)
+        poke_f32(o, 16, v * q)
+        poke_f32(o, 20, light)
+    }
+}
+func pic_hash() (s) {                    // the same sum as in the page
+    h := 14695981
+    i := 0
+    while i < c_w * c_h {
+        h = ((h ^ (peek_i32(c_px, i * 4) & 16777215)) * 16777619) & 4294967295
+        i = i + 1
+    }
+    s = hex8(h)
+}

@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Meshes on the processor</title>
+<style>
+html,body{margin:0;height:100%;background:#1c1f22;color:#eee;font:14px system-ui,sans-serif;overflow:hidden}
+canvas{position:fixed;inset:0;width:100%;height:100%;object-fit:contain}
+#bar{position:fixed;left:max(8px,env(safe-area-inset-left));top:8px;display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+#bar>*{background:#000a;color:#fff;border:1px solid #fff4;border-radius:6px;padding:8px 10px;font:inherit}
+</style></head><body>
+<canvas id="view"></canvas>
+<div id="bar"><span id="fps">loading</span>
+<select id="size" aria-label="Picture size"><option>640x296<option>844x390<option>1280x720</select>
+<select id="people" aria-label="People"><option value="1">1 person<option value="2">2 people<option value="3">3 people<option value="4">4 people<option value="8">8 people</select>
+<select id="tri" aria-label="Triangles a person"></select>
+<select id="cores" aria-label="Workers"><option value="1">1 worker<option value="2">2 workers<option value="4">4 workers</select></div>
+<script id="source">
+// build.sh web puts the model and the program here
+</script>
+</body></html>

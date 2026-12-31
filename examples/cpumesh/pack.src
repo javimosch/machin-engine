@@ -1,0 +1,296 @@
+// cpumesh pack: a skinned, textured .glb as one small file the renderer reads as it is (docs/CPU-MESH.md): shared points, smooth normals, at most
+// four bones a point as bytes, one square picture with its smaller sizes, the clip as ready matrices. --tris N: fewer triangles, by merging points.
+//   32-bit words: "CPM1", points, triangles, bones, frames, picture side, the lowest height in the clip (float), 0; points x 40 bytes (place, normal, uv: 8 floats; 4 bones, 4 weights
+//   of 255 in all, largest first); triangles x 3 words; picture, rgba, side, side/2 .. 1; frames x bones x 12 floats (3 x 4, rows)
+var k_g = []GModel{}
+var k_pos = 0          // x y z per corner -> the place it stands for
+var k_id = 0           // point number per corner
+var k_np = []int{0}    // points
+var k_first = 0        // a corner that shows each point
+
+func u32at(p, at) (v) { v = peek_u32(p, at) }      // what engine/90_glb.src asks of its program
+func k_hash(a, b, c, d) (h) { h = ((a * 73856093) ^ (b * 19349663) ^ (c * 83492791) ^ (d * 50331653)) & 9007199254740991 }
+// numbers for keys: the same four numbers get the same number, counted from 0
+func k_find(tab, size, a, b, c, d, n) (id, isnew) {
+    h := (k_hash(a, b, c, d) % 1000000007) % size
+    id = 0 - 1
+    isnew = 0
+    while id < 0 {
+        e := tab + h * 40
+        if peek_i64(e, 32) == 0 {
+            poke_i64(e, 0, a)
+            poke_i64(e, 8, b)
+            poke_i64(e, 16, c)
+            poke_i64(e, 24, d)
+            poke_i64(e, 32, n + 1)
+            id = n
+            isnew = 1
+        } else if peek_i64(e, 0) == a && peek_i64(e, 8) == b && peek_i64(e, 16) == c && peek_i64(e, 24) == d { id = peek_i64(e, 32) - 1 }
+        h = (h + 1) % size
+    }
+}
+func k_q(x, s) (i) { i = int(floor(x * s + 0.5)) }
+
+// merge corners that lie in one cell of `cell` metres (0: only equal ones). Corners of one cell share a place; where the picture has a seam they stay
+// two points at that place, so no hole opens. Returns the triangles that are left
+func k_merge(cell) (left) {
+    v := k_g[0].v
+    uv := k_g[0].uv
+    n := len(v) / 3
+    size := n * 2 + 7
+    tab := alloc(size * 40)
+    tab2 := alloc(size * 40)
+    sum := alloc(n * 32)
+    place := alloc(n * 8)
+    s := 100000.0
+    us := 4096.0
+    if cell > 0.0 {
+        s = 1.0 / cell
+        us = 6.0
+    }
+    np := 0
+    i := 0
+    while i < n {
+        id, isnew := k_find(tab, size, k_q(v[i * 3], s), k_q(v[i * 3 + 1], s), k_q(v[i * 3 + 2], s), 0, np)
+        np = np + isnew
+        poke_i64(place, i * 8, id)
+        k := 0
+        while k < 3 {
+            poke_f64(sum + id * 32, k * 8, peek_f64(sum + id * 32, k * 8) + v[i * 3 + k])
+            k = k + 1
+        }
+        poke_f64(sum + id * 32, 24, peek_f64(sum + id * 32, 24) + 1.0)
+        i = i + 1
+    }
+    np = 0
+    i = 0
+    while i < n {
+        id := peek_i64(place, i * 8)
+        k := 0
+        while k < 3 {
+            poke_f64(k_pos + i * 24, k * 8, peek_f64(sum + id * 32, k * 8) / peek_f64(sum + id * 32, 24))
+            k = k + 1
+        }
+        pt, isnew := k_find(tab2, size, id, k_q(uv[i * 2], us), k_q(uv[i * 2 + 1], us), 1, np)
+        if isnew == 1 { poke_i64(k_first, pt * 8, i) }
+        np = np + isnew
+        poke_i64(k_id, i * 8, pt)
+        i = i + 1
+    }
+    k_np[0] = np
+    left = 0
+    i = 0
+    while i < n {
+        a := peek_i64(place, i * 8)
+        b := peek_i64(place, i * 8 + 8)
+        c := peek_i64(place, i * 8 + 16)
+        if a != b && b != c && a != c { left = left + 1 } else { poke_i64(k_id, i * 8, 0 - 1) }
+        i = i + 3
+    }
+    free(tab)
+    free(tab2)
+    free(sum)
+    free(place)
+}
+
+// picture number src of the file as it is (glb_load keeps only a small one)
+func k_picture(glb, src) (im) {
+    p, n := mmap_file(glb)
+    js := bytes_str(ptr_bytes(p + 20, u32at(p, 12)))
+    v := parse(js, GDoc{}).bufferViews[int(gnum(js, ".images[" + str(src) + "].bufferView", 0.0))]
+    im = png_decode(ptr_bytes(p + 28 + u32at(p, 12) + v.byteOffset, v.byteLength))
+    if im.w == 0 || im.w != im.h || (im.w & (im.w - 1)) != 0 { cli_fail(85, "invalid_value", "want a square PNG, its side a power of two", HINT()) }
+}
+
+// the lowest a point gets in the whole clip: there is the ground
+func k_low(p, at, np, nj, nk) (low) {
+    low = 1000000.0
+    k := 0
+    while k < nk {
+        i := 0
+        while i < np {
+            o := p + 32 + i * 40
+            h := 0.0
+            j := 0
+            while j < 4 {
+                m := at + (k * nj + peek_u8(o, 32 + j)) * 48
+                h = h + float(peek_u8(o, 36 + j)) / 255.0 * (peek_f32(m, 16) * peek_f32(o, 0) + peek_f32(m, 20) * peek_f32(o, 4) + peek_f32(m, 24) * peek_f32(o, 8) + peek_f32(m, 28))
+                j = j + 1
+            }
+            if h < low { low = h }
+            i = i + 1
+        }
+        k = k + 4
+    }
+}
+
+func pack(glb, out, side, tris) {
+    g := glb_load(glb)
+    if g.ok != 1 { cli_fail(92, "not_found", "no model in " + glb + " " + g.err, HINT()) }
+    if g.anim != 1 || len(g.imgs) == 0 { cli_fail(85, "invalid_value", "want a model with one skin, one clip and a picture", HINT()) }
+    k_g = append(k_g, g)
+    n := len(g.v) / 3
+    k_pos = alloc(n * 24)
+    k_id = alloc(n * 8 + 16)
+    k_first = alloc(n * 8)
+    left := k_merge(0.0)
+    if tris > 0 && left > tris {
+        // the cell size that leaves about as many
+        lo := 0.0
+        hi := (g.maxy - g.miny) / 4.0
+        i := 0
+        while i < 14 {
+            half := (lo + hi) * 0.5
+            left = k_merge(half)
+            if left > tris { lo = half } else { hi = half }
+            i = i + 1
+        }
+        left = k_merge(hi)
+    }
+    np := k_np[0]
+    im := k_picture(glb, g.srcs[0])
+    if side > im.w { side = im.w }
+    texb := 0
+    s := side
+    while s > 0 {
+        texb = texb + s * s * 4
+        s = s / 2
+    }
+    size := 32 + np * 40 + left * 12 + texb + g.nk * g.nj * 48
+    p := alloc(size)
+    for i, wd := range []int{827150403, np, left, g.nj, g.nk, side, 0, 0} { poke_i32(p, i * 4, wd) }
+    // normals: the sum over all triangles that meet in a place
+    nt := alloc((n * 2 + 7) * 40)
+    ns := alloc(n * 24)
+    nid := alloc(n * 8)
+    cnt := 0
+    pass := 0
+    while pass < 2 {
+        i := 0
+        while i < n {
+            if peek_i64(k_id, i / 3 * 24) >= 0 {
+                if pass == 0 {
+                    q := k_pos + i * 24
+                    id, isnew := k_find(nt, n * 2 + 7, k_q(peek_f64(q, 0), 200000.0), k_q(peek_f64(q, 8), 200000.0), k_q(peek_f64(q, 16), 200000.0), 0, cnt)
+                    cnt = cnt + isnew
+                    poke_i64(nid, i * 8, id)
+                } else if i % 3 == 0 {
+                    q := k_pos + i * 24
+                    ax := peek_f64(q, 24) - peek_f64(q, 0)
+                    ay := peek_f64(q, 32) - peek_f64(q, 8)
+                    az := peek_f64(q, 40) - peek_f64(q, 16)
+                    bx := peek_f64(q, 48) - peek_f64(q, 0)
+                    by := peek_f64(q, 56) - peek_f64(q, 8)
+                    bz := peek_f64(q, 64) - peek_f64(q, 16)
+                    k := 0
+                    while k < 3 {
+                        e := ns + peek_i64(nid, (i + k) * 8) * 24
+                        poke_f64(e, 0, peek_f64(e, 0) + ay * bz - az * by)
+                        poke_f64(e, 8, peek_f64(e, 8) + az * bx - ax * bz)
+                        poke_f64(e, 16, peek_f64(e, 16) + ax * by - ay * bx)
+                        k = k + 1
+                    }
+                }
+            }
+            i = i + 1
+        }
+        pass = pass + 1
+    }
+    i := 0
+    while i < np {
+        c := peek_i64(k_first, i * 8)
+        o := p + 32 + i * 40
+        k := 0
+        while k < 3 {
+            poke_f32(o, k * 4, peek_f64(k_pos + c * 24, k * 8))
+            k = k + 1
+        }
+        e := ns + peek_i64(nid, c * 8) * 24
+        l := sqrt(peek_f64(e, 0) * peek_f64(e, 0) + peek_f64(e, 8) * peek_f64(e, 8) + peek_f64(e, 16) * peek_f64(e, 16))
+        if l == 0.0 { l = 1.0 }
+        k = 0
+        while k < 3 {
+            poke_f32(o, 12 + k * 4, peek_f64(e, k * 8) / l)
+            k = k + 1
+        }
+        poke_f32(o, 24, g.uv[c * 2])
+        poke_f32(o, 28, g.uv[c * 2 + 1])
+        // bones, largest first, bytes that add up to 255
+        w := []float{g.wt[c * 4], g.wt[c * 4 + 1], g.wt[c * 4 + 2], g.wt[c * 4 + 3]}
+        j := []int{g.jn[c * 4], g.jn[c * 4 + 1], g.jn[c * 4 + 2], g.jn[c * 4 + 3]}
+        all := w[0] + w[1] + w[2] + w[3]
+        rest := 255
+        k = 0
+        while k < 4 {
+            m := k
+            q := k + 1
+            while q < 4 {
+                if w[q] > w[m] { m = q }
+                q = q + 1
+            }
+            tw := w[k]
+            tj := j[k]
+            w[k] = w[m]
+            j[k] = j[m]
+            w[m] = tw
+            j[m] = tj
+            b := int(w[k] / all * 255.0 + 0.5)
+            if b > rest { b = rest }
+            poke_u8(o, 32 + k, j[k])
+            poke_u8(o, 36 + k, b)
+            rest = rest - b
+            k = k + 1
+        }
+        poke_u8(o, 36, peek_u8(o, 36) + rest)
+        i = i + 1
+    }
+    at := p + 32 + np * 40
+    i = 0
+    while i < n {
+        if peek_i64(k_id, i * 8) >= 0 {
+            poke_i32(at, 0, peek_i64(k_id, i * 8))
+            poke_i32(at, 4, peek_i64(k_id, i * 8 + 8))
+            poke_i32(at, 8, peek_i64(k_id, i * 8 + 16))
+            at = at + 12
+        }
+        i = i + 3
+    }
+    // the picture: means of blocks, then halves
+    f := im.w / side
+    y := 0
+    while y < side {
+        x := 0
+        while x < side {
+            r := 0
+            gr := 0
+            b := 0
+            i = 0
+            while i < f * f {
+                c := im.px[(y * f + i / f) * im.w + x * f + i % f]
+                r = r + ((c >> 16) & 255)
+                gr = gr + ((c >> 8) & 255)
+                b = b + (c & 255)
+                i = i + 1
+            }
+            q := at + (y * side + x) * 4
+            poke_u8(q, 0, r / (f * f))
+            poke_u8(q, 1, gr / (f * f))
+            poke_u8(q, 2, b / (f * f))
+            poke_u8(q, 3, 255)
+            x = x + 1
+        }
+        y = y + 1
+    }
+    at = halves(at, side)
+    k := 0
+    while k < g.nk {
+        arena {
+            sm := pose_mats(g, g.times[k] * 0.99999)
+            for n12, x12 := range sm { poke_f32(at + k * g.nj * 48, n12 * 4, x12) }
+        }
+        k = k + 1
+    }
+    poke_f32(p, 24, k_low(p, at, np, g.nj, g.nk))
+    if write_file_bytes(out, ptr_bytes(p, size)) < 0 { cli_fail(92, "not_found", "cannot write " + out, HINT()) }
+    println("{\"ok\":true,\"out\":" + json(out) + ",\"points\":" + str(np) + ",\"triangles\":" + str(left) + ",\"bones\":" + str(g.nj) + ",\"frames\":" + str(g.nk) + ",\"picture\":" + str(side) + ",\"bytes\":" + str(size) + "}")
+}

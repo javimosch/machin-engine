@@ -47,3 +47,5 @@ play-trace.csv
 /patch-walk
 /patch-walk.exe
 /patch-walk.d/
+/examples/cpumesh/cpumesh
+*.cpm

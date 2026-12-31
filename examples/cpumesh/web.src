@@ -1,0 +1,17 @@
+// cpumesh in a page: what web.js calls
+var w_model = 0
+export func web_model(p, n) (ok) {
+    ok = 0
+    if n > 32 && peek_i32(p, 0) == 827150403 {
+        w_model = p
+        scene_start()
+        ok = 1
+    }
+}
+// rows y0 to y1 of one picture; returns the triangles given
+export func web_draw(w, h, y0, y1, ms, people) (n) {
+    c_size(w, h, y0, y1)
+    scene_draw(w_model, ms, people)
+    n = c_n[0]
+}
+export func web_frame() (p) { p = c_px }

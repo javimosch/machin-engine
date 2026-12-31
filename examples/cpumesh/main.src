@@ -1,0 +1,70 @@
+// cpumesh, native: pack a model, take a picture, measure (docs/CPU-MESH.md)
+func VERSION() (v) { v = "0.1.0" }
+func HINT() (h) { h = "cpumesh help-json" }
+func model_open(path) (p) {
+    p, n := mmap_file(path)
+    if n < 32 || peek_i32(p, 0) != 827150403 { cli_fail(92, "not_found", "no packed model: " + path, HINT()) }
+}
+func main() {
+    a := args()
+    o := []int{844, 390, 2, 1000, 0, 512, 200}
+    w := []string{}
+    i := 2
+    while i < len(a) {
+        k := 0 - 1
+        for j, n := range []string{"--width", "--height", "--people", "--ms", "--tris", "--side", "--pictures"} { if a[i] == n { k = j } }
+        if k >= 0 {
+            if i + 1 >= len(a) { cli_fail(82, "missing_argument", "missing value for " + a[i], HINT()) }
+            i = i + 1
+            o[k] = parse_int(a[i])
+        } else if len(a[i]) > 0 && a[i][0:1] == "-" { cli_fail(80, "invalid_argument", "unknown argument: " + a[i], HINT()) } else { w = append(w, a[i]) }
+        i = i + 1
+    }
+    v := ""
+    if len(a) > 1 { v = a[1] }
+    if o[0] < 16 || o[0] > 4096 || o[1] < 16 || o[1] > 4096 || o[2] < 0 || o[2] > 24 || o[3] < 0 || o[4] < 0 || o[5] < 1 || o[5] > 2048 || (o[5] & (o[5] - 1)) != 0 || o[6] < 1 { cli_fail(85, "invalid_value", "a number is out of range (--side is a power of two)", HINT()) }
+    if v == "pack" || v == "shot" { if len(w) != 2 { cli_fail(82, "missing_argument", "want two files: in, out", HINT()) } }
+    if v == "bench" && len(w) != 1 { cli_fail(82, "missing_argument", "want a packed model", HINT()) }
+    if v == "pack" { pack(w[0], w[1], o[5], o[4]) }
+    else if v == "shot" || v == "bench" {
+        p := model_open(w[0])
+        scene_start()
+        c_size(o[0], o[1], 0, o[1])
+        scene_draw(p, o[3], o[2])
+        if v == "shot" {
+            px := make([]int, c_w * c_h)
+            for q := range px {
+                e := peek_i32(c_px, q * 4)
+                px[q] = ((e & 255) << 16) | (e & 65280) | ((e >> 16) & 255)
+            }
+            if write_file_bytes(w[1], png_bytes(c_w, c_h, px)) < 0 { cli_fail(92, "not_found", "cannot write " + w[1], HINT()) }
+            println("{\"ok\":true,\"hash\":\"" + pic_hash() + "\",\"triangles\":" + str(c_n[0]) + ",\"drawn\":" + str(c_n[1]) + ",\"points\":" + str(c_n[2]) + "}")
+        } else {
+            t0 := now_ms()
+            q := 0
+            while q < o[6] {
+                scene_draw(p, q * 33, o[2])
+                q = q + 1
+            }
+            t1 := now_ms()
+            given := c_n[0]
+            q = 0
+            while q < o[6] {                 // one person's bones and points alone
+                c_begin()
+                c_pose(p, 0.0, 5.0, 0.0, float(q), 1.0)
+                q = q + 1
+            }
+            t2 := now_ms()
+            println("{\"ok\":true,\"width\":" + str(c_w) + ",\"height\":" + str(c_h) + ",\"people\":" + str(o[2]) + ",\"triangles\":" + str(given) + ",\"ms_a_picture\":" + str(float(t1 - t0) / float(o[6])) + ",\"ms_bones_and_points_of_one\":" + str(float(t2 - t1) / float(o[6])) + "}")
+        }
+    }
+    else if v == "help-json" || v == "help" || v == "--help" || v == "-h" || v == "--help-json" {
+        s := "{\"version\":\"" + VERSION() + "\",\"tool\":\"cpumesh\",\"output\":\"json\",\"commands\":{"
+        s = s + "\"pack\":{\"args\":[\"MODEL.glb\",\"OUT.cpm\"],\"flags\":[\"--side N\",\"--tris N\"],\"auth\":false,\"desc\":\"a skinned, textured model with one clip as the renderer reads it; --tris: with fewer triangles\"},"
+        s = s + "\"shot\":{\"args\":[\"MODEL.cpm\",\"OUT.png\"],\"flags\":[\"--width N\",\"--height N\",\"--people N\",\"--ms N\"],\"auth\":false,\"desc\":\"one picture and its hash\"},"
+        s = s + "\"bench\":{\"args\":[\"MODEL.cpm\"],\"flags\":[\"--width N\",\"--height N\",\"--people N\",\"--pictures N\"],\"auth\":false,\"desc\":\"what a picture costs on one core\"},"
+        println(s + "\"help-json\":{\"args\":[],\"flags\":[],\"auth\":false,\"desc\":\"this catalog\"}},\"exit_codes\":{\"0\":\"ok\",\"80\":\"bad arguments\",\"82\":\"missing argument\",\"85\":\"bad value\",\"92\":\"not found\"}}")
+    }
+    else if v == "" { cli_fail(82, "missing_argument", "no command", HINT()) }
+    else { cli_fail(80, "unknown_command", "unknown command: " + v, HINT()) }
+}

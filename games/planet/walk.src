@@ -1,0 +1,219 @@
+// the walker of the procedural worlds: trunks, cacti and big boulders are solid (you slide around them), water is not a floor (you wade, then swim).
+// The solids come from the function that places the plants (cell_plant), so they are where the picture shows them.
+// Flying above a plant passes over it; crowns, bushes and small stones do not stop anybody.
+func EYE() (h) { h = 1.8 }                // eye above the ground
+func SWIM() (h) { h = 0.35 }              // eye above the water
+func ONFOOT() (h) { h = 2.5 }             // below this height the visitor is on foot, above it he flies
+func BODY() (r) { r = 0.35 }
+
+var g_wkk = []int{0, 0, 0 - 1, 0, 0}      // the solids below are for this world, seed, face and cell
+var g_wkn = []int{0}
+var g_wks = make([]float, 9 * 5)          // direction (3), radius, height
+
+// the solid plants of the cell under u and its eight neighbours (not across the edge of a cube face)
+func walk_solids(u) {
+    f := face_of(u)
+    n := 1 << TLV()
+    cx := int((f.a + 1.0) * 0.5 * float(n))
+    cz := int((f.b + 1.0) * 0.5 * float(n))
+    if g_wkk[0] == g_wk[0] && g_wkk[1] == g_wseed[0] && g_wkk[2] == f.face && g_wkk[3] == cx && g_wkk[4] == cz { return }
+    g_wkk[0] = g_wk[0]
+    g_wkk[1] = g_wseed[0]
+    g_wkk[2] = f.face
+    g_wkk[3] = cx
+    g_wkk[4] = cz
+    g_wkn[0] = 0
+    tc := world_temp(u, 0.0)
+    mc := world_moist(u)
+    q := 0
+    while q < 9 {
+        x := cx + q % 3 - 1
+        z := cz + q / 3 - 1
+        q = q + 1
+        if x >= 0 && z >= 0 && x < n && z < n {
+            p := cell_plant(f.face, x, z, tc, mc)
+            r := 0.0
+            top := p.ht
+            if p.kind >= 1 && p.kind <= 5 { r = p.ht * 0.018 + 0.04 }
+            if p.kind == 7 { r = p.ht * 0.075 }
+            if p.kind == 8 && p.ht > 0.9 {
+                r = p.ht * 0.72
+                top = p.ht * 0.7
+            }
+            if r > 0.0 {
+                k := g_wkn[0] * 5
+                d := face_dir(f.face, p.pa, p.pb)
+                g_wks[k] = d.x
+                g_wks[k + 1] = d.y
+                g_wks[k + 2] = d.z
+                g_wks[k + 3] = r
+                g_wks[k + 4] = top
+                g_wkn[0] = g_wkn[0] + 1
+            }
+        }
+    }
+}
+
+// how deep u is inside the nearest solid for a body of radius b with its feet at height `feet` (<= 0: free), and the way out
+func walk_inside(u, b, feet) (deep, out) {
+    deep = 0.0 - 1.0e9
+    out = u
+    walk_solids(u)
+    k := 0
+    while k < g_wkn[0] {
+        o := k * 5
+        k = k + 1
+        if feet < g_wks[o + 4] {
+            d := vmul(V3{u.x - g_wks[o], u.y - g_wks[o + 1], u.z - g_wks[o + 2]}, PR())
+            l := vlen(d)
+            r := g_wks[o + 3] + b
+            if r - l > deep {
+                deep = r - l
+                if l > 0.001 { out = vnorm(vadd(vmul(u, PR()), vmul(d, (r - l + 0.002) / l))) }
+            }
+        }
+    }
+}
+
+// depth of the water at u in metres (0: dry). The bed of lakes and rivers is not known: they count as deep
+func walk_water(u) (d) {
+    s := world_at(u, 0.6)
+    d = 0.0
+    if s.h < 0.0 { d = 0.0 - s.h }
+    if s.w == 1 { d = 9.0 }
+}
+
+// one step from u towards v (directions), eye at height h: where the walker really gets
+func walk_to(u, v, h) (r) {
+    r = v
+    if h > 32.0 { return }
+    mv := vmul(vsub(v, u), PR())
+    if h < ONFOOT() && walk_water(u) > 1.2 { mv = vmul(mv, 0.4) }
+    // short steps, or a fast one jumps over a trunk
+    n := int(vlen(mv) / 0.25) + 1
+    mv = vmul(mv, 1.0 / float(n))
+    feet := fmax(h - 1.6, 0.0)
+    r = u
+    i := 0
+    while i < n {
+        p := vnorm(vadd(vmul(r, PR()), mv))
+        deep, out := walk_inside(p, BODY(), feet)
+        if deep > 0.0 {
+            p = out
+            deep, out = walk_inside(p, BODY(), feet)
+            // wedged between two: stay, unless this step started inside
+            if deep > 0.0 {
+                was, o2 := walk_inside(r, BODY(), feet)
+                if was <= 0.0 { p = r } else { p = out }
+            }
+        }
+        r = p
+        i = i + 1
+    }
+}
+
+// the height of the eye after dt seconds at u: on foot it goes to eye height on land, down into the water, unless the visitor is changing it (upv)
+func walk_eye(u, h, upv, dt) (r) {
+    r = h
+    if h >= ONFOOT() || upv != 0.0 { return }
+    want := fmax(EYE() - walk_water(u), SWIM())
+    if want == EYE() && h > want { return }
+    s := 1.6 * dt
+    r = h + fcl(want - h, 0.0 - s, s)
+}
+
+// ---- checks (planet walk-check): walks through a forest and into the water; the drawn bark must belong to a trunk that is solid
+func walk_dir(u, an) (d) {
+    ref := V3{0.0, 1.0, 0.0}
+    if fabs(u.y) > 0.999 { ref = V3{1.0, 0.0, 0.0} }
+    e := vnorm(vcross(ref, u))
+    d = vadd(vmul(e, sin(an)), vmul(vcross(u, e), cos(an)))
+}
+func walk_check(f, w, h) (s) {
+    b := world_place(1, 0)
+    // bark splats near the eye, low on the stem (bushes have a few at the root, which are not solid): is there a solid?
+    sv := splat_frame(sphere_cam(b.u.x, b.u.y, b.u.z, EYE(), b.yaw, 0.0), f, w, h)
+    bark := 0
+    stray := 0
+    i := STB()
+    while i < STB() + g_nbrick[0] * TSLOT() {
+        if g_r[i] > 0.0 && (int(g_c[i * 3]) & 7) == LK_BARK() {
+            p := V3{g_p[i * 3], g_p[i * 3 + 1], g_p[i * 3 + 2]}
+            pu := vnorm(p)
+            up := vlen(p) - PR() - world_height(pu, 0.2)
+            if vlen(vsub(pu, b.u)) * PR() < 60.0 && up > 0.15 && up < 1.5 {
+                bark = bark + 1
+                deep, o := walk_inside(pu, 0.25, 0.0)
+                if deep < 0.0 { stray = stray + 1 }
+            }
+        }
+        i = i + 1
+    }
+    // 48 straight walks of one minute out of the same place, running
+    touched := 0
+    inside := 0
+    got := 0.0
+    q := 0
+    while q < 48 {
+        u := b.u
+        an := float(q) * 0.1309
+        n := 0
+        while n < 300 {
+            v := vnorm(vadd(vmul(u, PR()), vmul(walk_dir(u, an), 3.2)))
+            r := walk_to(u, v, EYE())
+            if vlen(vsub(r, v)) * PR() > 0.01 { touched = touched + 1 }
+            deep, o2 := walk_inside(r, BODY() - 0.003, 0.0)
+            if deep > 0.0 { inside = inside + 1 }
+            u = r
+            n = n + 1
+        }
+        got = got + vlen(vsub(u, b.u)) * PR() / 48.0
+        q = q + 1
+    }
+    s = "bark=" + str(bark) + " stray=" + str(stray) + " touched=" + str(touched) + " inside=" + str(inside) + " mean_way_m=" + str(int(got)) + " of 960"
+    // coast (2), lake (3) and river (6): to the water, a while in it, and back
+    k := 0
+    while k < 3 {
+        kind := []int{2, 3, 6}[k]
+        k = k + 1
+        c := world_place(kind, 0)
+        wet := 0
+        an := 0.0
+        best := 1.0e9
+        q = 0
+        while q < 32 {
+            m := 1
+            while m < 1500 && float(m) < best {
+                t := vnorm(vadd(vmul(c.u, PR()), vmul(walk_dir(c.u, float(q) * 0.19635), float(m) * 4.0)))
+                if walk_water(t) > 1.6 {
+                    best = float(m)
+                    an = float(q) * 0.19635
+                }
+                m = m + 1
+            }
+            q = q + 1
+        }
+        if c.ok == 1 && best < 1.0e9 {
+            u := vnorm(vadd(vmul(c.u, PR()), vmul(walk_dir(c.u, an), best * 4.0)))
+            eye := EYE()
+            n := 0
+            while n < 60 {
+                eye = walk_eye(u, eye, 0.0, 0.05)
+                n = n + 1
+            }
+            s = s + "  " + place_name(kind) + ": in_water=" + str(int(eye * 100.0 + 0.5)) + "cm"
+            // back the way he came until it is dry
+            n = 0
+            while n < 12000 && walk_water(u) > 0.0 {
+                u = walk_to(u, vnorm(vadd(vmul(u, PR()), vmul(walk_dir(u, an), 0.0 - 0.5))), eye)
+                n = n + 1
+            }
+            m := 0
+            while m < 60 {
+                eye = walk_eye(u, eye, 0.0, 0.05)
+                m = m + 1
+            }
+            s = s + " ashore=" + str(int(eye * 100.0 + 0.5)) + "cm"
+        }
+    }
+}

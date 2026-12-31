@@ -25,6 +25,10 @@ Whole planets from a kind and a seed, with no downloaded data. The default plane
 - Cost of the rivers: about 1 s when a world is first used (0.4 s -> 1.5 s with its lakes), 145 MB; pictures as fast as before once cached, new terrain
   up to 1.4 times slower in the mountains.
 - Not physical: no erosion simulation, no brooks closer than ~40 km, a river may cross a ridge in a gorge; no moon, no seasons.
+- **The walker** (`walk.src`): below 2.5 m you are on foot. Trunks, cacti and boulders above 90 cm are solid and you slide around them (also when flying
+  low, below their top); bushes, crowns and small stones are not. Water is no floor: in the sea you wade by its real depth and then swim, eye 35 cm above
+  the surface, at 40% of the speed; the bed of lakes and rivers is not known, so they are deep at once. Not done: steep slopes do not stop you; a
+  trunk in the next cell across an edge of a cube face is not seen. `planet walk-check --world K --seed N` walks and compares with the drawn bark.
 - **The sun** (`sun.src`) goes around once a day: `--hour 17.6` = local solar time at the place. In the app J / L = earlier / later, K = it moves or
   stands (`--day M`: a day in M minutes, 12 if not given; `--hour H`), in the page the same keys and a button. Light, sky, water and clouds follow it per
   pixel; the cast shadows are in the bricks, and those more than 2 degrees (8 minutes) behind are made anew, 6 per frame at `--budget 16`, so they creep

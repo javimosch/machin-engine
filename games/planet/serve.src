@@ -211,6 +211,7 @@ func sv_advance(b, dt, fw, sd, upv, run, dyaw, dpit) {
     rgv := vcross(hvv, u)
     mv := vadd(vmul(hvv, fw * v * dt), vmul(rgv, sd * v * dt))
     ng := vnorm(vadd(vmul(u, PR()), mv))
+    if g_wk[0] > 0 { ng = walk_to(u, ng, agm) }
     gx = int(ng.x * PR() * 1000.0)
     gy = int(ng.y * PR() * 1000.0)
     gz = int(ng.z * PR() * 1000.0)
@@ -218,6 +219,7 @@ func sv_advance(b, dt, fw, sd, upv, run, dyaw, dpit) {
     if rate < 3.0 { rate = 3.0 }
     if run > 1.0 { rate = rate * 3.0 }
     ag = ag + int(upv * rate * dt * 1000.0)
+    if g_wk[0] > 0 { ag = int(walk_eye(ng, float(ag) / 1000.0, upv, dt) * 1000.0 + 0.5) }
     if ag < 300 { ag = 300 }
     if ag > 12000000000 { ag = 12000000000 }
     g_sv_st[b] = gx

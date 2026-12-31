@@ -6,7 +6,7 @@ cd "$(dirname "$0")/.."
 D=$(mktemp -d "${TMPDIR:-/tmp}/worlds.XXXXXX"); srv=; trap '[ -n "$srv" ] && kill $srv 2>/dev/null; rm -rf "$D"' EXIT; trap 'exit 1' TERM INT
 CORE="engine/06_util.src engine/10_png.src engine/20_soft.src engine/104_font.src engine/splat/00_base.src engine/splat/10_pool.src engine/splat/20_draw.src engine/splat/30_trace.src"
 P=games/planet
-machin encode $CORE $P/planet.src $P/chart.src $P/cube.src $P/trees.src $P/sun.src $P/worlds_hooks.src $P/worlds.src $P/rivers.src $P/real.src $P/earth.src $P/serve.src $P/cli.src > "$D/w.mfl" || exit 1
+machin encode $CORE $P/planet.src $P/chart.src $P/cube.src $P/trees.src $P/sun.src $P/worlds_hooks.src $P/worlds.src $P/rivers.src $P/walk.src $P/real.src $P/earth.src $P/serve.src $P/cli.src > "$D/w.mfl" || exit 1
 # ./planet is used as it is when it is newer than every source; the bounds-checked copy is always built
 cp "$D/w.mfl" "$D/s.mfl"
 if [ -x planet ] && [ -z "$(find $CORE $P/*.src -newer planet)" ]; then cp planet "$D/fast"
@@ -38,6 +38,10 @@ sun() { timeout 60 "$D/$1" orbit-view --threads 3 --world $2 --seed 1 --place $3
 sun fast earth 0 420 17.6 u1 & sun fast earth 0 420 17.6 u2 --from-hour 9 & sun safe jungle 1 30 6.6 u3 --from-hour 23 & sun fast jungle 1 30 6.6 u4 & wait
 [ -n "$(hash "$D/u1")" ] && [ "$(hash "$D/u1")" = "$(hash "$D/u2")" ] && ok "evening after a morning = evening" || bad "moved sun: $(hash "$D/u1") $(hash "$D/u2")"
 [ -n "$(hash "$D/u3")" ] && [ "$(hash "$D/u3")" = "$(hash "$D/u4")" ] && ok "sunrise after a night, bounds-checked = sunrise" || bad "moved sun: $(tail -1 "$D/u3") $(hash "$D/u4")"
+# the walker: every trunk that is drawn is solid, nobody ends inside one, water is waded and swum (eye 35 cm above it), 1.80 m again ashore
+walk() { r=$(timeout 60 "$D/$1" walk-check --world $2 --seed 1 --threads 2 2>&1 | tail -1); case "$r" in
+  "bark="[1-9]*" stray=0 touched="[1-9]*" inside=0 "*) [ "$(echo "$r" | grep -o 'in_water=35cm ashore=180cm' | wc -l)" = 3 ] && ok "$2 walker: $r" || bad "$2 walker, water: $r" ;; *) bad "$2 walker: $r" ;; esac; }
+walk safe earth & walk fast jungle & walk fast ice & walk fast dry & wait
 # rivers: water only falls, joins without a step, reaches the sea
 for k in earth dry ice jungle; do (r=$("$D/$([ $k = earth ] && echo safe || echo fast)" world-check --world $k --seed 3 2>&1); case "$r" in *" mouths="[1-9]*" rises=0 steps=0") ok "$k rivers: $r" ;; *) bad "$k rivers: $r" ;; esac) & done; wait $!; sleep 0.1; wait
 # two sessions of a server walk through ten worlds (more than the eight slots)

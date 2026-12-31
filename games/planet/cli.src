@@ -408,6 +408,14 @@ func main() {
         println(river_check())
         return
     }
+    if verb == "walk-check" {
+        chart_init()
+        g_mode[0] = 1
+        g_thr[0] = parse_int(popt(a, "--threads", "1"))
+        world_use(world_kind(popt(a, "--world", "earth")), parse_int(popt(a, "--seed", "1")))
+        println(walk_check(f, w, h))
+        return
+    }
     if verb == "orbit-view" {
         chart_init()
         g_mode[0] = 1

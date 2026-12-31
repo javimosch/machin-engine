@@ -1,6 +1,6 @@
 # Roadmap
 
-Status as of 2026-12-28. Each stage ends with tests, goldens and a frame-time check. Order is intent, not a promise.
+Status as of 2026-12-31. Each stage ends with tests, goldens and a frame-time check. Order is intent, not a promise.
 
 ## Done
 - **Engine seed:** software 3D, replay/verify/golden/explain/swarm, parallel renderers, serve-path hash test.
@@ -16,6 +16,15 @@ Status as of 2026-12-28. Each stage ends with tests, goldens and a frame-time ch
 - **FSR:** optional header for Vulkan renderers (Windows).
 - **Vulkan stills:** `tools/still` runs a compute shader over a snapshot.
 - **Phone check:** `eng phone` times a web build at a phone's size.
+- **Splat planet** (CPU only): a planet from orbit to eye height without a mode switch, `games/planet` on `engine/splat`.
+- **Procedural worlds:** four kinds from a seed, with climate, plants, lakes, rivers that join and reach the sea, a sun that moves, and a walker who meets
+  solid trunks and swims ([README](../games/planet/README.md)).
+- **Streaming server:** the planet drawn on a server and played in a phone or desktop browser.
+- **Starter** (`starter/`): the smallest complete game, with journal, replay and hash; one command each for native, a static web page (wasm) and a
+  Windows window, all with the same hash. Software renderer.
+- **Slides example** (`examples/slides`): a deck from one text file, same three builds.
+- **For newcomers and agents:** `llms.txt`, [WORKFLOWS.md](WORKFLOWS.md) with recipes tested on a fresh clone, `tools/doctor.sh` with pinned install commands.
+  Tested from an empty home without a compiler, and by fresh agents who had only the repo link.
 
 ## Now: everything reusable lives in ME
 The goal: any codebase that builds on ME reuses its features, and the line between engine and game is clear.
@@ -25,7 +34,7 @@ The goal: any codebase that builds on ME reuses its features, and the line betwe
 1. **Raster layer** (Vulkan), with an example of ME's own. A first version is in (`engine/vk/gp.h`, [RASTER.md](RASTER.md)); not yet proven on a real card by a game.
 2. **A small library that knows nothing of game state:** run-length input journal, state hash, test runner (record, replay against pinned results, many seeded runs). Journal, state-hash folding and record/replay are in (`engine/07_journal.src`, [JOURNAL.md](JOURNAL.md)), used by both of ME's games; many seeded runs are still the alley demo's own.
 3. **What games share:** mesh kit and light baking with its packed format; window, start-up, pause and settings pages, key handling; screenshot and film modes; on-screen text; sound; effects; browser test and packing tools.
-4. **One command each for a desktop and a web build** (owner, 2026-12-28). A first version exists inside a game built on ME and has replayed its pinned runs in wasm. In order:
+4. **One command each for a desktop and a web build** (owner, 2026-12-28). For the software renderer this is done (starter, slides). For games on the graphics card a first version exists inside a game built on ME and has replayed its pinned runs in wasm. In order:
    1. One set of drawing calls with two back ends, Vulkan (the raster layer) and WebGL2; shaders written once and translated by a tool.
    2. One start, pause and settings page and window: keys, touch controls, the sound mixer (which runs unchanged in wasm).
    3. One small manifest per game: name, sources, shaders, shapes, keys, words.
@@ -43,7 +52,12 @@ How a game adopts it: at the start of a new piece of work, never in the middle o
 5. Soldier-specific model and clips (idle, aim, run, crouch).
 6. Per-system timings for the flight game, and text checks for games other than flight.
 
+## Elsewhere, or waiting
+- The orbit spike, a game built on the splat renderer and the worlds, lives in a separate private repo; ME keeps only the generic parts.
+- Character animation waits for the tools that make the clips.
+
 ## Then
+- **Worlds:** steep slopes that stop the walker, depth in lakes and rivers, quicker bricks when moving fast.
 - **World from terroir data** behind `tr_height`, with the procedural generator as detail/fallback.
 - **Layering:** move replay/hash helpers to `engine/`, split `Ship` into world state and player state, then decide on two repos.
 - **Hot reload** of scenarios and scripts with the journal still replaying.

@@ -1,7 +1,7 @@
 # machin-engine
 > A deterministic game engine in machin (MFL), a language that compiles through C to one native program. Made so that an AI agent can change a game cheaply: the game runs without a screen and answers in text, a recording replays exactly, pictures are only for how it looks. The renderers run on the processor; no graphics card is needed.
 
-Start here: `tools/doctor.sh` says what this computer lacks. Then `cd starter && ./build.sh && ./test.sh` (needs only machin and a C compiler, 15 s).
+Start here: `git clone https://github.com/javimosch/machin-engine && cd machin-engine && tools/doctor.sh` says what this computer lacks and prints the exact install commands (machin, C compiler, zig; also a way without root). Paste them, run it again until it says `ready`; a new shell needs `export PATH="$HOME/.local/bin:$PATH"` again. Then `cd starter && ./build.sh && ./test.sh` (needs only machin and a C compiler, 25 s; with zig it also tests the web page and the Windows build).
 
 - [starter/README.md](starter/README.md): the smallest complete game, to copy; how to change the scene, add an entity, add a control
 - [examples/slides/README.md](examples/slides/README.md): a presentation from one text file, as one web page

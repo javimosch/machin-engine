@@ -13,7 +13,9 @@ First, once:
     ...
     ready: cd starter && ./build.sh && ./starter serve
 
-It changes nothing and names a fix for each thing that is missing. `MISSING` stops everything; `lacks` stops only the part it names.
+It changes nothing and prints a fix for each thing that is missing: a command to paste. `MISSING` stops everything; `lacks` stops only the part it names.
+machin and zig go into `~/.local` without root, in the tested versions (machin 0.153.0, zig 0.16.0), checked by SHA-256. No root and no C compiler: install zig,
+run doctor again, and it prints the line that makes zig the C compiler. A new shell needs `export PATH="$HOME/.local/bin:$PATH"` again.
 
 | Part | Needs besides machin and a C compiler | Build | Memory |
 | --- | --- | --- | --- |
@@ -67,7 +69,7 @@ Chrome's own; leave it out for pages that are not yours):
 
 | It says | Do |
 | --- | --- |
-| `zig is not on PATH` (exit 92) | get zig from https://ziglang.org/download/ and put it on PATH |
+| `zig is not on PATH` (exit 92) | `tools/doctor.sh` prints the command that installs zig |
 | the page shows `the scene line 7: unknown word ...` | line 7 of the level is wrong; the page and `scene.txt` have the same line numbers |
 | `no line <script id="source"> in page.html` (exit 85) | that line must stay in `page.html`: what follows it is replaced in the web build |
 | a blank page | open the browser's console: a stop of the program is written there. Build with `./build.sh --safe` and play the recording: it names the reason |
@@ -103,7 +105,7 @@ The presentation of card 8 becomes such a program with `./build.sh app` in `exam
 
 | It says | Do |
 | --- | --- |
-| `zig failed: exec: "zig": executable file not found in $PATH` | get zig from https://ziglang.org/download/ and put it on PATH |
+| `zig failed: exec: "zig": executable file not found in $PATH` | `tools/doctor.sh` prints the command that installs zig |
 | the window closes at once | start it in a command window: it prints why. Mostly `cannot read scene.txt`: that file belongs beside the exe |
 | `fatal error: 'win_shim.h' file not found` in your own build | add `--cflags "-I/path/to/machin-engine/engine/winapp"`, or build in the root of the clone |
 

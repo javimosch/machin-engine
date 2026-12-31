@@ -30,7 +30,7 @@ With machin and a C compiler only, 2 seconds to build, no Jolt, no graphics card
 Needs machin >= 0.153 on PATH, a C/C++ compiler, cmake, git, curl, python3 and the zlib and OpenSSL headers. On Debian or Ubuntu:
 
     sudo apt install build-essential cmake git curl python3 zlib1g-dev libssl-dev
-    curl -fsSL https://raw.githubusercontent.com/javimosch/machin/main/install.sh | sh
+    tools/doctor.sh                          # prints the command that installs machin (pinned version, SHA-256), and the one for zig
     export PATH="$HOME/.local/bin:$PATH"     # where the installer puts machin
 
     git clone https://github.com/javimosch/machin-engine && cd machin-engine

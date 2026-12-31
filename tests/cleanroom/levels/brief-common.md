@@ -1,0 +1,5 @@
+You are on a small virtual machine that shares its CPU with someone's laptop and is sensitive to CPU load: keep heavy jobs to 2 cores and run one at a time. For anything that needs a GPU, or a lot of CPU, use a free Google Colab T4 with the `colab` command, which is already signed in (`colab --help`; `colab new -s NAME --gpu T4`; stop your session with `colab stop -s NAME` when done; T4 only, no paid GPU).
+
+This machine is throwaway and you may install what you need (sudo works without a password). Work only from the public repository https://github.com/javimosch/machin-engine and what it links to. Do not push, open issues or publish anything.
+
+Put your results in /out. You have one hour, after which you are stopped without warning: create /out/REPORT.md at the start and add to it after every step. It must hold: the result (done or stuck), each step with the time it took, every place where the documentation was missing, wrong or forced you to guess, anything you had to ask a human for, and whether you used the T4.

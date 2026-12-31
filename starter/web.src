@@ -1,0 +1,52 @@
+// The web build: the whole game inside the page, no server. web.js calls these functions; the rest is the same code as in ./starter.
+// Text goes in and out as pointers (engine/web/web.src). What a call makes is freed at the end of its arena.
+var g_play = []int{}              // the words of a recording that is being shown; empty: a live game
+
+export func web_init(p) (err) {
+    err = scene_read(ptr_str(p), "the scene")
+    if err == "" { new_game() }
+}
+
+export func web_new() {
+    g_play = []int{}
+    new_game()
+}
+
+export func web_demo(on) { g_demo = on }
+
+export func web_step(k) {
+    if len(g_play) > 0 {
+        // a recording stops where it ends
+        if g_s[TICK()] < len(g_play) { arena { sim_step(g_play[g_s[TICK()]]) } }
+        return
+    }
+    arena { live_step(k & K_ALL()) }
+}
+
+export func web_frame() (p) {
+    arena {
+        note := ""
+        if g_demo == 1 { note = "DEMO" }
+        if len(g_play) > 0 { note = "REPLAY" }
+        picture(note)
+        web_show(g_fb.px, W() * H())
+    }
+    p = g_web
+}
+
+export func web_state() (s) { s = sim_text() }
+export func web_over() (v) { v = g_s[OVER()] }
+export func web_rec() (s) { s = recording_now() }
+
+// a recording: is it the same game here? Then it is shown from the start
+export func web_replay(p) (s) {
+    j := jn_parse(ptr_str(p))
+    if len(j.err) > 0 || jn_head(j, "game") != "starter" || len(j.bits) == 0 { return "not a recording of this game" }
+    if jn_head(j, "scene") != g_scene { return "made on another scene" }
+    sim_reset()
+    bad, what, seen := jn_verify(j, func(b, t) { sim_step(b) }, columns(), []string{"state hash"})
+    s = "verified, checkpoints " + str(seen) + ", hash " + sim_hash()
+    if bad >= 0 { s = "diverged: " + what + " at step " + str(bad + 1) }
+    sim_reset()
+    g_play = j.bits
+}

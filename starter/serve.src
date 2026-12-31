@@ -16,12 +16,6 @@ func V_N() (v) { v = 7 }          // count of that word: they may arrive out of 
 func V_LEN() (v) { v = 8 }
 var g_v = make([]int, 32)
 
-// the journal: one input word per step, three hours of them
-func J_MAX() (v) { v = 540000 }
-var g_jw = make([]int, 540000)
-var g_jn = 0
-var g_demo = 0
-
 func query(line, key, d) (v) {
     v = d
     k := index(line, "&" + key + "=")
@@ -96,13 +90,8 @@ func sit(id, conn, now) {
     write(conn, "HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nCache-Control: no-store\r\nX-Accel-Buffering: no\r\nConnection: close\r\n\r\n")
 }
 
-func new_game() {
-    sim_reset()
-    g_jn = 0
-}
-
-// one step of the live game, written into the journal
-func live_step() {
+// one step with the keys of everyone
+func viewers_step() {
     k := 0
     i := 0
     while i < VIEWERS() {
@@ -111,19 +100,7 @@ func live_step() {
         g_v[o + V_TAP()] = 0
         i = i + 1
     }
-    if g_demo == 1 { k = pilot_word() }
-    sim_step(k)
-    if g_jn < J_MAX() {
-        g_jw[g_jn] = k
-        g_jn = g_jn + 1
-    }
-}
-
-func recording_now() (s) {
-    // replay needs a checkpoint at the last recorded step: past the journal's end there is none
-    cks := []string{}
-    if g_jn > 0 && g_jn == g_s[TICK()] { cks = append(cks, "check " + str(g_jn - 1) + " " + sim_hash()) }
-    s = jn_text(rec_heads(), g_jw[0:g_jn], cks)
+    live_step(k)
 }
 
 func send_frames(ms) {
@@ -207,7 +184,7 @@ func serve(host, port) {
                 if owed >= 20 {
                     while owed >= 20 {
                         owed = owed - 20
-                        live_step()
+                        viewers_step()
                     }
                     send_frames(now_ms() - now)
                 }

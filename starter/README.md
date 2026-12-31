@@ -6,7 +6,8 @@ renderer: no graphics card, no library, only `machin` and a C compiler.
 
     ./build.sh                       # -> ./starter, about 3 s
     ./starter serve                  # play: http://127.0.0.1:8830/   (arrows or WASD, space; a phone gets a stick and a button)
-    ./test.sh                        # about 10 s; the last line is "19 passed, 0 failed"
+    ./test.sh                        # about 20 s; the last line is "22 passed, 0 failed" (fewer without zig or Chrome)
+    ./build.sh web                   # -> web/index.html: the whole game in one page, no server (needs zig)
     ./build.sh windows               # -> starter.exe, for Windows (needs zig); copy scene.txt and page.html with it
 
 Elsewhere on your disk: `cp -r starter ~/mygame && cd ~/mygame && ME=/path/to/machin-engine ./build.sh`.
@@ -18,7 +19,10 @@ The server listens on this computer only. For a phone in the same network: `./st
 | `sim.src` | the rules. Integers only; `sim_step(k)` is one step of 1/50 s, `k` the keys held |
 | `pilot.src` | the scripted player, from the state to a key word |
 | `view.src` | the picture, from the state to pixels. Changes nothing in the game |
-| `serve.src`, `page.html` | the stream to the browser, the keys back |
+| `live.src` | the live game: keys in, every step written down |
+| `page.html` | the page: buttons, keyboard, touch |
+| `serve.src` | `./starter serve`: the stream to that page, the keys back |
+| `web.src`, `web.js` | `./build.sh web`: the game inside that page |
 | `main.src` | the commands: `./starter help` |
 | `pinned.txt` | the hash of the pilot's game. After a change of the rules: `./starter record -o run.rr`, put the new hash in |
 
@@ -70,7 +74,7 @@ A new level is a new game: old recordings are refused with exit 90, and `./test.
 The recording carries it without further work: a key word is one integer.
 
 ## When something is wrong
-Press "recording" on the page right after it happened, then:
+Press "recording" on the page (streamed or web, the file is the same) right after it happened, then:
 
     ./starter verify run.rr                       # the same game on this computer?
     ./starter trace run.rr | grep event           # what happened, and when

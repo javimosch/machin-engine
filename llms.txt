@@ -4,7 +4,7 @@
 Start here: `tools/doctor.sh` says what this computer lacks. Then `cd starter && ./build.sh && ./test.sh` (needs only machin and a C compiler, 15 s).
 
 - [starter/README.md](starter/README.md): the smallest complete game, to copy; how to change the scene, add an entity, add a control
-- [docs/WORKFLOWS.md](docs/WORKFLOWS.md): cards with exact commands, output and fixes: stream to a browser or phone, Windows program, tests, replay a bug, picture, timing
+- [docs/WORKFLOWS.md](docs/WORKFLOWS.md): cards with exact commands, output and fixes: stream to a browser or phone, web page without a server, Windows program, tests, replay a bug, picture, timing
 - [AGENTS.md](AGENTS.md): rules for changes in this repository, layout, determinism contract, language traps
 - [games/planet/README.md](games/planet/README.md): the splat renderer, a whole planet on the processor
 - [README.md](README.md): all parts of the engine, among them the flight game (needs Jolt physics, built once)

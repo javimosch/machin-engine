@@ -21,20 +21,17 @@ body.touch #b{order:-1;padding:6px}
 <div id="i"></div>
 <div class="t" id="stick"><div id="knob"></div></div><div class="t" id="jump">jump</div>
 <script>
-// Sends which keys are held, shows the frames that come back. The game itself runs in the server (sim.src).
+// The controls. send() is below: it brings the keys to the game.
 const LEFT=1,RIGHT=2,UP=4,DOWN=8,JUMP=16;                    // the same bits as in sim.src
 const KEYS={arrowleft:LEFT,a:LEFT,arrowright:RIGHT,d:RIGHT,arrowup:UP,w:UP,arrowdown:DOWN,s:DOWN,' ':JUMP};
-const $=i=>document.getElementById(i),img=$('s'),id=1+Math.floor(Math.random()*1e9);
-let held={},stick=0,jump=0,sentKeys=0,got=0,count=0,demo=0,live=false,busy=0;
+const $=i=>document.getElementById(i);
+let held={},stick=0,jump=0,sentKeys=0,demo=0;
 const forced=new URLSearchParams(location.search).get('mode');
 function layout(touch){if(!forced)document.body.classList.toggle('touch',touch)}
 document.body.classList.toggle('touch',forced?forced=='touch':matchMedia('(pointer: coarse)').matches);
 
 function keys(){let k=stick|jump;for(const n in held)if(held[n])k|=KEYS[n];return k}
-function send(extra){if(!live)return;const k=keys();sentKeys=k;busy++;
- fetch(`/i?id=${id}&n=${++count}&k=${k}&ack=${got}${extra||''}`,{cache:'no-store'}).catch(()=>{}).finally(()=>busy--)}
 function changed(){if(keys()!=sentKeys)send()}               // at once, not at the next beat: a short tap must arrive
-setInterval(()=>{if(busy<4)send()},100);                     // the beat: says that we are here and which frames arrived
 
 addEventListener('keydown',e=>{if(e.ctrlKey||e.metaKey)return;const n=e.key.toLowerCase();layout(false);
  if(n=='r'&&!e.repeat)send('&new=1');if(KEYS[n]){held[n]=1;e.preventDefault();changed()}});
@@ -52,6 +49,15 @@ $('stick').onpointermove=e=>{if($('stick').hasPointerCapture(e.pointerId))move(e
 $('stick').onpointerup=$('stick').onpointercancel=()=>{stick=0;$('knob').style.transform='';changed()};
 $('jump').onpointerdown=e=>{$('jump').setPointerCapture(e.pointerId);jump=JUMP;changed()};
 $('jump').onpointerup=$('jump').onpointercancel=()=>{jump=0;changed()};
+</script>
+<script id="source">
+// ./starter serve: the game runs in the server (sim.src). Sends which keys are held, shows the frames that come back.
+// The web build (./build.sh web) has web.js in place of this script.
+const img=$('s'),id=1+Math.floor(Math.random()*1e9);
+let got=0,count=0,live=false,busy=0;
+function send(extra){if(!live)return;const k=keys();sentKeys=k;busy++;
+ fetch(`/i?id=${id}&n=${++count}&k=${k}&ack=${got}${extra||''}`,{cache:'no-store'}).catch(()=>{}).finally(()=>busy--)}
+setInterval(()=>{if(busy<4)send()},100);                     // the beat: says that we are here and which frames arrived
 
 let shown=0,since=performance.now();
 async function show(png,text){const old=img.src;img.src=URL.createObjectURL(new Blob([png],{type:'image/png'}));
@@ -67,4 +73,5 @@ async function stream(){const r=(await fetch('/v?id='+id,{cache:'no-store'})).bo
    next=[buf.slice(e+1,e+1+n),h.slice(2).join(' ')];buf=buf.slice(e+1+n);got++}
   if(next&&!drawing){drawing=true;(async()=>{while(next){const f=next;next=null;await show(...f)}drawing=false})()}}}
 (async()=>{for(;;){try{await stream()}catch(e){}live=false;$('i').textContent='connecting again';await new Promise(f=>setTimeout(f,1000))}})();
-</script></body></html>
+</script>
+</body></html>

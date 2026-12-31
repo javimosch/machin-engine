@@ -1,6 +1,6 @@
 #!/bin/sh
-# starter: builds the game and a checked copy, plays it with the pilot, replays, draws, and plays over the server. About 10 s.
-# Needs machin and a C compiler; the server checks also use curl and are skipped without it.
+# starter: builds the game and a checked copy, plays it with the pilot, replays, draws, plays over the server and in a web page. About 20 s.
+# Needs machin and a C compiler; checks that also need curl, zig or a browser are skipped without them.
 cd "$(dirname "$0")"
 T=$(mktemp -d); SP=""; trap '[ -n "$SP" ] && kill $SP 2>/dev/null; rm -rf "$T"' EXIT
 pass=0; fail=0
@@ -51,5 +51,18 @@ if command -v curl >/dev/null; then
   want "keys reach the game" "$(grep '^inputs' "$T/live.rr")" " 2:"
   want "the live game replays" "$($S verify "$T/live.rr")" '"verified":true'
   kill -0 $SP 2>/dev/null && ok "the server is still up" || bad "the server ended: $(cat "$T/log")"
+fi
+# the web build: the pilot plays the whole game inside the page, and the program here checks the recording it made
+B=""; for b in "$BROWSER" google-chrome chromium chromium-browser; do [ -n "$b" ] && command -v "$b" >/dev/null && { B=$b; break; }; done
+if ! command -v "${ZIG:-zig}" >/dev/null; then echo "skip web build (needs zig)"
+else
+  code "the web build" 0 ./build.sh web
+  if [ -z "$B" ]; then echo "skip the game in a browser (no Chrome or Chromium found; set BROWSER=)"
+  else
+    timeout 60 "$B" --headless=new --no-sandbox --disable-gpu --user-data-dir="$T/chrome" --virtual-time-budget=8000 --dump-dom "file://$PWD/web/index.html#test" > "$T/dom" 2>/dev/null
+    sed -n '/<pre>/,/<\/pre>/p' "$T/dom" | sed 's/.*<pre>//; /^#/d' > "$T/web.rr"
+    want "the game in a browser is the same game" "$($S verify "$T/web.rr")" "\"hash\":\"$P\""
+    want "and it replays there" "$(cat "$T/dom")" "# verified.*$P"
+  fi
 fi
 echo "$pass passed, $fail failed"; [ $fail -eq 0 ]

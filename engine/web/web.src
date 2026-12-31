@@ -1,0 +1,16 @@
+// web build, the program's side of engine/web/web.js: text comes in through memory the page asks for, a picture goes out as RGBA bytes.
+var g_web = 0        // the picture, 4 bytes a pixel
+
+export func web_alloc(n) (p) { p = alloc(n) }
+export func web_free(p) { free(p) }
+
+// px: 0xRRGGBB per pixel
+func web_show(px, n) {
+    if g_web == 0 { g_web = alloc(n * 4) }
+    i := 0
+    while i < n {
+        c := px[i]
+        poke_i32(g_web, i * 4, 0 - 16777216 + ((c & 255) << 16) + (c & 65280) + ((c >> 16) & 255))
+        i = i + 1
+    }
+}

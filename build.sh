@@ -9,5 +9,5 @@ esac
 cd "$(dirname "$0")"
 JB="${JOLT_BUILD:-$PWD/../jolt-build}"
 [ -f jolt/libjxshim.a ] || sh jolt/build-shim.sh
-machin encode $(find engine games app -name "*.src" ! -path "engine/splat/*" ! -path "engine/winapp/*" ! -path "engine/stream/*" ! -path "games/planet/*" ! -path "games/solar/*" | sort) > eng-read.mfl
+machin encode $(find engine games app -name "*.src" ! -path "engine/splat/*" ! -path "engine/winapp/*" ! -path "engine/stream/*" ! -path "engine/web/*" ! -path "games/planet/*" ! -path "games/solar/*" | sort) > eng-read.mfl
 machin build eng-read.mfl -o "${1:-eng-read}" --ldflags "-L$PWD/jolt -L$JB"

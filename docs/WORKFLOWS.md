@@ -18,6 +18,7 @@ It changes nothing and names a fix for each thing that is missing. `MISSING` sto
 | --- | --- | --- | --- |
 | `starter` | nothing | 2 s | 0.3 GB |
 | `planet` | zlib headers | 20 s | 4.8 GB |
+| `starter` as a web page, as a Windows program | zig | 6 s | 0.6 GB |
 | `planet-app.exe` (Windows) | zig | 15 s | 0.9 GB |
 | `eng-sim` (flight game without pictures) | zlib and OpenSSL headers, Jolt | 3 s | 0.4 GB |
 | `eng-read` (flight game, viewer) | zlib and OpenSSL headers, Jolt | 63 s | 1.9 GB |
@@ -43,6 +44,34 @@ then open `http://ADDRESS-OF-THE-COMPUTER:8830/` on it. Anyone in that network c
 | `no engine in ../engine: set ME=...` (exit 92) | the folder was copied out of the clone: `ME=/path/to/machin-engine ./build.sh` |
 | `"message":"cannot listen on 127.0.0.1:8830"` (exit 95) | another program has the port: `./starter serve --port 8831` |
 | `"message":"cannot read scene.txt"` (exit 92) | start it in its own folder, or give `--scene FILE` |
+
+## 1b. Build a web page that needs no server
+The whole game in one file of about 130 KB: open it from the disk, mail it, or put it on any web host.
+
+    $ cd starter && ./build.sh web
+    ...
+    built web/index.html
+    $ python3 -m http.server 8000 --bind 127.0.0.1 --directory web
+    Serving HTTP on 127.0.0.1 port 8000 (http://127.0.0.1:8000/) ...
+
+Open that address, or double-click `web/index.html`. Keyboard and touch as in card 1. "recording" saves the game, "replay" plays such a file and says
+whether it is the same game; files from `./starter` and from the page are the same kind. The level stands readable in the page, in
+`<script type="text/plain" id="data">`: it can be edited there without a build.
+
+To check it without looking: `starter/test.sh` lets the pilot play in a headless Chrome and compares the game's hash with the native one. By hand (in `starter`, `--no-sandbox` because many containers forbid
+Chrome's own; leave it out for pages that are not yours):
+
+    $ google-chrome --headless --no-sandbox --virtual-time-budget=8000 --dump-dom "file://$PWD/web/index.html#test" | grep '^# verified'
+    # verified, checkpoints 1, hash 08fcba43...
+
+| It says | Do |
+| --- | --- |
+| `zig is not on PATH` (exit 92) | get zig from https://ziglang.org/download/ and put it on PATH |
+| the page shows `the scene line 7: unknown word ...` | line 7 of the level is wrong; the page and `scene.txt` have the same line numbers |
+| `no line <script id="source"> in page.html` (exit 85) | that line must stay in `page.html`: what follows it is replaced in the web build |
+| a blank page | open the browser's console: a stop of the program is written there. Build with `./build.sh --safe` and play the recording: it names the reason |
+
+Your own program: `starter/web.src` holds the functions the page calls (`export func web_...`), `engine/web/web.js` starts the program, `engine/web/pack.sh` makes the one file.
 
 ## 2. Build for the desktop (Windows, made on Linux)
 
@@ -70,9 +99,10 @@ call `ps_open`, `ps_poll`, `ps_blit` and `kd(key)`; `games/planet/app.src` is th
 
     $ starter/test.sh
     ...
-    19 passed, 0 failed
+    22 passed, 0 failed
 
-That one takes 10 s and is the one to run after every change of the starter. The rest of the engine:
+That one takes 20 s and is the one to run after every change of the starter. Without zig or without Chrome it says
+`skip` for the web page and passes fewer. The rest of the engine:
 
     $ sh jolt/build-jolt.sh
     ...

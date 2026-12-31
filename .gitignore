@@ -33,4 +33,5 @@ planet-app.exe
 *.pdb
 /starter/starter
 /starter/*.exe
+/starter/web/
 /starter/*.rr

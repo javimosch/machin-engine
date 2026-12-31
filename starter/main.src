@@ -11,8 +11,6 @@ func usage() {
     println("  --scene FILE                       another level than scene.txt")
 }
 
-func rec_heads() (h) { h = []string{"game starter", "scene " + g_scene} }
-
 func num(a, name, d) (v) {
     s := opt(a, name, str(d))
     v = parse_int(s)
@@ -38,8 +36,6 @@ func play(bits, t) {
 func outcome() (s) {
     s = "\"over\":" + str(g_s[OVER()]) + ",\"coins_left\":" + str(g_s[COINS()]) + ",\"lives\":" + str(g_s[LIVES()]) + ",\"hash\":\"" + sim_hash() + "\""
 }
-
-func columns() (c) { c = []func{func(t) { return sim_hash() }} }
 
 func record(out, ticks) {
     if out == "" { cli_fail(82, "missing_argument", "record wants -o FILE", "") }

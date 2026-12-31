@@ -58,9 +58,13 @@ func isqrt(n) (r) {
 
 // does the scene file parse? err says which line does not. Every number of a line is checked here, once
 func scene_load(path) (err) {
-    err = ""
     text := read_file(path)
     if len(text) == 0 { return "cannot read " + path }
+    err = scene_read(text, path)
+}
+
+func scene_read(text, path) (err) {
+    err = ""
     g_scene = jn_text_hash(text)
     es := []int{}
     n := 0

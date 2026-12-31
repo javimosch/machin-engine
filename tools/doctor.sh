@@ -56,7 +56,7 @@ else
 fi
 have curl && ok "curl" || lacks "curl: the server checks of starter/test.sh and tests/run.sh" "Debian, Ubuntu: sudo apt install curl"
 have python3 && ok "python3" || lacks "python3: some checks of tests/run.sh" "Debian, Ubuntu: sudo apt install python3"
-have zig && ok "zig $(zig version 2>/dev/null)" || lacks "zig: Windows programs built on another system" "https://ziglang.org/download/, then put it on PATH"
+have zig && ok "zig $(zig version 2>/dev/null)" || lacks "zig: web pages without a server, and Windows programs built on another system" "https://ziglang.org/download/, then put it on PATH"
 
 echo
 if [ $miss -gt 0 ]; then echo "not ready: $miss missing. Fix those first, then run this again."; exit 92; fi

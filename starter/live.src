@@ -1,0 +1,30 @@
+// The live game: what the server (serve.src) and the web build (web.src) share. The keys come in, every step is written down.
+// the journal: one input word per step, three hours of them
+func J_MAX() (v) { v = 540000 }
+var g_jw = make([]int, 540000)
+var g_jn = 0
+var g_demo = 0                    // 1: the pilot plays
+
+func rec_heads() (h) { h = []string{"game starter", "scene " + g_scene} }
+func columns() (c) { c = []func{func(t) { return sim_hash() }} }
+
+func new_game() {
+    sim_reset()
+    g_jn = 0
+}
+
+func live_step(k) {
+    if g_demo == 1 { k = pilot_word() }
+    sim_step(k)
+    if g_jn < J_MAX() {
+        g_jw[g_jn] = k
+        g_jn = g_jn + 1
+    }
+}
+
+func recording_now() (s) {
+    // replay needs a checkpoint at the last recorded step: past the journal's end there is none
+    cks := []string{}
+    if g_jn > 0 && g_jn == g_s[TICK()] { cks = append(cks, "check " + str(g_jn - 1) + " " + sim_hash()) }
+    s = jn_text(rec_heads(), g_jw[0:g_jn], cks)
+}

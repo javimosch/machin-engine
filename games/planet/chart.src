@@ -689,6 +689,15 @@ func splat_plan(cam, w, h, hfov) (sv) {
 }
 func splat_haze(cam, d) (c) { c = sky_col(cam.pos, d, 1.0e13) }
 func splat_sky(cam, d) (c) {
+    if g_wk[0] > 0 {
+        // (a stored function: see g_ff in the pool)
+        gf := g_gf[0]
+        g := gf(cam.pos.x, cam.pos.y, cam.pos.z, d.x, d.y, d.z)
+        if g >= 0 {
+            c = V3{float(g >> 28) / 8191.0, float((g >> 14) & 16383) / 8191.0, float(g & 16383) / 8191.0}
+            return
+        }
+    }
     c = sky_col(cam.pos, d, 1.0e13)
     cl := clouds(cam.pos, d, 1.0e13)
     c = vadd(vmul(c, 1.0 - cl.a), vmul(V3{cl.b, cl.b, cl.b * 1.02}, cl.a))
@@ -740,6 +749,12 @@ func splat_atmo(cam, x, y, px, py, pz, dd, c) (r) {
         r = vadd(vmul(sc, trans), sk)
         ca := g_ab[bi * 6 + 4]
         cb := g_ab[bi * 6 + 5]
+        // seen from above, clouds have detail down to the pixel (procedural worlds)
+        if g_wk[0] > 0 && vlen(cam.pos) > PR() + 8000.0 {
+            cp := clouds(cam.pos, d, dd)
+            ca = cp.a
+            cb = cp.b
+        }
         r = vadd(vmul(r, 1.0 - ca), vmul(V3{cb, cb, cb * 1.02}, ca))
         return
     }

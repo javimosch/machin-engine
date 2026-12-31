@@ -16,7 +16,7 @@ else timeout 200 machin build "$D/w.mfl" -o "$D/fast" > "$D/b1" 2>&1; fi
 timeout 200 machin build "$D/s.mfl" --safe -o "$D/safe" > "$D/b2" 2>&1 & sb=$!
 ok()  { echo "ok   $1" >> "$D/log"; }
 bad() { echo "FAIL $1" >> "$D/log"; }
-PINS="earth-1-0-420=08264f00e9936840 earth-7-3-260=80d60d3ebfafd020 dry-1-0-420=b4b0ad623021b9eb ice-1-0-420=5062f8b8ddc890da jungle-1-6-150=e7aac5971ab807dc earth-1-0-9000000=11920214b914fe75"
+PINS="earth-1-0-420=08264f00e9936840 earth-7-3-260=58c845e21cf92de4 dry-1-0-420=b4b0ad623021b9eb ice-1-0-420=5062f8b8ddc890da jungle-1-6-150=42a7e4806f644bbd earth-1-0-9000000=b7235061c14b83ff"
 hash() { grep -o 'hash=[0-9a-f]*' "$1" | cut -d= -f2; }
 shot() { pt=-9; [ "$6" = 9000000 ] && pt=-88; timeout 60 "$D/$1" orbit-view --threads $2 --world $3 --seed $4 --place $5 --alt $6 --pitch $pt -o "$D/$7.png" > "$D/$7" 2>&1; }
 one() { # kind seed place height pinned-hash

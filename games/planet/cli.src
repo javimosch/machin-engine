@@ -17,6 +17,8 @@ func main() {
     scl := parse_int(popt(a, "--scale", "2"))
     frames := parse_int(popt(a, "--frames", "240"))
     f := canvas_new(w, h)
+    // held as a value: the compiler checks a named function anew on every call path, and this one has all the brick code under it
+    start := func() { chart_init() }
     if verb == "shot" {
         s := parse_float(popt(a, "--s", "0.5"))
         t0 := now_ms()
@@ -43,7 +45,7 @@ func main() {
         return
     }
     if verb == "splat-trace" {
-        chart_init()
+        start()
         g_thr[0] = parse_int(popt(a, "--threads", "1"))
         g_budget[0] = parse_int(popt(a, "--budget", "0"))
         out := popt(a, "--out", "planet-trace.csv")
@@ -66,7 +68,7 @@ func main() {
     }
     if verb == "leak-part" {
         // one stage of the frame in a loop, to see which one allocates: plan | draw | shade | cam | sky | atmo
-        chart_init()
+        start()
         g_mode[0] = 1
         g_thr[0] = 1
         g_budget[0] = 0
@@ -117,7 +119,7 @@ func main() {
     }
     if verb == "leak-test" {
         // memory per frame: render N frames (fixed camera, or --move M/S) and print the resident size every 200 frames
-        chart_init()
+        start()
         g_mode[0] = 1
         g_thr[0] = parse_int(popt(a, "--threads", "2"))
         g_budget[0] = parse_int(popt(a, "--budget", "16"))
@@ -218,7 +220,7 @@ func main() {
     if verb == "move-test" {
         // how long the picture stays coarse while you move: fly straight at a height and speed, count per frame the bricks the budget pushed
         // back (drawn from a coarser parent = the big circles) and the splats drawn from such fallbacks
-        chart_init()
+        start()
         g_mode[0] = 1
         g_thr[0] = parse_int(popt(a, "--threads", "8"))
         g_fade[0] = parse_int(popt(a, "--fade", "1"))
@@ -282,7 +284,7 @@ func main() {
     if verb == "pop-test" {
         // popping score: along a descent, render each view and its twin 0.2% lower; the mean pixel difference is small and steady while the level
         // of detail is smooth, and spikes where a brick changes detail between the two (a pop).
-        chart_init()
+        start()
         g_mode[0] = 1
         g_thr[0] = parse_int(popt(a, "--threads", "4"))
         g_fade[0] = parse_int(popt(a, "--fade", "1"))
@@ -409,7 +411,7 @@ func main() {
         return
     }
     if verb == "walk-check" {
-        chart_init()
+        start()
         g_mode[0] = 1
         g_thr[0] = parse_int(popt(a, "--threads", "1"))
         world_use(world_kind(popt(a, "--world", "earth")), parse_int(popt(a, "--seed", "1")))
@@ -417,7 +419,7 @@ func main() {
         return
     }
     if verb == "orbit-view" {
-        chart_init()
+        start()
         g_mode[0] = 1
         g_thr[0] = parse_int(popt(a, "--threads", "1"))
         // a procedural world: --world earth|dry|ice|jungle --seed N --place 0..6 (mountains, forest, coast, lake, dry land, snow, river) --turn N
@@ -460,7 +462,7 @@ func main() {
         return
     }
     if verb == "orbit-shot" || verb == "orbit-flight" {
-        chart_init()
+        start()
         g_mode[0] = 1
         g_thr[0] = parse_int(popt(a, "--threads", "1"))
         g_budget[0] = parse_int(popt(a, "--budget", "0"))
@@ -497,7 +499,7 @@ func main() {
         return
     }
     if verb == "splat-shot" || verb == "splat-flight" {
-        chart_init()
+        start()
         g_thr[0] = parse_int(popt(a, "--threads", "1"))
         g_budget[0] = parse_int(popt(a, "--budget", "0"))
         if verb == "splat-shot" {

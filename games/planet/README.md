@@ -25,6 +25,8 @@ Whole planets from a kind and a seed, with no downloaded data. The default plane
 - Cost of the rivers: about 1 s when a world is first used (0.4 s -> 1.5 s with its lakes), 145 MB; pictures as fast as before once cached, new terrain
   up to 1.4 times slower in the mountains.
 - Not physical: no erosion simulation, no brooks closer than ~40 km, a river may cross a ridge in a gorge; no moon, no seasons.
+- **Ground that is not ready** (a budget makes a few bricks per frame) is painted in the plain lit colour of the land or water that belongs there
+  (`ground_far`); before, one looked through the planet at the sky on the other side. From above the clouds are worked out per pixel (1 to 3 ms).
 - **The walker** (`walk.src`): below 2.5 m you are on foot. Trunks, cacti and boulders above 90 cm are solid and you slide around them (also when flying
   low, below their top); bushes, crowns and small stones are not. Water is no floor: in the sea you wade by its real depth and then swim, eye 35 cm above
   the surface, at 40% of the speed; the bed of lakes and rivers is not known, so they are deep at once. Not done: steep slopes do not stop you; a

@@ -309,6 +309,7 @@ func world_use(kind, seed) {
         g_wn[0] = g_wn[0] + 1
         if g_wn[0] > WSLOTS() {
             // the slot had another world: forget every brick
+            node_heights_forget()
             i = 0
             while i < HB() {
                 g_bk[i] = 0 - 1

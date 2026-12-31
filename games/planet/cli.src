@@ -84,7 +84,7 @@ func main() {
         pi := 0
         while pi < pn {
             if pp == "plan" { psv = splat_plan(pcam, w, h, 70.0) }
-            if pp == "draw" { draw_part(w, h, pth, ptv, pfoc, 0, 1) }
+            if pp == "draw" { draw_runs(w, h, pth, ptv, pfoc, 1) }
             if pp == "shade" { shade_rows(w, h, pth, ptv, 0, h) }
             if pp == "cam" { pcam = sphere_cam(ptu.x, ptu.y, ptu.z, 100.0, 30.0, 0.0 - 8.0) }
             if pp == "sky" {

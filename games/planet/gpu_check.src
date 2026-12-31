@@ -1,0 +1,104 @@
+// planet-gl: the same view drawn by the CPU and by the graphics card (no window), their difference and their times.
+//   planet-gl --world jungle --seed 1 --place 1 --alt 1.8 [--yaw D] [--pitch D] [--walk M] [--hour H] [--threads N] [--scale 4] [--then HOUR] [--frames 40] [-o NAME]
+// --then HOUR walks 60 m on, moves the sun and compares again: the card then gets only the bricks that changed.
+// prints: mean difference per colour channel (0..255), share of pixels that differ by more than 24, milliseconds per frame; NAME-cpu.png, NAME-gpu.png
+func main() {
+    a := args()
+    chart_init()
+    world_init()
+    g_mode[0] = 1
+    g_thr[0] = parse_int(popt(a, "--threads", "4"))
+    w := 352
+    h := 192
+    f := canvas_new(w, h)
+    kind := world_kind(popt(a, "--world", ""))
+    u := target_unit()
+    yaw := parse_float(popt(a, "--yaw", "0"))
+    if kind > 0 {
+        world_use(kind, parse_int(popt(a, "--seed", "1")))
+        pl := world_place(parse_int(popt(a, "--place", "0")), 0)
+        u = pl.u
+        yaw = yaw + pl.yaw
+        if popt(a, "--hour", "") != "" { sun_set(parse_float(popt(a, "--hour", "12")), u) }
+        an := yaw * 0.0174532925
+        u = vnorm(vadd(vmul(u, PR()), vmul(walk_dir(u, an), parse_float(popt(a, "--walk", "0")))))
+    }
+    cam := sphere_cam(u.x, u.y, u.z, parse_float(popt(a, "--alt", "1.8")), yaw, parse_float(popt(a, "--pitch", "0")))
+    n := parse_int(popt(a, "--frames", "10"))
+    sv := splat_frame(cam, f, w, h)
+    t0 := mono_ns()
+    i := 0
+    while i < n {
+        sv = splat_frame(cam, f, w, h)
+        i = i + 1
+    }
+    cpu := (mono_ns() - t0) / n / 1000
+    s := "cpu_us=" + str(cpu) + " (plan " + str(g_ph[0] / 1000) + " draw " + str(g_ph[4] / 1000) + " merge " + str(g_ph[5] / 1000) + " shade " + str(g_ph[7] / 1000) + ") bricks=" + str(sv.bricks)
+    if splat_gl_open(0) == 0 {
+        println(s)
+        println("no graphics card: " + sg_error())
+        exit(3)
+    }
+    println("card: " + sg_name())
+    out := popt(a, "-o", "")
+    scale := 1
+    while scale > 0 {
+        sv = splat_frame_gl(cam, w, h, scale, 0, 0, 0)
+        sg_finish()
+        up := g_ph[3] / 1000
+        t0 = mono_ns()
+        i = 0
+        while i < n {
+            sv = splat_frame_gl(cam, w, h, scale, 0, 0, 0)
+            sg_finish()
+            i = i + 1
+        }
+        s = s + "\n" + str(w * scale) + "x" + str(h * scale) + " gpu_us=" + str((mono_ns() - t0) / n / 1000) + " (plan " + str(g_ph[0] / 1000) + " runs " + str(g_ph[3] / 1000) + " back " + str(g_ph[4] / 1000) + " card " + str(sg_time()) + ") first_upload_us=" + str(up)
+        m := w * h * scale * scale
+        p := alloc(m * 4)
+        sg_read(p)
+        px := make([]int, m)
+        i = 0
+        while i < m {
+            px[i] = peek_i32(p, i * 4)
+            i = i + 1
+        }
+        if scale == 1 { s = s + "\n" + gl_diff(f, px, m) }
+        if len(out) > 0 { write_file_bytes(out + "-gpu" + str(scale) + ".png", png_bytes(w * scale, h * scale, px)) }
+        big := parse_int(popt(a, "--scale", "4"))
+        if scale < big { scale = big } else { scale = 0 }
+    }
+    if len(out) > 0 { write_file_bytes(out + "-cpu.png", upscale_png(f, 4)) }
+    if popt(a, "--then", "") != "" && kind > 0 {
+        // the card already holds bricks: walk on, move the sun, and only what changed is sent
+        u = vnorm(vadd(vmul(u, PR()), vmul(walk_dir(u, yaw * 0.0174532925), 60.0)))
+        sun_set(parse_float(popt(a, "--then", "8")), u)
+        cam = sphere_cam(u.x, u.y, u.z, parse_float(popt(a, "--alt", "1.8")), yaw, parse_float(popt(a, "--pitch", "0")))
+        sv = splat_frame_gl(cam, w, h, 1, 0, 0, 0)
+        p := alloc(w * h * 4)
+        sg_read(p)
+        px := make([]int, w * h)
+        i = 0
+        while i < w * h {
+            px[i] = peek_i32(p, i * 4)
+            i = i + 1
+        }
+        sv = splat_frame(cam, f, w, h)
+        s = s + "\nmoved: " + gl_diff(f, px, w * h)
+    }
+    println(s)
+}
+func gl_diff(f, px, m) (s) {
+    sum := 0
+    far := 0
+    i := 0
+    while i < m {
+        dr := iabs((px[i] >> 16) - (f.px[i] >> 16))
+        dg := iabs(((px[i] >> 8) & 255) - ((f.px[i] >> 8) & 255))
+        db := iabs((px[i] & 255) - (f.px[i] & 255))
+        sum = sum + dr + dg + db
+        if dr > 24 || dg > 24 || db > 24 { far = far + 1 }
+        i = i + 1
+    }
+    s = "mean_diff_x100=" + str(sum * 100 / (m * 3)) + " far_permille=" + str(far * 1000 / m)
+}

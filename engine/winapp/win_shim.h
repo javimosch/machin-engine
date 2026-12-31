@@ -96,4 +96,8 @@ int ps_captured(void) { return ps_cap; }
 int ps_cpus(void) { SYSTEM_INFO si; GetSystemInfo(&si); return (int)si.dwNumberOfProcessors; }
 void ps_title(const char *t) { if (ps_hw) SetWindowTextA(ps_hw, t); }
 void ps_sleep(int ms) { Sleep(ms); }
+/* the window itself, and the size of its inside */
+void *ps_window(void) { return (void *)ps_hw; }
+int ps_width(void) { RECT r = { 0, 0, 0, 0 }; if (ps_hw) GetClientRect(ps_hw, &r); return r.right; }
+int ps_height(void) { RECT r = { 0, 0, 0, 0 }; if (ps_hw) GetClientRect(ps_hw, &r); return r.bottom; }
 int ps_focused(void) { return ps_hw && GetForegroundWindow() == ps_hw; }

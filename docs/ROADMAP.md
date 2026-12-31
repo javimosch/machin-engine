@@ -16,7 +16,8 @@ Status as of 2026-12-31. Each stage ends with tests, goldens and a frame-time ch
 - **FSR:** optional header for Vulkan renderers (Windows).
 - **Vulkan stills:** `tools/still` runs a compute shader over a snapshot.
 - **Phone check:** `eng phone` times a web build at a phone's size.
-- **Splat planet** (CPU only): a planet from orbit to eye height without a mode switch, `games/planet` on `engine/splat`.
+- **Splat planet:** a planet from orbit to eye height without a mode switch, `games/planet` on `engine/splat`. Drawn on the CPU; the graphics card is
+  optional (`engine/splatgl`, a key in the app).
 - **Procedural worlds:** four kinds from a seed, with climate, plants, lakes, rivers that join and reach the sea, a sun that moves, and a walker who meets
   solid trunks and swims ([README](../games/planet/README.md)).
 - **Streaming server:** the planet drawn on a server and played in a phone or desktop browser.

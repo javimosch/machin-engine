@@ -17,6 +17,9 @@ extern "ps" {
     fn ps_title(string)
     fn ps_sleep(i32)
     fn ps_focused() i32
+    fn ps_window() ptr
+    fn ps_width() i32
+    fn ps_height() i32
 }
 
 func kd(vk) (r) {

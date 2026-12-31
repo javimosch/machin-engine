@@ -150,11 +150,63 @@ func brick_reserve(l, ix, iz) (start) {
 // brick code (the heaviest there is) took a build of games/planet to 9.6 GB
 var g_ff = []func{}
 
+// a ball around the splats [st, st + n) (their discs included): centre and radius in g_bb[at * 4 ..]. The draw skips a group by it when it
+// is outside the picture or behind what is already drawn. 12 groups per brick: 4 of 256 splats of ground, 8 of TSLOT() / 8 of plants
+var g_bb = []float{}
+func brick_ball(at, st, n) {
+    x0 := 1.0e30
+    y0 := 1.0e30
+    z0 := 1.0e30
+    x1 := 0.0 - 1.0e30
+    y1 := 0.0 - 1.0e30
+    z1 := 0.0 - 1.0e30
+    e := st
+    while e < st + n {
+        if g_r[e] > 0.0 {
+            x0 = fmin(x0, g_p[e * 3])
+            y0 = fmin(y0, g_p[e * 3 + 1])
+            z0 = fmin(z0, g_p[e * 3 + 2])
+            x1 = fmax(x1, g_p[e * 3])
+            y1 = fmax(y1, g_p[e * 3 + 1])
+            z1 = fmax(z1, g_p[e * 3 + 2])
+        }
+        e = e + 1
+    }
+    cx := (x0 + x1) * 0.5
+    cy := (y0 + y1) * 0.5
+    cz := (z0 + z1) * 0.5
+    b := 0.0
+    e = st
+    while e < st + n {
+        if g_r[e] > 0.0 {
+            dx := g_p[e * 3] - cx
+            dy := g_p[e * 3 + 1] - cy
+            dz := g_p[e * 3 + 2] - cz
+            b = fmax(b, sqrt(dx * dx + dy * dy + dz * dz) + g_r[e])
+        }
+        e = e + 1
+    }
+    g_bb[at * 4] = cx
+    g_bb[at * 4 + 1] = cy
+    g_bb[at * 4 + 2] = cz
+    // a little more than needed: rounding far from the origin must not cut a splat off. 0 = nothing there
+    g_bb[at * 4 + 3] = 0.0
+    if b > 0.0 { g_bb[at * 4 + 3] = b * 1.0001 + 0.001 }
+}
+
 func fill_worker(t, nt, ch) {
     f := g_ff[0]
     q := t
     while q < g_np[0] {
         f(g_pl[q], g_pix[q], g_piz[q], g_pst[q])
+        slot := g_pst[q] / 1024
+        n := TSLOT() / 8
+        i := 0
+        while i < 8 {
+            if i < 4 { brick_ball(slot * 12 + i, g_pst[q] + i * 256, 256) }
+            brick_ball(slot * 12 + 4 + i, STB() + slot * TSLOT() + i * n, n)
+            i = i + 1
+        }
         q = q + nt
     }
     ch <- 1
@@ -163,6 +215,7 @@ func fill_worker(t, nt, ch) {
 // fill every pending brick, on nt threads (the result does not depend on nt: each brick is a pure function of its key)
 func fill_pending() {
     if g_np[0] == 0 { return }
+    if len(g_bb) == 0 { g_bb = make([]float, NB() * 48) }
     nt := g_thr[0]
     if nt < 1 || g_np[0] < 2 { nt = 1 }
     ch := make(chan int)

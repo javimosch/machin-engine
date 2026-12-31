@@ -1,6 +1,7 @@
-// splat module, draw: the frame pipeline. Runs of splats (g_rs / g_rc, from the game's planner) are projected and depth-tested into private
-// depth/id buffers on g_thr[0] threads, merged by (depth, lowest splat index) so the picture is identical for any thread count, one-pixel
-// holes are closed, then each pixel is shaded once from the splat that won it (fog towards a haze colour per row) or from the sky.
+// splat module, draw: the frame pipeline. Runs of splats (g_rs / g_rc, from the game's planner) are cut into groups with a known
+// extent, projected and depth-tested into private depth/id buffers on g_thr[0] threads, nearest groups first in four rounds. After a round the
+// buffers are merged by (depth, lowest splat index), so the picture is identical for any thread count; a group that lies behind what the rounds
+// before it show is skipped (in a forest that is most of them; it cannot change a pixel). One-pixel holes are closed, then each pixel is shaded once from the splat that won it (fog towards a haze colour per row) or from the sky.
 // Contract: the game defines splat_plan(cam, w, h, hfov) (fills g_rs/g_rc, returns an Sv), splat_haze(cam, d) (haze colour for a ray, linear),
 // splat_sky(cam, d) (colour of a sky ray, linear) and splat_atmo(cam, x, y, px, py, pz, dd, c) (the surface colour c of a splat at pixel x,y,
 // offset (px,py,pz) from the camera, distance dd, after the air in between; the haze rows g_hzf[y*3..] are available to the game). Goroutines are given numbers and
@@ -40,8 +41,21 @@ func draw_run(cam, ib, zb, ob, w, h, th, tv, foc, st, cnt, lo, hi) {
                     if xa < 0 { xa = 0 }
                     if yb > h - 1 { yb = h - 1 }
                     if xb > w - 1 { xb = w - 1 }
+                    // behind the earlier rounds in every tile it touches: nothing to draw
+                    tw := (w + 3) / 4
+                    hid := 1
+                    ty := ya / 4
+                    while ty * 4 <= yb && hid == 1 {
+                        tx := xa / 4
+                        while tx * 4 <= xb {
+                            if g_tz[ty * tw + tx] >= zc { hid = 0 }
+                            tx = tx + 1
+                        }
+                        ty = ty + 1
+                    }
                     r2 := rpx * rpx
                     yq := ya
+                    if hid == 1 { yq = yb + 1 }
                     while yq <= yb {
                         ddy := float(yq) + 0.5 - sy
                         xq := xa
@@ -111,9 +125,20 @@ var g_zb = []float{}
 
 var g_ib = []int{}
 
+// the groups of splats of this picture that can be seen: run, first splat, count, nearest depth, their rectangle on the screen (x0, y0, x1, y1 in
+// tiles of 4x4 pixels, 12 bits each), and their order, nearest first
+var g_qr = []int{}
+var g_qs = []int{}
+var g_qc = []int{}
+var g_qz = []float{}
+var g_qb = []int{}
+var g_qk = []int{}
+var g_qo = []int{}
+var g_nq = []int{0}
 var g_zbt = []float{}
-
 var g_ibt = []int{}
+// the farthest depth in each tile of 4x4 pixels: a group behind it everywhere is hidden
+var g_tz = []float{}
 
 var g_cam = []float{0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0}
 
@@ -142,29 +167,240 @@ func cam_load() (c) {
     c = Cam{V3{g_cam[0], g_cam[1], g_cam[2]}, V3{g_cam[3], g_cam[4], g_cam[5]}, V3{g_cam[6], g_cam[7], g_cam[8]}, V3{g_cam[9], g_cam[10], g_cam[11]}}
 }
 
-func draw_part(w, h, th, tv, foc, t, nt) {
+func tile_of(v, n) (t) { t = int(fmin(fmax(v, 0.0), float(n - 1))) / 4 }
+func add_group(run, st, cnt, zn, x0, y0, x1, y1, w, h) {
+    q := g_nq[0]
+    g_qr[q] = run
+    g_qs[q] = st
+    g_qc[q] = cnt
+    g_qz[q] = zn
+    g_qb[q] = ((tile_of(x0, w) << 12 | tile_of(y0, h)) << 12 | tile_of(x1, w)) << 12 | tile_of(y1, h)
+    // one bucket per 1/8 of a doubling of the depth
+    g_qk[q] = int(fmin(log2(zn * 20.0) * 8.0, 255.0))
+    g_nq[0] = q + 1
+}
+func order_runs(w, h, th, tv) {
+    if len(g_qr) == 0 {
+        n := MAXR() * 8
+        g_qr = make([]int, n)
+        g_qs = make([]int, n)
+        g_qc = make([]int, n)
+        g_qz = make([]float, n)
+        g_qb = make([]int, n)
+        g_qk = make([]int, n)
+        g_qo = make([]int, n)
+    }
     cam := cam_load()
-    n := w * h
-    ob := t * n
+    g_nq[0] = 0
+    fw := float(w)
+    fh := float(h)
     i := 0
-    while i < n {
-        g_zbt[ob + i] = 1.0e30
-        g_ibt[ob + i] = 0 - 1
+    while i < g_nr[0] {
+        st := g_rs[i]
+        en := st + g_rc[i]
+        // first group of the run, splats per group
+        at := 0 - 1
+        n := 256
+        if st < NB() * 1024 { at = st / 1024 * 12 + (st & 1023) / 256 }
+        if st >= STB() {
+            n = TSLOT() / 8
+            at = (st - STB()) / TSLOT() * 12 + 4 + (st - STB()) % TSLOT() / n
+        }
+        if at < 0 {
+            // splats of the game's own: always drawn
+            add_group(i, st, g_rc[i], 0.05, 0.0, 0.0, fw, fh, w, h)
+            en = st
+        }
+        while st < en {
+            b := g_bb[at * 4 + 3]
+            dx := g_bb[at * 4] - cam.pos.x
+            dy := g_bb[at * 4 + 1] - cam.pos.y
+            dz := g_bb[at * 4 + 2] - cam.pos.z
+            c := n
+            if st + c > en { c = en - st }
+            zc := dx * cam.fwd.x + dy * cam.fwd.y + dz * cam.fwd.z
+            zf := zc + b
+            zn := zc - b
+            if b > 0.0 && zf > 0.05 {
+                if zn <= 0.05 {
+                    add_group(i, st, c, 0.05, 0.0, 0.0, fw, fh, w, h)
+                } else {
+                    xc := dx * cam.rgt.x + dy * cam.rgt.y + dz * cam.rgt.z
+                    yc := dx * cam.upv.x + dy * cam.upv.y + dz * cam.upv.z
+                    l := (xc - b) / zf
+                    if xc - b < 0.0 { l = (xc - b) / zn }
+                    r := (xc + b) / zn
+                    if xc + b < 0.0 { r = (xc + b) / zf }
+                    o := (yc - b) / zf
+                    if yc - b < 0.0 { o = (yc - b) / zn }
+                    u := (yc + b) / zn
+                    if yc + b < 0.0 { u = (yc + b) / zf }
+                    x0 := (l / th + 1.0) * 0.5 * fw - 1.0
+                    x1 := (r / th + 1.0) * 0.5 * fw + 1.0
+                    y0 := (1.0 - u / tv) * 0.5 * fh - 1.0
+                    y1 := (1.0 - o / tv) * 0.5 * fh + 1.0
+                    if x1 >= 0.0 && y1 >= 0.0 && x0 <= fw && y0 <= fh { add_group(i, st, c, zn, x0, y0, x1, y1, w, h) }
+                }
+            }
+            st = st + n
+            at = at + 1
+        }
         i = i + 1
     }
-    j := t
-    while j < g_nr[0] {
-        draw_run(cam, g_ibt, g_zbt, ob, w, h, th, tv, foc, g_rs[j], g_rc[j], g_rlo[j], g_rhi[j])
+    arena {
+        cnt := make([]int, 257)
+        i = 0
+        while i < g_nq[0] {
+            cnt[g_qk[i] + 1] = cnt[g_qk[i] + 1] + 1
+            i = i + 1
+        }
+        i = 0
+        while i < 256 {
+            cnt[i + 1] = cnt[i + 1] + cnt[i]
+            i = i + 1
+        }
+        i = 0
+        while i < g_nq[0] {
+            g_qo[cnt[g_qk[i]]] = i
+            cnt[g_qk[i]] = cnt[g_qk[i]] + 1
+            i = i + 1
+        }
+    }
+}
+// groups [a, b) of the order, every nt-th, into the private buffers of thread t
+func draw_part(w, h, th, tv, foc, t, nt, a, b) {
+    cam := cam_load()
+    ob := t * w * h
+    tw := (w + 3) / 4
+    i := 0
+    if a == 0 {
+        while i < w * h {
+            g_zbt[ob + i] = 1.0e30
+            g_ibt[ob + i] = 0 - 1
+            i = i + 1
+        }
+    }
+    j := a + t
+    while j < b {
+        q := g_qo[j]
+        bx := g_qb[q]
+        zn := g_qz[q]
+        open := 0
+        ty := (bx >> 24) & 4095
+        while ty <= (bx & 4095) && open == 0 {
+            tx := bx >> 36
+            while tx <= ((bx >> 12) & 4095) && open == 0 {
+                if g_tz[ty * tw + tx] >= zn { open = 1 }
+                tx = tx + 1
+            }
+            ty = ty + 1
+        }
+        if open == 1 {
+            i = g_qr[q]
+            draw_run(cam, g_ibt, g_zbt, ob, w, h, th, tv, foc, g_qs[q], g_qc[q], g_rlo[i], g_rhi[i])
+        }
         j = j + nt
     }
 }
-
-func draw_worker(w, h, th, tv, foc, t, nt, ch) {
-    draw_part(w, h, th, tv, foc, t, nt)
+// tile rows t, t + nt, ...: the nearest of the private buffers (ties: the lower splat index), and the farthest depth of each tile
+func merge_part(w, h, t, nt) {
+    n := w * h
+    tw := (w + 3) / 4
+    ty := t
+    while ty * 4 < h {
+        x := 0
+        while x < tw {
+            g_tz[ty * tw + x] = 0.0
+            x = x + 1
+        }
+        y := ty * 4
+        while y < ty * 4 + 4 && y < h {
+            x = 0
+            while x < w {
+                k := y * w + x
+                bz := 1.0e30
+                bi := 0 - 1
+                u := 0
+                while u < nt {
+                    e := g_ibt[u * n + k]
+                    if e >= 0 {
+                        z := g_zbt[u * n + k]
+                        if z < bz || (z == bz && e < bi) {
+                            bz = z
+                            bi = e
+                        }
+                    }
+                    u = u + 1
+                }
+                g_zb[k] = bz
+                g_ib[k] = bi
+                if bz > g_tz[ty * tw + x / 4] { g_tz[ty * tw + x / 4] = bz }
+                x = x + 1
+            }
+            y = y + 1
+        }
+        ty = ty + nt
+    }
+}
+func draw_worker(w, h, th, tv, foc, t, nt, a, b, ch) {
+    draw_part(w, h, th, tv, foc, t, nt, a, b)
     ch <- 1
 }
+func merge_worker(w, h, t, nt, ch) {
+    merge_part(w, h, t, nt)
+    ch <- 1
+}
+// all runs into g_zb / g_ib on nt threads
+func draw_runs(w, h, th, tv, foc, nt) {
+    n := w * h
+    if len(g_zb) != n || len(g_ibt) != nt * n {
+        g_zb = make([]float, n)
+        g_ib = make([]int, n)
+        g_zbt = make([]float, nt * n)
+        g_ibt = make([]int, nt * n)
+        g_tz = make([]float, ((w + 3) / 4) * ((h + 3) / 4))
+    }
+    order_runs(w, h, th, tv)
+    i := 0
+    while i < len(g_tz) {
+        g_tz[i] = 1.0e30
+        i = i + 1
+    }
+    tm := 0
+    ch := make(chan int)
+    a := 0
+    i = 0
+    while i < 4 {
+        // rounds of 1/8, 1/8, 1/4 and 1/2 of the groups
+        b := g_nq[0] >> (3 - i)
+        t := 0
+        while t < nt && nt > 1 {
+            go draw_worker(w, h, th, tv, foc, t, nt, a, b, ch)
+            t = t + 1
+        }
+        if nt == 1 { draw_part(w, h, th, tv, foc, 0, 1, a, b) }
+        while t > 0 {
+            dn := <-ch
+            t = t - 1
+        }
+        t0 := mono_ns()
+        while t < nt && nt > 1 {
+            go merge_worker(w, h, t, nt, ch)
+            t = t + 1
+        }
+        if nt == 1 { merge_part(w, h, 0, 1) }
+        while t > 0 {
+            dn := <-ch
+            t = t - 1
+        }
+        tm = tm + mono_ns() - t0
+        a = b
+        i = i + 1
+    }
+    chan_free(ch)
+    g_ph[5] = tm
+}
 
-// one shading per pixel from the splat that won it; sky and clouds where nothing did. Rows y0..y1-1 (y0 even, so 2x2 sky blocks stay in one band)
 func shade_rows(w, h, th, tv, y0, y1) {
     cam := cam_load()
     zb := g_zb
@@ -239,24 +475,6 @@ func splat_frame(cam, f, w, h) (sv) {
         }
     }
     cam_store(cam)
-    if len(g_zb) != n || len(g_ibt) != nt * n {
-        g_zb = []float{}
-        g_ib = []int{}
-        g_zbt = []float{}
-        g_ibt = []int{}
-        q := 0
-        while q < n {
-            g_zb = append(g_zb, 1.0e30)
-            g_ib = append(g_ib, 0 - 1)
-            q = q + 1
-        }
-        q = 0
-        while q < nt * n {
-            g_zbt = append(g_zbt, 1.0e30)
-            g_ibt = append(g_ibt, 0 - 1)
-            q = q + 1
-        }
-    }
     sv = splat_plan(cam, w, h, hfov)
     t1 := mono_ns()
     g_ct[1] = g_np[0]
@@ -276,48 +494,11 @@ func splat_frame(cam, f, w, h) (sv) {
     }
     g_ph[3] = mono_ns() - t2
     t3 := mono_ns()
-    // draw the runs on nt threads into private depth/id buffers, then keep the nearest (ties: the lower splat index), so the result is the same for any nt
-    if nt == 1 {
-        draw_part(w, h, th, tv, foc, 0, 1)
-    } else {
-        ch := make(chan int)
-        t := 0
-        while t < nt {
-            go draw_worker(w, h, th, tv, foc, t, nt, ch)
-            t = t + 1
-        }
-        t = 0
-        while t < nt {
-            dn := <-ch
-            t = t + 1
-        }
-    }
-    g_ph[4] = mono_ns() - t3
-    t4 := mono_ns()
+    draw_runs(w, h, th, tv, foc, nt)
+    g_ph[4] = mono_ns() - t3 - g_ph[5]
     zb := g_zb
     ib := g_ib
     k := 0
-    while k < n {
-        bz := 1.0e30
-        bi := 0 - 1
-        t := 0
-        while t < nt {
-            kk := t * n + k
-            e := g_ibt[kk]
-            if e >= 0 {
-                z := g_zbt[kk]
-                if z < bz || (z == bz && e < bi) {
-                    bz = z
-                    bi = e
-                }
-            }
-            t = t + 1
-        }
-        zb[k] = bz
-        ib[k] = bi
-        k = k + 1
-    }
-    g_ph[5] = mono_ns() - t4
     t5 := mono_ns()
     // close one-pixel holes (a splat gap) from their neighbours
     y = 1

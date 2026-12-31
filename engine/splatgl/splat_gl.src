@@ -1,0 +1,155 @@
+// splats on the graphics card (opt-in module beside engine/splat): the same planner and the same bricks as splat_frame; the card projects,
+// depth-tests and lights them. Bricks are made on the CPU as before and copied to the card once each.
+// Contract, on top of the one of engine/splat: bricks of 1024 splats, each with a slot of TSLOT() more at STB(); the game defines
+//   splat_gl_text() (ptr)          its shading in GLSL (see splat_gl.h)
+//   splat_gl_pack(p, e)            the 4 x 32 bits its shading needs of splat e, written at pointer p
+//   splat_gl_vars(cam, p)          up to 48 floats for its shading, at pointer p
+//   splat_gl_back(cam, th, tv, p)  GBW() x GBH() x 4 floats: what is known about pixels without a splat
+extern "sg" {
+    header "splat_gl.h"
+    cflags "-Iengine/splatgl"
+    fn sg_open(ptr, ptr, i32, i32, i32) i32
+    fn sg_error() string
+    fn sg_name() string
+    fn sg_upload(ptr, i32, i32)
+    fn sg_frame(ptr, ptr, ptr, ptr, ptr, i32, ptr, i32, i32, ptr, i32, i32)
+    fn sg_time() i32
+    fn sg_finish()
+    fn sg_read(ptr)
+    fn sg_show(i32)
+    fn sg_present()
+}
+func GBW() (n) { n = 16 }
+func GBH() (n) { n = 9 }
+var g_gl = make([]int, 10)         // ready, then buffers: splats, vars u, vars g, draws, (free), runs, origins, back
+var g_gd = []int{}                 // per brick: 1 = the card does not have it (any more)
+var g_go = []float{}               // per brick: its origin; the card gets positions from there (32-bit floats)
+
+func splat_gl_open(parent) (ok) {
+    ok = g_gl[0]
+    if ok == 1 { return }
+    ok = sg_open(parent, splat_gl_text(), NB() * 1024, NB() * TSLOT(), MAXR())
+    if ok == 0 { return }
+    g_gl[0] = 1
+    g_gl[1] = alloc((1024 + TSLOT()) * 32)
+    g_gl[2] = alloc(64)
+    g_gl[3] = alloc(48 * 4)
+    g_gl[4] = alloc(MAXR() * 16)
+    g_gl[6] = alloc(MAXR() * 8)
+    g_gl[7] = alloc(NB() * 16)
+    g_gl[8] = alloc(GBW() * GBH() * 16)
+    g_gd = make([]int, NB())
+    g_go = make([]float, NB() * 3)
+    splat_gl_forget()
+}
+// after pictures drawn without the card: it does not know which bricks were made meanwhile
+func splat_gl_forget() {
+    i := 0
+    while i < len(g_gd) {
+        g_gd[i] = 1
+        i = i + 1
+    }
+}
+func gl_part(p, e0, n, ox, oy, oz) {
+    i := 0
+    while i < n {
+        e := e0 + i
+        q := p + i * 32
+        poke_f32(q, 0, g_p[e * 3] - ox)
+        poke_f32(q, 4, g_p[e * 3 + 1] - oy)
+        poke_f32(q, 8, g_p[e * 3 + 2] - oz)
+        poke_f32(q, 12, g_r[e])
+        splat_gl_pack(q + 16, e)
+        i = i + 1
+    }
+}
+func gl_brick(slot) {
+    b := slot * 1024
+    ox := g_p[b * 3]
+    oy := g_p[b * 3 + 1]
+    oz := g_p[b * 3 + 2]
+    g_go[slot * 3] = ox
+    g_go[slot * 3 + 1] = oy
+    g_go[slot * 3 + 2] = oz
+    gl_part(g_gl[1], b, 1024, ox, oy, oz)
+    sg_upload(g_gl[1], b, 1024)
+    gl_part(g_gl[1], STB() + slot * TSLOT(), TSLOT(), ox, oy, oz)
+    sg_upload(g_gl[1], NB() * 1024 + slot * TSLOT(), TSLOT())
+    g_gd[slot] = 0
+}
+
+// a frame of w x h pixels for the planner, drawn `scale` times bigger. hud: pointer to hw x hh pixels or 0. The picture stays on the card: sg_present, sg_read
+func splat_frame_gl(cam, w, h, scale, hud, hw, hh) (sv) {
+    t_all := mono_ns()
+    hfov := 70.0
+    th := tan(hfov * 3.14159265 / 360.0)
+    tv := th * float(h) / float(w)
+    g_fw[0] = w
+    g_ct[1] = 0
+    g_ct[2] = 0
+    g_ct[3] = 0
+    g_frame[0] = g_frame[0] + 1
+    cam_store(cam)
+    sv = splat_plan(cam, w, h, hfov)
+    t1 := mono_ns()
+    n := g_np[0]
+    g_ct[1] = n
+    i := 0
+    while i < n {
+        g_gd[g_pst[i] / 1024] = 1
+        i = i + 1
+    }
+    fill_pending()
+    t2 := mono_ns()
+    g_ph[2] = t2 - t1
+    u := g_gl[2]
+    i = 0
+    while i < 9 {
+        poke_f32(u, i * 4, g_cam[3 + i])
+        i = i + 1
+    }
+    poke_f32(u, 36, th)
+    poke_f32(u, 40, tv)
+    poke_f32(u, 44, float(w * scale) * 0.5 / th)
+    poke_f32(u, 48, float(w * scale))
+    poke_f32(u, 52, float(h * scale))
+    poke_f32(u, 56, float(scale))
+    on := 0.0
+    if hud != 0 { on = 1.0 }
+    poke_f32(u, 60, on)
+    i = 0
+    while i < g_nr[0] {
+        st := g_rs[i]
+        slot := st / 1024
+        first := st
+        if st >= STB() {
+            slot = (st - STB()) / TSLOT()
+            first = NB() * 1024 + st - STB()
+        }
+        if g_gd[slot] == 1 { gl_brick(slot) }
+        c := g_gl[4] + i * 16
+        poke_i32(c, 0, g_rc[i] * 3)
+        poke_i32(c, 4, 1)
+        poke_i32(c, 8, first * 3)
+        poke_i32(c, 12, i)
+        r := g_gl[7] + slot * 16
+        poke_f32(r, 0, g_go[slot * 3] - cam.pos.x)
+        poke_f32(r, 4, g_go[slot * 3 + 1] - cam.pos.y)
+        poke_f32(r, 8, g_go[slot * 3 + 2] - cam.pos.z)
+        poke_f32(g_gl[6], i * 8, g_rlo[i])
+        poke_f32(g_gl[6], i * 8 + 4, g_rhi[i])
+        i = i + 1
+    }
+    t3 := mono_ns()
+    g_ph[3] = t3 - t2
+    splat_gl_vars(cam, g_gl[3])
+    splat_gl_back(cam, th, tv, g_gl[8])
+    g_ph[4] = mono_ns() - t3
+    t4 := mono_ns()
+    sg_frame(u, g_gl[3], g_gl[4], g_gl[6], g_gl[7], g_nr[0], hud, hw, hh, g_gl[8], GBW(), GBH())
+    g_ph[5] = mono_ns() - t4
+    g_ph[6] = 0
+    g_ph[7] = 0
+    g_ph[8] = 0
+    g_ph[9] = mono_ns() - t_all
+}

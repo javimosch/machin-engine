@@ -1,10 +1,11 @@
-// planet desktop app (Windows): a native window, software rendered on the CPU only (no GPU, no GL), splat renderer on all cores.
+// planet desktop app (Windows): a native window, software rendered on the CPU, splat renderer on all cores. V (or --gpu 1) draws the same splats on
+// the graphics card instead (OpenGL 4.5, engine/splatgl), R (or --gpu-full 0) switches its picture between 352x192 and the size of the window.
 // Keys: W A S D move, Space / C up / down, Shift fast, arrows or mouse (click to capture, Esc to release) look,
 // 1..8 number of threads, F toggles the level-of-detail cross-fade (to compare), H help, F12 saves a PNG; the window button quits.
 // Where: T next kind of procedural world, N another seed of it, E the real Earth (with --earth DIR), B the real Bauges (with --real DIR),
 // P next place, G down to the ground, O up to space. On a procedural world: J / L the sun earlier / later, K it moves or stands (--hour H, --day MINUTES). --world earth|dry|ice|jungle --seed N --place K starts on a procedural world. A per-frame trace (phase times, new bricks...) is written to
 // play-trace.csv in the app folder every 600 frames and on exit (--trace FILE to change, --trace "" to turn it off);
-// --selftest N draws N pictures without keys or text, then prints the hash of the last one (and saves it: --png F).
+// --selftest N draws N pictures without keys or text, then prints the hash of the last one (and saves it: --png F; --hud 1 with the text).
 // --autofly N flies a fixed fast script for N frames (the same one `planet splat-trace` flies); --budget N = bricks generated per frame (0 = unlimited).
 // a key that went down since the last look (each key is asked once a frame)
 var g_was = make([]int, 256)
@@ -65,10 +66,48 @@ func go_earth(k) {
     g_at[2] = pk
     set_to(step_dir(epdir(pk), 3.14159265, 17000.0), 1500000, 0, 0 - 300)
 }
+func gpu_text(w, h, gs) (s) {
+    s = "CPU  "
+    if g_gpu[0] == 1 { s = "GPU " + str(w * gs) + "X" + str(h * gs) + "  " }
+    if g_gpu[2] == 1 { s = "CPU (NO GPU)  " }
+}
 func where_am_i() (s) {
     s = "PLANET"
     if g_earth[0] == 1 { s = "EARTH  " + epname(g_at[2]) }
     if g_at[0] > 0 { s = []string{"", "EARTH-LIKE", "DRY", "ICE", "JUNGLE"}[g_at[0]] + " WORLD  SEED " + str(g_at[1]) + "  " + to_upper(place_name(g_at[2])) }
+}
+
+// the graphics card: on, whole window, tried and failed
+var g_gpu = make([]int, 3)
+func gpu_set(on) {
+    if on == 1 && splat_gl_open(ps_window()) == 0 {
+        g_gpu[2] = 1
+        println("no graphics card: " + sg_error())
+        on = 0
+    }
+    // it has not seen the bricks that were made while it was off
+    if on == 1 { splat_gl_forget() }
+    g_gpu[0] = on
+    sg_show(on)
+}
+func gpu_scale(w, h) (s) {
+    s = 1
+    if g_gpu[1] == 1 { s = clampi(int(fmin(float(ps_width() / w), float(ps_height() / h))), 1, 8) }
+}
+// the picture on the card, as PNG bytes and as a number that tells pictures apart
+func gpu_shot(w, h) (b, sum) {
+    p := alloc(w * h * 4)
+    sg_read(p)
+    px := make([]int, w * h)
+    sum = 0
+    i := 0
+    while i < w * h {
+        px[i] = peek_i32(p, i * 4)
+        sum = (sum * 31 + px[i]) % 2147483647
+        i = i + 1
+    }
+    free(p)
+    b = png_bytes(w, h, px)
 }
 
 func main() {
@@ -103,6 +142,11 @@ func main() {
     if ps_open(1408, 768, "Planet splats") == 0 {
         println("window creation failed")
         exit(2)
+    }
+    g_gpu[1] = parse_int(popt(a, "--gpu-full", "1"))
+    if pm == 1 && popt(a, "--gpu", "0") == "1" {
+        gpu_set(1)
+        if g_gpu[0] == 1 { println("graphics card: " + sg_name()) }
     }
     println("window ok, cpus=" + str(ncpu) + " threads=" + str(thr))
     ps_title("Planet splats: generating the first view...")
@@ -148,7 +192,7 @@ func main() {
     hour := parse_float(popt(a, "--hour", "0"))
     help := 1
     // the self test hashes its last picture: no frame rate or milliseconds in it
-    if selftest > 0 { help = 0 }
+    if selftest > 0 { help = parse_int(popt(a, "--hud", "0")) }
     last := now_ms()
     fpsT := last
     frames := 0
@@ -186,6 +230,8 @@ func main() {
         if fkey == 1 && prevF == 0 { g_fade[0] = 1 - g_fade[0] }
         prevF = fkey
         if hit(72) == 1 { help = 1 - help }
+        if hit(86) == 1 && pm == 1 { gpu_set(1 - g_gpu[0]) }
+        if hit(82) == 1 { g_gpu[1] = 1 - g_gpu[1] }
         if pm == 1 && autofly == 0 {
             kindk := hit(84)
             seedk := hit(78)
@@ -321,18 +367,30 @@ func main() {
         t0 := now_ms()
         // the first picture of a new place may make many bricks at once
         if jump == 1 && budget > 0 { g_budget[0] = 300 }
-        sv := splat_frame(cam, f, w, h)
-        g_budget[0] = budget
+        sv := Sv{0, 0}
+        gs := gpu_scale(w, h)
+        if g_gpu[0] == 1 {
+            // the text is drawn into an empty picture (-1 = nothing there) that the card lays over its own
+            i := 0
+            while i < w * h {
+                f.px[i] = 0 - 1
+                i = i + 1
+            }
+        } else {
+            sv = splat_frame(cam, f, w, h)
+        }
+        if g_gpu[0] == 0 { g_budget[0] = budget }
         if jump == 1 {
             // finding a place and making it took a while: that time is not flown
             jump = 0
             last = now_ms()
         }
-        sms = now_ms() - t0
+        if g_gpu[0] == 0 { sms = now_ms() - t0 }
         // HUD
         arena {
         if help == 1 {
-            draw_text(f, 4, 4, "HEIGHT " + fmt_h(ag) + "   FPS " + str(int(fps)) + "   " + str(sms) + " MS   THREADS " + str(g_thr[0]) + "/" + str(ncpu), rgb(255, 255, 255), 1, 255)
+            draw_text(f, 4, 4, "HEIGHT " + fmt_h(ag) + "   FPS " + str(int(fps)) + "   " + str(sms) + " MS   " + gpu_text(w, h, gs) + "THREADS " + str(g_thr[0]) + "/" + str(ncpu), rgb(255, 255, 255), 1, 255)
+            if pm == 1 { draw_text(f, 4, 152, "V GRAPHICS CARD ON / OFF   R ITS PICTURE SMALL / FULL", rgb(230, 230, 230), 1, 255) }
             draw_text(f, 4, 14, where_am_i(), rgb(255, 230, 150), 1, 255)
             if g_at[0] > 0 {
                 draw_text(f, 4, 24, "TIME " + clock_text(sun_hour(vnorm(V3{float(gx), float(gy), float(gz)}))) + []string{"", "  RUNNING"}[sunrun], rgb(255, 230, 150), 1, 255)
@@ -348,7 +406,16 @@ func main() {
             poke_i32(raw, i * 4, f.px[i])
             i = i + 1
         }
-        ps_blit(raw, w, h)
+        if g_gpu[0] == 1 {
+            hud := 0
+            if help == 1 { hud = raw }
+            sv = splat_frame_gl(cam, w, h, gs, hud, w, h)
+            sg_present()
+            g_budget[0] = budget
+            sms = now_ms() - t0
+        } else {
+            ps_blit(raw, w, h)
+        }
         g_ph[10] = mono_ns() - tb0
         if len(tracef) > 0 {
             dxm := float(x - px0)
@@ -371,7 +438,12 @@ func main() {
         }
         if kd(123) == 1 && shown == 0 {
             shots = shots + 1
-            write_file_bytes("planet-shot-" + str(shots) + ".png", png_bytes(w, h, f.px))
+            if g_gpu[0] == 1 {
+                pb, ps := gpu_shot(w * gs, h * gs)
+                write_file_bytes("planet-shot-" + str(shots) + ".png", pb)
+            } else {
+                write_file_bytes("planet-shot-" + str(shots) + ".png", png_bytes(w, h, f.px))
+            }
             shown = 1
         }
         if kd(123) == 0 { shown = 0 }
@@ -389,6 +461,12 @@ func main() {
         }
         if selftest > 0 && total >= selftest {
             pngf := popt(a, "--png", "")
+            if g_gpu[0] == 1 {
+                gb, gsum := gpu_shot(w * gs, h * gs)
+                if len(pngf) > 0 { write_file_bytes(pngf, gb) }
+                println("selftest graphics card " + str(w * gs) + "x" + str(h * gs) + " frames=" + str(total) + " last_fps=" + str(int(fps)) + " last_ms=" + str(sms) + " card_us=" + str(sg_time()) + " sum=" + str(gsum) + " bricks=" + str(sv.bricks))
+                return
+            }
             if len(pngf) > 0 { write_file_bytes(pngf, png_bytes(w, h, f.px)) }
             println("selftest frames=" + str(total) + " last_fps=" + str(int(fps)) + " last_ms=" + str(sms) + " hash=" + frame_hash(f) + " bricks=" + str(sv.bricks) + " splats=" + str(g_nbrick[0] * 1024))
             return

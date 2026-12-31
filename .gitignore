@@ -38,3 +38,5 @@ planet-app.exe
 /examples/slides/slides
 /examples/slides/web/
 /examples/slides/*.exe
+planet-gl
+planet-gl.exe

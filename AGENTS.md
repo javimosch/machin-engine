@@ -25,7 +25,7 @@ To get a change in front of your eyes, use `eng loop` ([docs/BUILD-LOOP.md](docs
 ## Layout
 `engine/` game-agnostic (raster, png, glb, font, FX flipbooks, skinned rigs), `engine/world/` terrain/sky/water/trees/grass, `games/flight/` the spaceship + on-foot game, `games/alley/` the first-stage demo and its replay/swarm tools, `app/50_main.src` the CLI router, `engine/vk/` optional Vulkan headers (FSR, stills, raster layer), `tools/` (`eng`, `fsr`, `raster`, `scene`, `still`). One game binary; `eng`, `still`, `raster` and `scene` are their own. Files are numbered only to sort; there is no module system, every function is global.
 CLI: every command needs a row in `app/10_catalog.src` (it validates argv and prints `help-json`); errors go through `cli_fail(code, type, message, hint)` in `engine/05_cli.src`, never a bare `exit(1)`.
-`starter/` the smallest complete game, `examples/slides/` a presentation from a text file (each with its own build and test, not part of eng-read). Opt-in modules that eng-read leaves out: `engine/splat` (splat renderer), `engine/winapp` (Windows window), `engine/stream` (PNG without zlib), `engine/web` (a program inside a web page).
+`starter/` the smallest complete game, `examples/slides/` a presentation from a text file (each with its own build and test, not part of eng-read). Opt-in modules that eng-read leaves out: `engine/splat` (splat renderer), `engine/splatgl` (the same splats on the graphics card, optional), `engine/winapp` (Windows window), `engine/stream` (PNG without zlib), `engine/web` (a program inside a web page).
 Rule: `engine/` must not name a game; games may use `engine/`. Put new game code under `games/<name>/`, new generic code under `engine/`.
 
 ## The determinism contract (do not break)

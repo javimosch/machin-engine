@@ -22,6 +22,7 @@ func STKN() (r) { r = 7 * 40000 }
 func NEEDN() (r) { r = 12000 }
 func plan_init() {
     if len(g_stk) == 0 {
+        node_heights_forget()
         g_stk = make([]int, STKN())
         g_nkey = make([]float, NEEDN())
         g_ncode = make([]int, NEEDN())
@@ -130,6 +131,34 @@ func fill_brick(l, ix, iz, start) {
 }
 
 // ---- planner: quadtree cut for this camera -> g_rs / g_rc
+// the height of a node never changes: the planner asks for thousands of them every frame, so they are kept (one table, a clash replaces)
+func NHN() (n) { n = 65536 }
+var g_nhk = []int{}
+var g_nhv = []float{}
+func node_height(face, lv, ix, iz, cd, foot) (h) {
+    key := brick_key(g_wb[0] + face * 32 + lv, ix, iz)
+    i := hashkey(key) & (NHN() - 1)
+    if g_nhk[i] == key {
+        h = g_nhv[i]
+        return
+    }
+    h = height(cd, foot)
+    g_nhk[i] = key
+    g_nhv[i] = h
+}
+// the ground changed (another world in a slot, a site that is flattened)
+func node_heights_forget() {
+    if len(g_nhk) == 0 {
+        g_nhk = filled(NHN(), 0 - 1)
+        g_nhv = make([]float, NHN())
+    }
+    i := 0
+    while i < NHN() {
+        g_nhk[i] = 0 - 1
+        i = i + 1
+    }
+}
+
 func sphere_plan(cam, w, h, hfov) (sv) {
     tp0 := mono_ns()
     th := tan(hfov * 3.14159265 / 360.0)
@@ -194,7 +223,7 @@ func sphere_plan(cam, w, h, hfov) (sv) {
             hc := hpar
             vr := PR() * du * 2.4
             if lv % 2 == 0 {
-                hc = height(cd, PR() * du / 4.0)
+                hc = node_height(face, lv, ix, iz, cd, PR() * du / 4.0)
                 if hc < 0.0 { hc = 0.0 }
                 vr = PR() * du * 1.2
             }

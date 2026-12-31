@@ -6,7 +6,7 @@ T=$(mktemp -d); SP=""; trap '[ -n "$SP" ] && kill $SP 2>/dev/null; rm -rf "$T"' 
 pass=0; fail=0
 ok(){ pass=$((pass+1)); echo "ok   $1"; }
 bad(){ fail=$((fail+1)); echo "FAIL $1"; }
-want(){ if echo "$2" | grep -q "$3"; then ok "$1"; else bad "$1: $2"; fi; }          # name, output, pattern
+want(){ if echo "$2" | grep -q "$3"; then ok "$1"; else bad "$1: wanted $3, got: $(echo "$2" | tail -n 3 | cut -c1-300)"; fi; }          # name, output, pattern
 code(){ n="$1"; c=$2; shift 2; "$@" >"$T/out" 2>&1; r=$?; [ $r -eq "$c" ] && ok "$n" || bad "$n: exit $r, wanted $c: $(head -c 300 "$T/out")"; }
 
 frames(){ LC_ALL=C grep -ao 'F [0-9]* [0-9]* ms, step' "$1" | wc -l; }
@@ -17,7 +17,8 @@ S="$T/starter"
 # the whole game, by the pilot. The hash pins the rules: change it when you change them on purpose
 P=$(cat pinned.txt)
 want "the pilot wins the game" "$($S record -o "$T/a.rr")" '"over":1,"coins_left":0'
-want "the rules are the pinned ones (pinned.txt)" "$($S verify "$T/a.rr")" "\"hash\":\"$P\""
+H=$($S verify "$T/a.rr" | sed -n 's/.*"hash":"\([0-9a-f]*\)".*/\1/p')
+[ "$H" = "$P" ] && ok "the rules are the pinned ones (pinned.txt)" || bad "the rules are the pinned ones: this game is $H, pinned.txt says $P. Changed the rules or the scene on purpose? Put $H in pinned.txt"
 want "the bounds-checked build plays the same game" "$("$T/safe" verify "$T/a.rr")" "\"hash\":\"$P\""
 sed 's/^inputs \([0-9]*\):/inputs 1:1 \1:/' "$T/a.rr" > "$T/t.rr"
 code "a changed recording is refused" 90 $S verify "$T/t.rr"

@@ -11,11 +11,11 @@ First, once:
     ok       machin 0.153.0
     ok       C compiler: cc ...
     ...
-    ready: cd starter && ./build.sh && ./starter serve
+    ready: cd starter && ./build.sh && ./test.sh      (to play: ./starter serve)
 
 It changes nothing and prints a fix for each thing that is missing: a command to paste. `MISSING` stops everything; `lacks` stops only the part it names.
 machin and zig go into `~/.local` without root, in the tested versions (machin 0.153.0, zig 0.16.0), checked by SHA-256. No root and no C compiler: install zig,
-run doctor again, and it prints the line that makes zig the C compiler. A new shell needs `export PATH="$HOME/.local/bin:$PATH"` again.
+then paste the line that makes zig the C compiler (doctor prints both). A new shell needs `export PATH="$HOME/.local/bin:$PATH"` again.
 
 | Part | Needs besides machin and a C compiler | Build | Memory |
 | --- | --- | --- | --- |

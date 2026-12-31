@@ -54,7 +54,8 @@ CC=${CC:-cc}
 printf '#include <stdio.h>\n#include <math.h>\nint main(int c,char**v){return (int)sin((double)(c-1));}\n' > "$T/a.c"
 if ! have "$CC"; then
   missing "a C compiler ($CC)" "$GETCC"
-  if have zig; then printf '%s\n' "         or, without root: $ZCC"; else echo "         or, without root: install zig (its fix is below), then run this again"; fi
+  have zig || echo "         or, without root: install zig (its fix is below), then make it the C compiler with the next line"
+  printf '%s\n' "         or, without root: $ZCC"
 elif "$CC" "$T/a.c" -o "$T/a" -lm -lpthread 2>"$T/e" && "$T/a"; then ok "C compiler: $("$CC" --version 2>/dev/null | head -1)"
 else missing "a C compiler that works: $CC cannot build a small program: $(head -1 "$T/e")" "$GETCC"; fi
 
@@ -95,5 +96,5 @@ fi
 
 echo
 if [ $miss -gt 0 ]; then echo "not ready: $miss missing. Fix those first, then run this again."; exit 92; fi
-echo "ready: cd starter && ./build.sh && ./starter serve"
+echo "ready: cd starter && ./build.sh && ./test.sh      (to play: ./starter serve)"
 [ $lack -eq 0 ] || echo "$lack optional thing(s) lacking, see above: only the parts named there need them."

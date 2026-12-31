@@ -6,7 +6,7 @@ renderer: no graphics card, no library, only `machin` and a C compiler.
 
     ./build.sh                       # -> ./starter, about 3 s
     ./starter serve                  # play: http://127.0.0.1:8830/   (arrows or WASD, space; a phone gets a stick and a button)
-    ./test.sh                        # about 20 s; the last line is "23 passed, 0 failed" (fewer without zig or Chrome)
+    ./test.sh                        # about 20 s; the last line is "23 passed, 0 failed" (fewer without zig or Chrome); with zig and Chrome it takes about 0.9 GB
     ./build.sh web                   # -> web/index.html: the whole game in one page, no server (needs zig)
     ./build.sh app                   # -> starter-app.exe: the game in a window of its own, for Windows (needs zig); copy scene.txt with it
     ./build.sh windows               # -> starter.exe, for Windows (needs zig); copy scene.txt and page.html with it
@@ -39,7 +39,8 @@ Edit `scene.txt` (lengths in cm, its first lines explain it), then look without 
 One more coin is one line, `coin X Z`; nothing else is needed, coins already vanish when touched and count down in the HUD. The program reads the
 file at its start; the web page holds a copy, so run `./build.sh web` again.
 
-A new level is a new game (the pilot takes another way, too): old recordings are refused with exit 90, and `./test.sh` wants the new hash in `pinned.txt`.
+A new level is a new game (the pilot takes another way, too): old recordings are refused with exit 90, and `./test.sh` fails until the new hash is in `pinned.txt`:
+`./starter record -o run.rr` prints it.
 
 ## Show a number: a score in the HUD
 1. `sim.src`: a place for it in the state, below `func TICK()`, and the size of the state in the two lines after it.

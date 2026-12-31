@@ -4,8 +4,9 @@ for r in rows:
     for k in r: r[k]=float(r[k])
 T=[r['total'] for r in rows]
 def pct(a,p): a=sorted(a); return a[min(len(a)-1,int(len(a)*p/100))]
-if "loop" in rows[0]:
-    L=[r["loop"] for r in rows if r["loop"]>0]
+# only the desktop app measures the time between frames; `planet splat-trace` leaves the column at 0
+L=[r.get("loop",0) for r in rows if r.get("loop",0)>0]
+if L:
     print("WALL time between frames (ms): mean %.1f p99 %.1f max %.1f; stalls >50 ms: %d, >100 ms: %d"%(st.mean(L)/1000,pct(L,99)/1000,max(L)/1000,sum(1 for x in L if x>50000),sum(1 for x in L if x>100000)))
     for r in sorted(rows,key=lambda r:-r["loop"])[:5]:
         print("   wall %7.1f ms at frame %d (measured phases %5.1f ms, flush_us %d, agl %.0f)"%(r["loop"]/1000,r["frame"],r["total"]/1000,r["flush_us"],r["agl_m"]))

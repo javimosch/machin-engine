@@ -7,6 +7,7 @@ renderer: no graphics card, no library, only `machin` and a C compiler.
     ./build.sh                       # -> ./starter, about 3 s
     ./starter serve                  # play: http://127.0.0.1:8830/   (arrows or WASD, space; a phone gets a stick and a button)
     ./test.sh                        # about 10 s; the last line is "19 passed, 0 failed"
+    ./build.sh windows               # -> starter.exe, for Windows (needs zig); copy scene.txt and page.html with it
 
 Elsewhere on your disk: `cp -r starter ~/mygame && cd ~/mygame && ME=/path/to/machin-engine ./build.sh`.
 The server listens on this computer only. For a phone in the same network: `./starter serve --host 0.0.0.0` (anyone in that network can then play).

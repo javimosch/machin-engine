@@ -1,0 +1,179 @@
+# Workflow cards
+
+One card per job: the commands, what they print, and what to do when they print something else. Every card was run as written on a fresh clone
+(x86-64 Linux, machin 0.153, gcc 13). Lines after `$` are typed, the others are the output; `...` stands for numbers that differ per computer.
+Start every card in the root of the clone. Numbers in `hash` do not differ: another hash is another game.
+
+First, once:
+
+    $ tools/doctor.sh
+    ok       machin 0.153.0
+    ok       C compiler: cc ...
+    ...
+    ready: cd starter && ./build.sh && ./starter serve
+
+It changes nothing and names a fix for each thing that is missing. `MISSING` stops everything; `lacks` stops only the part it names.
+
+| Part | Needs besides machin and a C compiler | Build | Memory |
+| --- | --- | --- | --- |
+| `starter` | nothing | 2 s | 0.3 GB |
+| `planet` | zlib headers | 20 s | 4.8 GB |
+| `planet-app.exe` (Windows) | zig | 15 s | 0.9 GB |
+| `eng-sim` (flight game without pictures) | zlib and OpenSSL headers, Jolt | 3 s | 0.4 GB |
+| `eng-read` (flight game, viewer) | zlib and OpenSSL headers, Jolt | 63 s | 1.9 GB |
+
+Run one build at a time: the compiler is what needs the memory.
+
+## 1. Build for the browser and the phone (stream)
+The game runs on the computer, the page shows its pictures and sends the keys back. Nothing is installed on the phone.
+
+    $ cd starter
+    $ ./build.sh
+    built starter
+    $ ./starter serve
+    {"ok":true,"serving":"http://127.0.0.1:8830/"}
+
+Open that address. Arrows or WASD and space; with touch, a stick and a button. For a phone in the same network: `./starter serve --host 0.0.0.0`,
+then open `http://ADDRESS-OF-THE-COMPUTER:8830/` on it. Anyone in that network can then play; there is no password.
+
+| It says | Do |
+| --- | --- |
+| `machin is not on PATH` (exit 92) | `export PATH="$HOME/.local/bin:$PATH"`, or install machin: `tools/doctor.sh` prints how |
+| `cc failed: exec: "cc": executable file not found` | install a C compiler: `sudo apt install build-essential` |
+| `no engine in ../engine: set ME=...` (exit 92) | the folder was copied out of the clone: `ME=/path/to/machin-engine ./build.sh` |
+| `"message":"cannot listen on 127.0.0.1:8830"` (exit 95) | another program has the port: `./starter serve --port 8831` |
+| `"message":"cannot read scene.txt"` (exit 92) | start it in its own folder, or give `--scene FILE` |
+
+## 2. Build for the desktop (Windows, made on Linux)
+
+    $ cd starter
+    $ ./build.sh windows
+    built starter.exe (windows)
+
+Copy `starter.exe`, `scene.txt` and `page.html` into one folder on the Windows computer, start `starter.exe serve` there and open
+http://127.0.0.1:8830/. Every command works as on Linux, and `starter.exe verify run.rr` accepts a recording made on Linux.
+
+A program with its own window instead of a page, drawn on the processor; from the root of the clone:
+
+    $ ./build-planet.sh app
+    built planet-app.exe (windows)
+
+One file, nothing to install; its keys are in the picture. To give your own game such a window, put `engine/winapp/winapp.src` in its list of files and
+call `ps_open`, `ps_poll`, `ps_blit` and `kd(key)`; `games/planet/app.src` is the example.
+
+| It says | Do |
+| --- | --- |
+| `zig failed: exec: "zig": executable file not found in $PATH` | get zig from https://ziglang.org/download/ and put it on PATH |
+| `fatal error: 'win_shim.h' file not found` in your own build | add `--cflags "-I/path/to/machin-engine/engine/winapp"`, or build in the root of the clone |
+
+## 3. Run the tests
+
+    $ starter/test.sh
+    ...
+    19 passed, 0 failed
+
+That one takes 10 s and is the one to run after every change of the starter. The rest of the engine:
+
+    $ sh jolt/build-jolt.sh
+    ...
+    $ ./build.sh
+    built eng-read
+    $ tests/run.sh ./eng-read
+    ...
+    56 passed, 0 failed, 6 skipped
+    $ tests/planet.sh
+    ...
+    16 passed, 0 failed
+
+`jolt/build-jolt.sh` is needed once, about a minute with the download. It puts the physics library beside the clone, in `../jolt-src` and `../jolt-build`. `tests/run.sh` takes about half a minute
+and must print no `FAIL`; `skip` is right for the checks that need `./data`, which is not in the repository.
+
+| It says | Do |
+| --- | --- |
+| `cannot find -lJolt` | run `sh jolt/build-jolt.sh`, or set `JOLT_BUILD` to the folder that holds `libJolt.a` |
+| `FAIL the rules are the pinned ones (pinned.txt)` | you changed the rules or the scene. Wanted: `./starter record -o run.rr` and put its `hash` in `pinned.txt`. Not wanted: card 5 |
+| `FAIL eng-read build` in `tests/planet.sh` | it builds `eng-read` too: Jolt first |
+| many `FAIL` at once in `tests/run.sh` | something else rebuilt or removed `./eng-read` meanwhile: run one test suite at a time in one clone |
+
+## 4. Add an entity
+[starter/README.md](../starter/README.md#add-an-entity-a-spring-that-throws-you-up) has it in six pasted lines: the kind, its word in the scene file, its numbers, what it
+does, how it looks, one in the scene. Check it without looking:
+
+    $ cd starter && ./build.sh
+    built starter
+    $ ./starter trace --every 1 | grep -m1 vy=11000
+    t=18 x=0 y=0 z=-7568 vx=0 vy=11000 ...
+
+| It says | Do |
+| --- | --- |
+| nothing | the player never touched it: `./starter trace --every 10` shows where the pilot goes, put the entity on that way |
+| `FAIL the rules are the pinned ones` | right after such a change: put the new hash in `pinned.txt` |
+
+## 5. Replay a bug
+A recording is the list of the keys held at each step. The same game plays the same way from it on every computer.
+
+    $ cd starter && ./build.sh
+    built starter
+    $ ./starter record -o run.rr
+    {"ok":true,"steps":468,"over":1,"coins_left":0,"lives":2,"hash":"08fcba43"}
+    $ ./starter verify run.rr
+    {"ok":true,"verified":true,"checkpoints":6,"over":1,"coins_left":0,"lives":2,"hash":"08fcba43"}
+    $ ./starter trace run.rr | grep event
+    event t=37 coin 6 taken
+    ...
+    $ ./starter state run.rr --tick 200
+    t=200 x=6944 y=900 z=1469 vx=2300 vy=0 vz=4150 ground=1 lives=3 coins=5 safe=0 over=0 hash=50506584
+
+In a game you played yourself, press "recording" on the page: it saves the same kind of file. Find the step with `trace`, look at it with `state` and
+`shot` (card 6), change the rule, and play the file again.
+
+| It says | Do |
+| --- | --- |
+| `"type":"diverged","message":"state hash at step 101"` (exit 90) | the rules changed since the recording. After a fix that is what you want. Without a change: something in `sim.src` reads a clock, or a random number without a seed. `./starter trace run.rr --every 1` in the old and the new build shows the first step that differs |
+| `was made on another scene` (exit 90) | give the scene of the recording: `--scene FILE` |
+
+## 6. Take a picture
+
+    $ cd starter && ./build.sh
+    built starter
+    $ ./starter shot --tick 0 -o start.png
+    {"ok":true,"tick":0,"picture":"1523132b49d7d2e6","over":0,"coins_left":8,"lives":3,"hash":"d9eb9e44"}
+    $ ./starter record -o run.rr
+    ...
+    $ ./starter shot run.rr --tick 200 -o bug.png
+    {"ok":true,"tick":200,"picture":"697f4fb6792b1f51","over":0,"coins_left":5,"lives":3,"hash":"50506584"}
+
+Without a recording the pilot plays up to that step. `picture` is the hash of the pixels: equal hashes, equal pictures, no need to look.
+Ask `state` or `trace` first; a picture answers only how it looks. The planet, from the root of the clone:
+
+    $ ./build-planet.sh
+    built planet
+    $ ./planet splat-shot --s 0.5 -o planet.png
+    s=0.5 hash=764a256ddfbb11a5 ...
+
+| It says | Do |
+| --- | --- |
+| `cannot read run.rr` (exit 92) | make it first: card 5 |
+| `zlib.h: No such file` (planet only) | `sudo apt install zlib1g-dev` |
+
+## 7. Trace where the time goes
+
+    $ cd starter && ./build.sh
+    built starter
+    $ ./starter time
+    {"ok":true,"frames":200,"step_ns":...,"picture_us":...,"png_us":...,"png_bytes":10385}
+
+A step of the game, a picture and its PNG. At 30 pictures a second, `picture_us` and `png_us` together must stay under 33000. The splat renderer times
+each phase of each frame, on a fixed flight:
+
+    $ ./build-planet.sh
+    built planet
+    $ ./planet splat-trace --threads 4 --out trace.csv
+    wrote trace.csv frames=1140 hash=0038e03ab4e0ecd8
+    $ python3 games/planet/trace-analyze.py trace.csv
+    frames 1140 total ms: mean ... p50 ... p90 ... p99 ... max ...
+    mean ms per phase: {'plan': ..., 'trees': ..., 'fill': ..., ...}
+    ...
+
+Look at `p99` and the "top 8 frames" before the mean: a stutter is one slow frame. Compare two builds with the same `--threads` on an idle computer;
+the same `hash` says that both drew the same.

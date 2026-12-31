@@ -15,6 +15,16 @@ What is in the repo:
 - **Draw loop** (`eng draw`, optional): a program stays running while new shaders and values reach its window, with a camera that flies in along keyframes and is then flown by hand, also on a Windows test PC ([docs/DRAW.md](docs/DRAW.md)).
 - **Vulkan raster layer** (`engine/vk/gp.h`, optional, first version): meshes, shadows, sky and particles, view only ([docs/RASTER.md](docs/RASTER.md)).
 
+## Shortest start
+
+With machin and a C compiler only, 2 seconds to build, no Jolt, no graphics card:
+
+    git clone https://github.com/javimosch/machin-engine && cd machin-engine
+    tools/doctor.sh                                     # what this computer lacks, and how to get it
+    cd starter && ./build.sh && ./starter serve         # play: http://127.0.0.1:8830/
+
+[starter/](starter/README.md) is a small complete game to copy. [docs/WORKFLOWS.md](docs/WORKFLOWS.md) has a card for each common job.
+
 ## Quick start
 
 Needs machin >= 0.153 on PATH, a C/C++ compiler, cmake, git, curl, python3 and the zlib and OpenSSL headers. On Debian or Ubuntu:

@@ -13,6 +13,8 @@ tests/run.sh ./eng-read             # no FAIL before a push; without ./data four
 
 Needs machin >= 0.153 (`machin guide` for the language), Jolt (`sh jolt/build-jolt.sh` once) and, for the alley tests, `./data` (see README setup).
 
+New here? `tools/doctor.sh` (what this computer lacks), [starter/](starter/README.md) (the smallest complete game, to copy; builds in 2 s without Jolt), [docs/WORKFLOWS.md](docs/WORKFLOWS.md) (a card per job: commands, expected output, fixes).
+
 ## Tools: MT first
 ME works with [Machin Technologies](https://machin-technologies.intrane.fr/) tools whenever one can do the job. Use them and dogfood them; a gap is an issue on that tool's repo, treated as soon as possible. Read [docs/MT-TOOLS.md](docs/MT-TOOLS.md) before making or changing any asset, sound, effect or content tool.
 
@@ -23,6 +25,7 @@ To get a change in front of your eyes, use `eng loop` ([docs/BUILD-LOOP.md](docs
 ## Layout
 `engine/` game-agnostic (raster, png, glb, font, FX flipbooks, skinned rigs), `engine/world/` terrain/sky/water/trees/grass, `games/flight/` the spaceship + on-foot game, `games/alley/` the first-stage demo and its replay/swarm tools, `app/50_main.src` the CLI router, `engine/vk/` optional Vulkan headers (FSR, stills, raster layer), `tools/` (`eng`, `fsr`, `raster`, `scene`, `still`). One game binary; `eng`, `still`, `raster` and `scene` are their own. Files are numbered only to sort; there is no module system, every function is global.
 CLI: every command needs a row in `app/10_catalog.src` (it validates argv and prints `help-json`); errors go through `cli_fail(code, type, message, hint)` in `engine/05_cli.src`, never a bare `exit(1)`.
+`starter/` the smallest complete game (own build and test, not part of eng-read). Opt-in modules that eng-read leaves out: `engine/splat` (splat renderer), `engine/winapp` (Windows window), `engine/stream` (PNG without zlib).
 Rule: `engine/` must not name a game; games may use `engine/`. Put new game code under `games/<name>/`, new generic code under `engine/`.
 
 ## The determinism contract (do not break)
@@ -35,6 +38,7 @@ The journal bit table is in `docs/NORTH-STAR.md` (appendix). Pulses (eject, dism
 - `:=` is function-scoped and cannot redeclare a name with another type (`a`, `mx`, `r` bit us): use distinct names or a helper.
 - Struct literals are positional with an exact field count (`Ship` has ~72): add new fields at the end and fix `ship_start_p` plus every other literal; error says only "expected N fields".
 - No float `abs`/`acos`/`clamp`, no `const` (use `func NAME() (v) { v = ... }`), no nested slice literals. JS `|` is 32-bit: add high journal bits arithmetically.
+- **`--safe` evaluates `f()` twice in `f()[i]`** (machin 0.153): with a side effect in `f`, the checked build does something else than the normal one. `split(read(conn), "\n")[0]` waits for ever in a `--safe` server. Bind the result to a variable first.
 - `pkill -f pattern` kills your own shell if the pattern is in your command line: use `pkill -x eng-read`.
 
 ## Working rules

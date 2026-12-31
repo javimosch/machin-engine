@@ -1259,7 +1259,7 @@ func world_place(kind, turn) (b) {
     }
 }
 
-// cube face and face coordinates of a direction
+// cube face of a direction and where on that face it points
 type Fc struct {
     face int
     a float

@@ -1,0 +1,441 @@
+// shapes: the meshes of the patch viewer, made at the start from the patch (gp_mesh_from, docs/RASTER.md: 24 bytes a point).
+// A ground point: place in whole steps of 1 / 256 m (mid 1 / 16, far 1 / 2) from its piece's middle, so that pieces meet exactly; colour; the
+// four parts of the ground; its slope along x and z in 16 bits each. A thing's point: place, normal, tone in the colour.
+var mb = []int{0, 0, 0, 0}                // points, indices (32 bits), how many of each
+
+func mb_new(nv, ni) {
+    mb[0] = alloc(nv * 24)
+    mb[1] = alloc(ni * 4)
+    mb[2] = 0
+    mb[3] = 0
+}
+func mb_i16(p, at, v) {
+    c := clampi(v, 0 - 32767, 32767)
+    if c < 0 { c = c + 65536 }
+    poke_u16(p, at, c)
+}
+func mb_i8(p, at, f) {
+    c := clampi(int(floor(f * 127.0 + 0.5)), 0 - 127, 127)
+    if c < 0 { c = c + 256 }
+    poke_u8(p, at, c)
+}
+func mb_tri(a, b, c) {
+    p := mb[1] + mb[3] * 4
+    poke_i32(p, 0, a)
+    poke_i32(p, 4, b)
+    poke_i32(p, 8, c)
+    mb[3] = mb[3] + 3
+}
+// place in metres / unit, normal, colour 0..1, one more number in the colour's fourth byte
+func mb_point(x, y, z, unit, nx, ny, nz, r, g, b, a) (i) {
+    i = mb[2]
+    p := mb[0] + i * 24
+    mb_i16(p, 0, int(floor(x / unit + 0.5)))
+    mb_i16(p, 2, int(floor(y / unit + 0.5)))
+    mb_i16(p, 4, int(floor(z / unit + 0.5)))
+    mb_i8(p, 8, nx)
+    mb_i8(p, 9, ny)
+    mb_i8(p, 10, nz)
+    poke_u8(p, 12, clampi(int(r * 255.0), 0, 255))
+    poke_u8(p, 13, clampi(int(g * 255.0), 0, 255))
+    poke_u8(p, 14, clampi(int(b * 255.0), 0, 255))
+    poke_u8(p, 15, clampi(int(a * 255.0), 0, 255))
+    mb[2] = i + 1
+}
+func mb_done(unit) (id) {                 // the shape goes to the card
+    nv := mb[2]
+    ni := mb[3]
+    wide := nv > 65535
+    w := 2
+    if wide { w = 4 }
+    size := 16 + nv * 24 + ni * w
+    h := alloc(size)
+    poke_i32(h, 4, nv)
+    poke_i32(h, 8, ni)
+    poke_f32(h, 12, unit * 32767.0)
+    i := 0
+    while i < nv * 6 {
+        poke_i32(h, 16 + i * 4, peek_i32(mb[0], i * 4))
+        i = i + 1
+    }
+    i = 0
+    while i < ni {
+        v := peek_i32(mb[1], i * 4)
+        if wide { poke_i32(h, 16 + nv * 24 + i * 4, v) } else { poke_u16(h, 16 + nv * 24 + i * 2, v) }
+        i = i + 1
+    }
+    id = gp_mesh_from(h, size)
+    free(h)
+    free(mb[0])
+    free(mb[1])
+    if id < 0 { cli_fail(105, "setup_failed", "a shape did not load", "") }
+}
+
+func hash01(a, b, c) (r) {
+    v := (a * 374761393 + b * 668265263 + c * 1274126177 + 1013904223) & 2147483647
+    v = ((v ^ (v >> 15)) * 1597334677) & 2147483647
+    v = ((v ^ (v >> 13)) * 1274126177) & 2147483647
+    v = v ^ (v >> 16)
+    r = float(v % 16777216) / 16777216.0
+}
+
+// nodes x0..x1, z0..z1 of grid l round the node (cx, cz); hole: nodes on a side of the empty middle; skirt: metres its edges hang down
+func shape_ground(l, x0, z0, x1, z1, unit, base, hole, skirt) (id) {
+    m := ld_side(l)
+    st := ld_step(l)
+    w := x1 - x0 + 1
+    d := z1 - z0 + 1
+    cx := (x0 + x1) / 2
+    cz := (z0 + z1) / 2
+    a := (m - 1 - hole) / 2
+    mb_new(w * d + 4 * (w + d), (w - 1) * (d - 1) * 6 + 24 * (w + d))
+    hp := ld_h[l]
+    gp := ld_g[l]
+    q := 0
+    while q < w * d {
+        x := x0 + q % w
+        z := z0 + q / w
+        xa := clampi(x - 1, 0, m - 1)
+        xb := clampi(x + 1, 0, m - 1)
+        za := clampi(z - 1, 0, m - 1)
+        zb := clampi(z + 1, 0, m - 1)
+        gx := float(peek_i32(hp, (z * m + xb) * 4) - peek_i32(hp, (z * m + xa) * 4)) * 0.001 / (float(xb - xa) * st)
+        gz := float(peek_i32(hp, (zb * m + x) * 4) - peek_i32(hp, (za * m + x) * 4)) * 0.001 / (float(zb - za) * st)
+        k := 1.0 / sqrt(1.0 + gx * gx + gz * gz)
+        p := mb[0] + q * 24
+        o := (z * m + x) * 8
+        mb_i16(p, 0, int(float(x - cx) * st / unit))
+        mb_i16(p, 2, int(floor(float(peek_i32(hp, (z * m + x) * 4)) * 0.001 / unit + 0.5)) - base)
+        mb_i16(p, 4, int(float(z - cz) * st / unit))
+        i := 0
+        while i < 4 {
+            poke_u8(p, 12 + i, peek_u8(gp, o + i))
+            poke_u8(p, 16 + i, peek_u8(gp, o + 4 + i))
+            i = i + 1
+        }
+        nx := int((0.0 - gx * k * 0.5 + 0.5) * 65535.0 + 0.5)
+        nz := int((0.0 - gz * k * 0.5 + 0.5) * 65535.0 + 0.5)
+        poke_u8(p, 20, nx / 256)
+        poke_u8(p, 21, nx % 256)
+        poke_u8(p, 22, nz / 256)
+        poke_u8(p, 23, nz % 256)
+        q = q + 1
+    }
+    mb[2] = w * d
+    q = 0
+    while q < (w - 1) * (d - 1) {
+        x := x0 + q % (w - 1)
+        z := z0 + q / (w - 1)
+        if hole == 0 || x < a || x >= a + hole || z < a || z >= a + hole {
+            i := q / (w - 1) * w + q % (w - 1)
+            mb_tri(i, i + w + 1, i + 1)
+            mb_tri(i, i + w, i + w + 1)
+        }
+        q = q + 1
+    }
+    // edges hang down, the outer ones and those round the empty middle: between two points of the coarser grid the finer one is higher or lower
+    e := 0
+    while skirt > 0.0 && e < 8 {
+        n := w                            // points along the edge, the first one, from one to the next
+        v := 0
+        by := 1
+        on := (e == 0 && z0 == 0) || (e == 1 && z1 == m - 1) || (e == 2 && x0 == 0) || (e == 3 && x1 == m - 1) || (e > 3 && hole > 0)
+        if e == 1 { v = (d - 1) * w }
+        if e == 3 { v = w - 1 }
+        if e == 2 || e == 3 {
+            n = d
+            by = w
+        }
+        if e > 3 {
+            n = hole + 1
+            v = a * w + a
+            if e == 5 { v = v + hole * w }
+            if e == 7 { v = v + hole }
+            if e > 5 { by = w }
+        }
+        i := 0
+        while on && i < n {
+            p := mb[0] + mb[2] * 24
+            s := mb[0] + v * 24
+            c := 0
+            while c < 24 {
+                poke_u8(p, c, peek_u8(s, c))
+                c = c + 1
+            }
+            y := peek_u8(s, 2) + peek_u8(s, 3) * 256
+            if y > 32767 { y = y - 65536 }
+            mb_i16(p, 2, y - int(skirt / unit))
+            if i > 0 {
+                mb_tri(v - by, v, mb[2])
+                mb_tri(v - by, mb[2], mb[2] - 1)
+            }
+            mb[2] = mb[2] + 1
+            v = v + by
+            i = i + 1
+        }
+        e = e + 1
+    }
+    id = mb_done(unit)
+}
+
+// a stone's surface in direction d: lumpy, with flat sides. Radius about 1
+func rock_r(x, y, z, seed) (r) {
+    s := float(seed % 97) * 3.7
+    r = 1.0 + 0.24 * noise3(x * 1.4 + s, y * 1.4, z * 1.4) + 0.10 * noise3(x * 3.7, y * 3.7 + s, z * 3.7) + 0.045 * noise3(x * 9.0, y * 9.0, z * 9.0 + s)
+    k := 0
+    while k < 11 {
+        a := hash01(seed, k, 1) * 6.2831853
+        c := hash01(seed, k, 2) * 1.9 - 0.95
+        q := sqrt(1.0 - c * c)
+        d := x * cos(a) * q + y * c + z * sin(a) * q
+        lim := 0.70 + 0.22 * hash01(seed, k, 3)
+        if d > 0.05 && lim / d < r { r = lim / d + (r - lim / d) * 0.12 }
+        k = k + 1
+    }
+}
+// n squares along the side of each of a cube's six faces, blown up; at (px, py, pz), size (sx, sy, sz), turned by yaw
+func shape_rock(n, seed, px, py, pz, sx, sy, sz, yaw, unit, tone) {
+    c := cos(yaw)
+    s := sin(yaw)
+    face := 0
+    while face < 6 {
+        first := mb[2]
+        q := 0
+        while q < (n + 1) * (n + 1) {
+            pt := []float{}
+            k := 0
+            while k < 3 {
+                u := float(q % (n + 1)) / float(n) * 2.0 - 1.0
+                v := float(q / (n + 1)) / float(n) * 2.0 - 1.0
+                if k == 1 { u = u + 0.06 }
+                if k == 2 { v = v + 0.06 }
+                u = tan(u * 0.7853982)
+                v = tan(v * 0.7853982)
+                x := 1.0
+                y := u
+                z := v
+                if face / 2 == 1 {
+                    x = v
+                    y = 1.0
+                    z = u
+                }
+                if face / 2 == 2 {
+                    x = u
+                    y = v
+                    z = 1.0
+                }
+                if face % 2 == 1 {
+                    t := x
+                    if face == 1 { x = 0.0 - x }
+                    if face == 3 { y = 0.0 - y }
+                    if face == 5 { z = 0.0 - z }
+                }
+                l := 1.0 / sqrt(x * x + y * y + z * z)
+                r := rock_r(x * l, y * l, z * l, seed) * l
+                pt = append(pt, x * r * sx)
+                pt = append(pt, y * r * sy)
+                pt = append(pt, z * r * sz)
+                k = k + 1
+            }
+            a := []float{pt[3] - pt[0], pt[4] - pt[1], pt[5] - pt[2]}
+            b := []float{pt[6] - pt[0], pt[7] - pt[1], pt[8] - pt[2]}
+            nx := a[1] * b[2] - a[2] * b[1]
+            ny := a[2] * b[0] - a[0] * b[2]
+            nz := a[0] * b[1] - a[1] * b[0]
+            if nx * pt[0] + ny * pt[1] + nz * pt[2] < 0.0 {
+                nx = 0.0 - nx
+                ny = 0.0 - ny
+                nz = 0.0 - nz
+            }
+            l := 1.0 / sqrt(nx * nx + ny * ny + nz * nz + 1.0e-20)
+            nx = nx * l
+            ny = ny * l
+            nz = nz * l
+            g := mb_point(px + pt[0] * c + pt[2] * s, py + pt[1], pz + pt[2] * c - pt[0] * s, unit, nx * c + nz * s, ny, nz * c - nx * s, tone, tone, tone, 0.0)
+            q = q + 1
+        }
+        q = 0
+        while q < n * n {
+            i := first + q / n * (n + 1) + q % n
+            mb_tri(i, i + 1, i + n + 2)
+            mb_tri(i, i + n + 2, i + n + 1)
+            q = q + 1
+        }
+        face = face + 1
+    }
+}
+
+// a tapered, bent stick from a to b with `sides` sides; radius ra to rb
+func shape_stick(a, b, ra, rb, sides, tone, unit) {
+    d := []float{b[0] - a[0], b[1] - a[1], b[2] - a[2]}
+    l := sqrt(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]) + 1.0e-9
+    d = []float{d[0] / l, d[1] / l, d[2] / l}
+    e := []float{d[2], 0.0, 0.0 - d[0]}
+    if absf(d[1]) > 0.95 { e = []float{0.0, 0.0 - d[2], d[1]} }
+    l = sqrt(e[0] * e[0] + e[1] * e[1] + e[2] * e[2])
+    e = []float{e[0] / l, e[1] / l, e[2] / l}
+    o := []float{d[1] * e[2] - d[2] * e[1], d[2] * e[0] - d[0] * e[2], d[0] * e[1] - d[1] * e[0]}
+    first := mb[2]
+    i := 0
+    while i <= sides {
+        an := float(i) / float(sides) * 6.2831853
+        n := []float{e[0] * cos(an) + o[0] * sin(an), e[1] * cos(an) + o[1] * sin(an), e[2] * cos(an) + o[2] * sin(an)}
+        q1 := mb_point(a[0] + n[0] * ra, a[1] + n[1] * ra, a[2] + n[2] * ra, unit, n[0], n[1], n[2], tone, float(i) / float(sides), 0.0, 1.0)
+        q2 := mb_point(b[0] + n[0] * rb, b[1] + n[1] * rb, b[2] + n[2] * rb, unit, n[0], n[1], n[2], tone, float(i) / float(sides), 1.0, 1.0)
+        if i > 0 {
+            mb_tri(first + i * 2 - 2, first + i * 2 - 1, first + i * 2 + 1)
+            mb_tri(first + i * 2 - 2, first + i * 2 + 1, first + i * 2)
+        }
+        i = i + 1
+    }
+}
+// a dead limb: pieces that wander, forking until it is thin
+func shape_limb(at, dir, len_, rad, depth, seed, unit) {
+    p := at
+    d := dir
+    n := 4
+    r := rad
+    i := 0
+    while i < n {
+        k := seed * 31 + i * 7 + depth * 101
+        w := 0.30 + 0.07 * float(depth)
+        d = []float{d[0] + (hash01(k, 1, 5) - 0.5) * w * 2.0, d[1] + (hash01(k, 2, 5) - 0.42) * w, d[2] + (hash01(k, 3, 5) - 0.5) * w * 2.0}
+        l := sqrt(d[0] * d[0] + d[1] * d[1] + d[2] * d[2])
+        d = []float{d[0] / l, d[1] / l, d[2] / l}
+        s := len_ / float(n)
+        q := []float{p[0] + d[0] * s, p[1] + d[1] * s, p[2] + d[2] * s}
+        r2 := r * 0.84
+        if i == n - 1 && depth == 3 { r2 = r * 0.25 }
+        sides := 9 - depth * 2
+        shape_stick(p, q, r, r2, sides, 0.45 + 0.35 * hash01(k, 4, 5), unit)
+        if depth < 3 && i > 0 {
+            f := 1
+            if i == n - 1 { f = 2 }
+            while f > 0 {
+                a := hash01(k, f, 6) * 6.2831853
+                o := 0.55 + 0.6 * hash01(k, f, 7)
+                shape_limb(q, []float{d[0] + cos(a) * o, d[1] * 0.75 + 0.18, d[2] + sin(a) * o}, len_ * (0.46 + 0.28 * hash01(k, f, 8)), r2 * (0.50 + 0.2 * hash01(k, f, 9)), depth + 1, k * 13 + f, unit)
+                f = f - 1
+            }
+        }
+        r = r2
+        p = q
+        i = i + 1
+    }
+}
+func shape_tree(seed) (id) {   // one metre high, more or less
+    mb_new(30000, 120000)
+    unit := 1.0 / 16000.0
+    // the root's flare, then the stem
+    shape_stick([]float{0.0, 0.0 - 0.06, 0.0}, []float{0.0, 0.04, 0.0}, 0.052, 0.034, 9, 0.5, unit)
+    shape_limb([]float{0.0, 0.03, 0.0}, []float{0.14 * (hash01(seed, 1, 1) - 0.5), 1.0, 0.14 * (hash01(seed, 2, 1) - 0.5)}, 0.62, 0.034, 0, seed, unit)
+    id = mb_done(unit)
+}
+func shape_bush(seed) (id) {
+    mb_new(20000, 60000)
+    unit := 1.0 / 16000.0
+    i := 0
+    while i < 46 {
+        a := hash01(seed, i, 1) * 6.2831853
+        o := 0.25 + 1.15 * hash01(seed, i, 2)
+        p := []float{cos(a) * 0.05, 0.0 - 0.03, sin(a) * 0.05}
+        d := []float{cos(a) * o, 1.0, sin(a) * o}
+        s := (0.55 + 0.5 * hash01(seed, i, 3)) / 4.0 / sqrt(1.0 + o * o * 0.6)
+        r := 0.013
+        k := 0
+        while k < 4 {
+            d = []float{d[0] + 0.7 * (hash01(seed, i * 9 + k, 4) - 0.5), d[1], d[2] + 0.7 * (hash01(seed, i * 9 + k, 5) - 0.5)}
+            l := sqrt(d[0] * d[0] + d[1] * d[1] + d[2] * d[2])
+            q := []float{p[0] + d[0] / l * s, p[1] + d[1] / l * s, p[2] + d[2] / l * s}
+            shape_stick(p, q, r, r * 0.66, 3, 0.55 + 0.4 * hash01(seed, i, 6), unit)
+            if k > 0 {
+                b := hash01(seed, i * 9 + k, 7) * 6.2831853
+                e := []float{q[0] + cos(b) * s * 0.7, q[1] + s * 0.45, q[2] + sin(b) * s * 0.7}
+                shape_stick(q, e, r * 0.55, r * 0.2, 3, 0.7, unit)
+            }
+            r = r * 0.66
+            p = q
+            k = k + 1
+        }
+        i = i + 1
+    }
+    id = mb_done(unit)
+}
+func shape_cactus() (id) {       // a column and two arms, one metre high
+    mb_new(4000, 12000)
+    unit := 1.0 / 16000.0
+    shape_stick([]float{0.0, 0.0 - 0.03, 0.0}, []float{0.0, 0.93, 0.0}, 0.068, 0.062, 14, 0.5, unit)
+    shape_stick([]float{0.0, 0.93, 0.0}, []float{0.0, 1.0, 0.0}, 0.062, 0.012, 14, 0.55, unit)
+    k := 0
+    while k < 2 {
+        s := 1.0 - 2.0 * float(k)
+        y := 0.40 + 0.12 * float(k)
+        shape_stick([]float{0.0, y, 0.0}, []float{s * 0.17, y + 0.05, 0.0}, 0.036, 0.040, 10, 0.5, unit)
+        shape_stick([]float{s * 0.17, y + 0.02, 0.0}, []float{s * 0.18, y + 0.30, 0.0}, 0.040, 0.036, 10, 0.5, unit)
+        shape_stick([]float{s * 0.18, y + 0.30, 0.0}, []float{s * 0.18, y + 0.34, 0.0}, 0.036, 0.008, 10, 0.55, unit)
+        k = k + 1
+    }
+    id = mb_done(unit)
+}
+
+// the small stones of the square (cx, cz), half metres to each side: one mesh; its points are metres from the square's middle at height 0 of y0
+func shape_pebbles(cx, cz, half, unit, y0) (id) {
+    n := int(half * 2.0 / 0.8)
+    mb_new(n * n * 11, n * n * 45)
+    q := 0
+    while q < n * n {
+        s := q * 7 + int(cx) * 1009 + int(cz) * 9176 + 5000000
+        x := cx - half + (float(q % n) + hash01(s, 1, 1)) * 0.8
+        z := cz - half + (float(q / n) + hash01(s, 1, 2)) * 0.8
+        rough := float(land_ground(x, z, 5) + land_ground(x, z, 6)) / 255.0
+        sand := float(land_ground(x, z, 7)) / 255.0
+        if hash01(s, 1, 3) < 0.20 * (1.0 - sand) + 0.75 * rough && land_ground(x, z, 3) == 0 {
+            e := hash01(s, 1, 4)
+            r := 0.018 + 0.075 * e * e * e * (0.5 + rough)
+            y := land_height(x, z) - y0
+            tone := 0.35 + 0.6 * hash01(s, 1, 5)
+            an := hash01(s, 1, 6) * 6.2831853
+            hgt := r * (0.5 + 0.5 * hash01(s, 1, 7))
+            top := mb_point(x - cx + r * 0.2 * cos(an), y + hgt, z - cz + r * 0.2 * sin(an), unit, 0.0, 1.0, 0.0, tone, tone, tone, 0.0)
+            k := 0
+            while k < 5 {
+                a := an + float(k) * 1.2566371
+                w := r * (0.75 + 0.5 * hash01(s, k, 8))
+                c := cos(a)
+                d := sin(a)
+                g := mb_point(x - cx + c * w * 0.72, y + hgt * (0.62 + 0.3 * hash01(s, k, 9)), z - cz + d * w * 0.72, unit, c * 0.6, 0.8, d * 0.6, tone, tone, tone, 0.0)
+                g = mb_point(x - cx + c * w, y - r * 0.4, z - cz + d * w, unit, c * 0.97, 0.2, d * 0.97, tone, tone, tone, 0.0)
+                j := (k + 1) % 5
+                mb_tri(top, top + 1 + j * 2, top + 1 + k * 2)
+                mb_tri(top + 1 + k * 2, top + 1 + j * 2, top + 2 + j * 2)
+                mb_tri(top + 1 + k * 2, top + 2 + j * 2, top + 2 + k * 2)
+                k = k + 1
+            }
+        }
+        q = q + 1
+    }
+    id = 0 - 1
+    if mb[3] > 0 { id = mb_done(unit) }
+}
+// the stones of the list in that square
+func shape_stones(cx, cz, half, unit, y0) (id) {
+    n := 0
+    i := 0
+    while i < len(ld_kind) {
+        if ld_kind[i] == "stone" { n = n + 1 }
+        i = i + 1
+    }
+    mb_new(n * 96 + 1, n * 324 + 1)
+    i = 0
+    while i < len(ld_kind) {
+        o := i * 8
+        if ld_kind[i] == "stone" && ld_t[o] >= cx - half && ld_t[o] < cx + half && ld_t[o + 2] >= cz - half && ld_t[o + 2] < cz + half {
+            s := int(ld_t[o + 5])
+            r := ld_t[o + 3] * 0.62
+            shape_rock(3, s % 1000 + 7, ld_t[o] - cx, ld_t[o + 1] - y0 + r * 0.30, ld_t[o + 2] - cz, r, r * (0.55 + 0.3 * hash01(s, 1, 3)), r * (0.7 + 0.3 * hash01(s, 1, 4)), ld_t[o + 4] * 0.0174533, unit, 0.35 + 0.6 * hash01(s, 1, 5))
+        }
+        i = i + 1
+    }
+    id = 0 - 1
+    if mb[3] > 0 { id = mb_done(unit) }
+}

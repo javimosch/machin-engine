@@ -1,0 +1,27 @@
+# pale ochre sand with wind ripples. Made for ME by hand, no pictures
+material stone
+tile 2.0
+depth 0.02
+wa = noise 3 4 0.55
+wb = noise 4 4 0.55
+r0 = bricks 1 16 0.02 0.98 0
+r1 = warp r0 wa wb 0.16
+wc = noise 9 4 0.6
+rip = warp r1 wc wa 0.03
+soft = noise 5 5 0.55
+fine = noise 110 3 0.72
+weak = step soft 0.25 0.7
+rp = mul rip weak
+base = ramp soft #b88450 #c4915b #cd9c66 #d6a872
+c0 = vary base fine 0.88 1.12
+c1 = vary c0 rp 0.90 1.05
+grit = dots 230 0.36 0.10 3
+c2 = vary c1 grit 1.0 0.70
+albedo c2
+h0 = mul rp 0.50
+h1 = mul soft 0.25
+h2 = mul fine 0.12
+h3 = add h0 h1
+h = add h3 h2
+height h
+rough 0.95

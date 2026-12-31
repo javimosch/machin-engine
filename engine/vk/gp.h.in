@@ -55,6 +55,7 @@ GP_FNS(GP_DECL) GP_WSI(GP_DECL)
 #define GP_ROWS 1600
 #define GP_BLOCK 1600                      /* a program's numbers; twice that where last picture's go along */
 #define GP_SEEN 1024
+#define GP_MESHES 256
 #define GP_BONES 128                       /* bones a shape may have, 48 bytes each; they lie outside the program's numbers */
 #define GP_BONE_SET (GP_BONES * 48)
 #define GP_BONE_RING (4 << 20)
@@ -72,7 +73,7 @@ static struct {
   gp_prog pr[32]; VkBuffer tab[2]; int ntab[2]; float clear[3]; gp_img csky, cshad; VkFramebuffer fbcsky, fbcshad; int cx, cy;
   int smooth, can, nofsr, test, rw, rh, jump; float jx, jy, lens[5]; double last; PFN_vkGetInstanceProcAddr gipa; PFN_vkCmdPushConstants push; VkRenderPass rpm1, rpt; VkFramebuffer fbt; gp_img mot;       /* the smooth way: 0 off, 1 drawn at full size, 2 at two thirds */
   struct { int p, mesh, k, at, nb; } seen[2][GP_SEEN]; unsigned char *had[2]; int sn[2], su[2], sf, hint, hit;        /* what every thing's numbers were one picture ago */
-  gp_img font; VkBuffer tv[2]; float *tmap[2], tq[GP_ROWS * 16]; int tn, ngl; struct { int cp; float u0, v0, u1, v1, x, y, w, h, adv; } gl[160]; float asc; int npr; gp_mesh_t me[96]; int nme; VkBuffer gv, gi; int gni; char dir[512];
+  gp_img font; VkBuffer tv[2]; float *tmap[2], tq[GP_ROWS * 16]; int tn, ngl; struct { int cp; float u0, v0, u1, v1, x, y, w, h, adv; } gl[160]; float asc; int npr; gp_mesh_t me[GP_MESHES]; int nme; VkBuffer gv, gi; int gni; char dir[512];
   char fontfile[96], surffile[96], datafile[96], morefile[96]; int layers, gx, gy;
   VkBuffer data; VkDeviceMemory datam; int64_t datan; VkBuffer more; VkDeviceMemory morem; int64_t moren;
   int bloom; float blv[4]; VkFormat cf; gp_img hdr; VkBuffer bbuf[3]; VkDeviceMemory bmem[3]; int64_t bsize[3]; VkDescriptorSetLayout bdsl; VkPipelineLayout bpl; VkDescriptorSet bds; VkPipeline bpipe;      /* the "bloom" line; blv: strength, threshold, radius, curve */
@@ -520,8 +521,9 @@ static int64_t gp_reload(void) {
   if (gp_data()) return -2;
   return gp_rebake() ? -2 : 0; }
 
-/* a shape baked for the page: head (magic, vertices, indices, scale), 24 bytes a vertex, 16 or 32 bit indices */
-static int64_t gp_mesh(const char *name) { char p[80]; long n; snprintf(p, sizeof p, "mesh/%s.swm", name); unsigned char *b = gp_read(p, &n); if (!b) return -1; if (gp.nme == 96 || n < 16) { free(b); return -1; } uint32_t nv, ni; gp_mesh_t *m = &gp.me[gp.nme]; memcpy(&nv, b + 4, 4); memcpy(&ni, b + 8, 4); memcpy(&m->sc, b + 12, 4); m->wide = nv > 65535; m->ni = (int)ni; int64_t vb = (int64_t)nv * 24, ib = (int64_t)ni * (m->wide ? 4 : 2); if (16 + vb + ib > n) { free(b); fprintf(stderr, "gp: %s is cut short\n", p); return -1; } m->bytes = vb + ib; int e = gp_upload(&m->v, b + 16, vb, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT) || gp_upload(&m->i, b + 16 + vb, ib, VK_BUFFER_USAGE_INDEX_BUFFER_BIT); free(b); return e ? -1 : gp.nme++; }
+/* a shape: head (magic, vertices, indices, scale), 24 bytes a vertex, 16 or 32 bit indices (above 65535 vertices); from memory, or from mesh/NAME.swm */
+static int64_t gp_mesh_from(int64_t at, int64_t n) { const unsigned char *b = (const unsigned char *)(intptr_t)at; if (!b || gp.nme == GP_MESHES || n < 16) return -1; uint32_t nv, ni; gp_mesh_t *m = &gp.me[gp.nme]; memcpy(&nv, b + 4, 4); memcpy(&ni, b + 8, 4); memcpy(&m->sc, b + 12, 4); m->wide = nv > 65535; m->ni = (int)ni; int64_t vb = (int64_t)nv * 24, ib = (int64_t)ni * (m->wide ? 4 : 2); if (!nv || !ni || 16 + vb + ib > n) { fprintf(stderr, "gp: a shape is empty or cut short\n"); return -1; } m->bytes = vb + ib; int e = gp_upload(&m->v, b + 16, vb, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT) || gp_upload(&m->i, b + 16 + vb, ib, VK_BUFFER_USAGE_INDEX_BUFFER_BIT); return e ? -1 : gp.nme++; }
+static int64_t gp_mesh(const char *name) { char p[80]; long n; snprintf(p, sizeof p, "mesh/%s.swm", name); unsigned char *b = gp_read(p, &n); if (!b) return -1; int64_t r = gp_mesh_from((int64_t)(intptr_t)b, n); free(b); if (r < 0) fprintf(stderr, "gp: %s was not taken\n", p); return r; }
 static int64_t gp_draw(int64_t p, int64_t mesh);
 /* rows of 8 numbers for the programs that draw them: slot 0 for "boxes" programs, slot 1 for "points" programs; from mesh/NAME.tab */
 static int64_t gp_table(int64_t slot, const char *name) { char p[80]; long n; snprintf(p, sizeof p, "mesh/%s.tab", name); unsigned char *b = gp_read(p, &n); if (!b) return -1; gp.ntab[slot & 1] = (int)(n / 32); int e = gp_upload(&gp.tab[slot & 1], b, n, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT); free(b); return e ? -1 : gp.ntab[slot & 1]; }

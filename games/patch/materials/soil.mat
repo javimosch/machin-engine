@@ -1,0 +1,46 @@
+# dry ochre soil: a hard crust with fine cracks, grit and a few small stones. Made for ME by hand, no pictures
+material stone
+tile 2.0
+depth 0.03
+wa = noise 5 5 0.6
+wb = noise 6 5 0.6
+a = noise 4 6 0.6
+fine = noise 60 4 0.7
+mid = noise 17 5 0.62
+tm = mix a mid 0.35
+base = ramp tm #8f5f36 #a06c3e #ad7746 #b98351 #c4905e
+c0 = vary base fine 0.80 1.18
+p0 = stones 9 0.86 3
+p = warp p0 wa wb 0.09
+crk = step p.dome 0.0 0.10
+pa = step mid 0.42 0.60
+ck0 = max crk pa
+c1 = vary c0 ck0 0.84 1.0
+grit = dots 200 0.42 0.35 1
+c2 = vary c1 grit 1.0 1.22
+dk = dots 150 0.38 0.16 2
+c3 = vary c2 dk 1.0 0.66
+s = stones 44 0.50 5
+pick = rand s.id 7
+on = step pick 0.90 0.91
+big = mul s.mask on
+pc = ramp s.id #7a4a30 #94603c #a8805c #6b4632 #b99872
+sh = step s.dome 0.0 0.8
+pc2 = vary pc sh 0.6 1.12
+col = over c3 pc2 big
+albedo col
+h0 = mul a 0.34
+h1 = mul ck0 0.13
+h2 = mul fine 0.10
+h3 = mul mid 0.12
+dm = mul s.dome on
+h4 = mul dm 0.28
+h5 = mul grit 0.03
+h6 = add h0 h1
+h7 = add h2 h3
+h8 = add h6 h7
+h9 = add h8 h4
+h = add h9 h5
+height h
+r = mix 0.96 0.84 big
+rough r

@@ -1,0 +1,448 @@
+// planet patch: one square of a procedural world written to files, for a renderer that draws meshes (docs/PATCH.md). Read only: the world's own
+// functions (worlds.src) at points of a flat square; the same (world, seed, place, size) gives the same bytes.
+// Local axes, metres: x east, y up, z south; the middle of the square on the ground is 0 0 0. The planet's curve is in the heights.
+// Three grids about the same middle: near (1 m between nodes, the square itself), mid and far (scenery, 4 and 32 times as wide).
+var g_pt = []float{}                      // up, east, north of the middle, its height, radius
+var g_pthi = []int{0, 0, 0}                 // per grid: heights, 4 bytes a node, millimetres
+var g_ptgr = []int{0, 0, 0}                 // per grid: 8 bytes a node: colour r g b (sRGB), water (0 dry, 1 fresh, 2 bank, 3 sea), soil rock scree sand
+
+func pt_side(l, size) (n) {               // nodes along a side
+    n = size + 1
+    if l > 0 { n = size / 2 + 1 }
+}
+func pt_step(l) (s) {                     // metres between nodes
+    s = 1.0
+    if l == 1 { s = 8.0 }
+    if l == 2 { s = 64.0 }
+}
+func pt_dir(x, z) (u) {
+    r := 1.0 / PR()
+    u = vnorm(V3{g_pt[0] + (g_pt[3] * x - g_pt[6] * z) * r, g_pt[1] + (g_pt[4] * x - g_pt[7] * z) * r, g_pt[2] + (g_pt[5] * x - g_pt[8] * z) * r})
+}
+func pt_mm(v) (i) { i = int(floor(v * 1000.0 + 0.5)) }
+func pt_byte(v) (i) { i = clampi(int(v * 255.0 + 0.5), 0, 255) }
+func pt_srgb(v) (i) {
+    c := fcl(v, 0.0, 1.0)
+    if c < 0.0031308 { c = c * 12.92 } else { c = 1.055 * pow(c, 0.4166667) - 0.055 }
+    i = pt_byte(c)
+}
+
+// what lies on the ground, four parts of 255: soil, rock, scree, sand. The borders are those of world_albedo
+func pt_ground(u, h, slope, sp, m, mk) (w) {
+    g1 := wgrain(u, 1.3, 46, sp) + 0.8 * wgrain(u, 0.28, 47, sp)
+    g2 := wgrain(u, 22.0, 47, sp)
+    g3 := wgrain(u, 420.0, 46, sp)
+    sl := slope + 0.05 * g2 + 0.03 * g1 + 0.05 * g3
+    rock := sstep(0.13, 0.24, sl)
+    scree := sstep(0.05, 0.13, sl + 0.02 * wgrain(u, 7.0, 48, sp)) * (1.0 - rock)
+    sand := fmax(world_dune(u, h, mk), 1.0 - sstep(2.0, 7.0, h + g2 * 2.0 + slope * 60.0))
+    // wind leaves sand in the flat places of dry land
+    sand = fmax(sand, sstep(0.0, 0.5, g2 + 0.4 * wgrain(u, 6.0, 49, sp)) * (1.0 - sstep(0.02, 0.06, slope)) * (1.0 - sstep(0.1, 0.3, m)))
+    sand = sand * (1.0 - rock) * (1.0 - scree)
+    w = V3{rock, scree, sand}
+}
+
+// rows y0, y0 + n, ... of grid l: heights first, then (what = 1) the ground
+func pt_rows(l, size, y0, n, what, ch) {
+    m := pt_side(l, size)
+    st := pt_step(l)
+    half := float(m - 1) * 0.5
+    hp := g_pthi[l]
+    gp := g_ptgr[l]
+    y := y0
+    while y < m {
+        z := (float(y) - half) * st
+        x := 0
+        while x < m {
+            q := y * m + x
+            ex := (float(x) - half) * st
+            u := pt_dir(ex, z)
+            if what == 0 {
+                foot := st
+                // scenery meets the grid inside it: the nodes on that border take its detail
+                in := pt_step(fmax_i(l - 1, 0)) * float(pt_side(fmax_i(l - 1, 0), size) - 1) * 0.5
+                if l > 0 && fabs(ex) <= in && fabs(z) <= in { foot = pt_step(l - 1) }
+                s := world_at(u, foot)
+                h := fmax(s.h, 0.0)
+                wt := s.w
+                if s.h <= 0.0 { wt = 3 }
+                poke_i32(hp, q * 4, pt_mm(h - g_pt[9] - (ex * ex + z * z) / (2.0 * PR())))
+                poke_u8(gp, q * 8 + 3, wt)
+                // the mountain strength waits in the colour's place
+                poke_u8(gp, q * 8, pt_byte(s.mk * 0.5))
+            } else {
+                xa := clampi(x - 1, 0, m - 1)
+                xb := clampi(x + 1, 0, m - 1)
+                ya := clampi(y - 1, 0, m - 1)
+                yb := clampi(y + 1, 0, m - 1)
+                gx := float(peek_i32(hp, (y * m + xb) * 4) - peek_i32(hp, (y * m + xa) * 4)) * 0.001 / (float(xb - xa) * st)
+                gz := float(peek_i32(hp, (yb * m + x) * 4) - peek_i32(hp, (ya * m + x) * 4)) * 0.001 / (float(yb - ya) * st)
+                slope := 1.0 - 1.0 / sqrt(1.0 + gx * gx + gz * gz)
+                h := float(peek_i32(hp, q * 4)) * 0.001 + g_pt[9]
+                t := world_temp(u, h)
+                mo := world_moist(u)
+                mk := float(peek_u8(gp, q * 8)) / 127.5
+                c := world_albedo(u, h, slope, st, t, mo, mk)
+                w := pt_ground(u, h, slope, st, mo, mk)
+                poke_u8(gp, q * 8, pt_srgb(c.x))
+                poke_u8(gp, q * 8 + 1, pt_srgb(c.y))
+                poke_u8(gp, q * 8 + 2, pt_srgb(c.z))
+                r := pt_byte(w.x)
+                sc := pt_byte(w.y)
+                sa := clampi(pt_byte(w.z), 0, 255 - clampi(r + sc, 0, 255))
+                poke_u8(gp, q * 8 + 4, clampi(255 - r - sc - sa, 0, 255))
+                poke_u8(gp, q * 8 + 5, r)
+                poke_u8(gp, q * 8 + 6, sc)
+                poke_u8(gp, q * 8 + 7, sa)
+            }
+            x = x + 1
+        }
+        y = y + n
+    }
+    ch <- 1
+}
+func fmax_i(a, b) (r) {
+    r = a
+    if b > a { r = b }
+}
+
+// the near grid between its nodes, as a mesh with the diagonal from (x, z) to (x + 1, z + 1) has it; millimetres in, metres out
+func pt_height(size, x, z) (h) {
+    m := size + 1
+    fx := fcl(x + float(size) * 0.5, 0.0, float(size) - 0.001)
+    fz := fcl(z + float(size) * 0.5, 0.0, float(size) - 0.001)
+    ix := int(fx)
+    iz := int(fz)
+    a := fx - float(ix)
+    b := fz - float(iz)
+    p := g_pthi[0]
+    o := (iz * m + ix) * 4
+    h00 := float(peek_i32(p, o))
+    h11 := float(peek_i32(p, o + m * 4 + 4))
+    if a >= b {
+        h10 := float(peek_i32(p, o + 4))
+        h = h00 + (h10 - h00) * a + (h11 - h10) * b
+    } else {
+        h01 := float(peek_i32(p, o + m * 4))
+        h = h00 + (h01 - h00) * b + (h11 - h01) * a
+    }
+    h = h * 0.001
+}
+// byte k of the ground at the nearest node
+func pt_at(size, x, z, k) (v) {
+    ix := clampi(int(floor(x + float(size) * 0.5 + 0.5)), 0, size)
+    iz := clampi(int(floor(z + float(size) * 0.5 + 0.5)), 0, size)
+    v = peek_u8(g_ptgr[0], (iz * (size + 1) + ix) * 8 + k)
+}
+
+func pt_num(v) (s) {                      // millimetres as metres
+    a := v
+    s = ""
+    if a < 0 {
+        a = 0 - a
+        s = "-"
+    }
+    f := str(1000 + a % 1000)
+    s = s + str(a / 1000) + "." + f[1:4]
+}
+
+func pt_thing(size, kind, x, z, ht, seed, own) (s) {
+    r := 0.0
+    top := 0.0
+    if kind == 8 || kind < 6 || kind == 7 { r, top = plant_solid(kind, ht) }
+    name := []string{"", "conifer", "broadleaf", "jungle_tree", "palm", "umbrella_tree", "bush", "cactus", "boulder", "stone", "dead_tree", "dead_bush"}[kind]
+    if kind == 10 { r, top = plant_solid(5, ht) }
+    s = "{\"kind\":" + json(name) + ",\"at\":[" + pt_num(pt_mm(x)) + "," + pt_num(pt_mm(pt_height(size, x, z))) + "," + pt_num(pt_mm(z)) + "],\"size\":" + pt_num(pt_mm(ht)) + ",\"yaw\":" + str(ih(seed, 5, 91) % 360) + ",\"seed\":" + str(seed) + ",\"solid\":" + pt_num(pt_mm(r)) + ",\"top\":" + pt_num(pt_mm(top)) + ",\"own\":" + str(own) + "}"
+}
+
+// what stands and lies on the near grid: the plants and boulders of the world where the world has them (own 0), and what this file adds for a
+// ground seen from close by (own 1): stones on rock and scree, a few dead trees and bushes where a dry world has nothing
+func pt_things(size) (out) {
+    out = []string{}
+    mid := V3{g_pt[0], g_pt[1], g_pt[2]}
+    f := face_of(mid)
+    n := 1 << TLV()
+    half := float(size) * 0.5
+    reach := int(half * 1.5 / (PR() * 1.0 / float(n))) + 2
+    cx := int((f.a + 1.0) * 0.5 * float(n))
+    cz := int((f.b + 1.0) * 0.5 * float(n))
+    b := clampi(cz - reach, 0, n - 1)
+    while b <= cz + reach && b < n {
+        a := clampi(cx - reach, 0, n - 1)
+        while a <= cx + reach && a < n {
+            u := face_dir(f.face, 0.0 - 1.0 + 2.0 * (float(a) + 0.5) / float(n), 0.0 - 1.0 + 2.0 * (float(b) + 0.5) / float(n))
+            d := vmul(vsub(u, mid), PR())
+            if vlen(d) < half * 1.5 {
+                p := cell_plant(f.face, a, b, world_temp(u, 0.0), world_moist(u))
+                q := face_dir(f.face, p.pa, p.pb)
+                up := vdot(q, mid)
+                x := (q.x * g_pt[3] + q.y * g_pt[4] + q.z * g_pt[5]) / up * PR()
+                z := 0.0 - (q.x * g_pt[6] + q.y * g_pt[7] + q.z * g_pt[8]) / up * PR()
+                sd := ih(a, b, 90 + f.face)
+                if fabs(x) < half - 1.0 && fabs(z) < half - 1.0 && pt_at(size, x, z, 3) == 0 {
+                    k := p.kind
+                    if k > 0 { out = append(out, pt_thing(size, k, x, z, p.ht, sd, 0)) }
+                    if k == 0 && g_wk[0] == 2 {
+                        r := hv(a, b, 92) * 0.5 + 0.5
+                        sz := hv(a, b, 93) * 0.5 + 0.5
+                        firm := pt_at(size, x, z, 7) < 160 && pt_at(size, x, z, 5) < 90
+                        if firm && r < 0.012 { out = append(out, pt_thing(size, 10, x, z, 2.6 + 3.2 * sz, sd, 1)) }
+                        if firm && r >= 0.012 && r < 0.07 { out = append(out, pt_thing(size, 11, x, z, 0.35 + 0.7 * sz, sd, 1)) }
+                    }
+                }
+            }
+            a = a + 1
+        }
+        b = b + 1
+    }
+    // stones: one possible in every 3 m
+    j := 0
+    c := size / 3
+    while j < c * c {
+        x := (float(j % c) + 0.5 + hv(j, g_wseed[0], 94) * 0.45) * 3.0 - half
+        z := (float(j / c) + 0.5 + hv(j, g_wseed[0], 95) * 0.45) * 3.0 - half
+        rough := float(pt_at(size, x, z, 5) + pt_at(size, x, z, 6)) / 255.0
+        r := hv(j, g_wseed[0], 96) * 0.5 + 0.5
+        if r < 0.03 + 0.30 * rough && fabs(x) < half - 1.0 && fabs(z) < half - 1.0 && pt_at(size, x, z, 3) == 0 {
+            sz := hv(j, g_wseed[0], 97) * 0.5 + 0.5
+            out = append(out, pt_thing(size, 9, x, z, 0.10 + 0.55 * sz * sz * sz, ih(j, g_wseed[0], 98), 1))
+        }
+        j = j + 1
+    }
+}
+
+// ---- pictures: the ground's colour and its four parts, one row at a time
+func pt_png(w, h, ch, p) (out) {          // p: h rows of 1 + w * ch bytes
+    hd := alloc(13)
+    put32(hd, 0, w)
+    put32(hd, 4, h)
+    poke_u8(hd, 8, 8)
+    poke_u8(hd, 9, 2)
+    if ch == 4 { poke_u8(hd, 9, 6) }
+    out = bytes_concat(from_hex("89504e470d0a1a0a"), chunk("IHDR", ptr_bytes(hd, 13)))
+    out = bytes_concat(out, chunk("IDAT", zlib_compress(ptr_bytes(p, h * (w * ch + 1)), 6)))
+    out = bytes_concat(out, chunk("IEND", bytes("")))
+    free(hd)
+}
+// the parts of soil, rock, scree and sand take 4 channels, the colour 3. A picture has its own fine grain: sp = metres a pixel
+func pt_paint(size, w, colp, matp, y0, n, ch) {
+    sp := float(size) / float(w)
+    y := y0
+    while y < w {
+        z := (float(y) + 0.5) * sp - float(size) * 0.5
+        x := 0
+        while x < w {
+            ex := (float(x) + 0.5) * sp - float(size) * 0.5
+            u := pt_dir(ex, z)
+            h := pt_height(size, ex, z)
+            gx := (pt_height(size, ex + 0.5, z) - pt_height(size, ex - 0.5, z))
+            gz := (pt_height(size, ex, z + 0.5) - pt_height(size, ex, z - 0.5))
+            slope := 1.0 - 1.0 / sqrt(1.0 + gx * gx + gz * gz)
+            // climate and mountains change slowly: those of the middle, or a picture of 4 million points takes a minute
+            t := g_pt[10] - 6.3 * (h + g_pt[9]) / 1000.0
+            c := world_albedo(u, h + g_pt[9], slope, sp, t, g_pt[11], g_pt[12])
+            o := y * (w * 3 + 1) + 1 + x * 3
+            poke_u8(colp, o, pt_srgb(c.x))
+            poke_u8(colp, o + 1, pt_srgb(c.y))
+            poke_u8(colp, o + 2, pt_srgb(c.z))
+            v := pt_ground(u, h + g_pt[9], slope, sp, g_pt[11], g_pt[12])
+            o = y * (w * 4 + 1) + 1 + x * 4
+            r := pt_byte(v.x)
+            sc := pt_byte(v.y)
+            sa := clampi(pt_byte(v.z), 0, 255 - clampi(r + sc, 0, 255))
+            // alpha is sand, never quite 0: some readers throw the colour of an empty pixel away
+            poke_u8(matp, o, clampi(255 - r - sc - sa, 0, 255))
+            poke_u8(matp, o + 1, r)
+            poke_u8(matp, o + 2, sc)
+            poke_u8(matp, o + 3, fmax_i(sa, 1))
+            x = x + 1
+        }
+        y = y + n
+    }
+    ch <- 1
+}
+
+// ---- plain glTF 2.0 (.glb): one mesh, smooth normals, one picture of colour. l 0: the square; 1, 2: scenery with a hole where the finer grid is
+func pt_glb(l, size, png) (out) {
+    m := pt_side(l, size)
+    st := pt_step(l)
+    half := float(m - 1) * st * 0.5
+    hp := g_pthi[l]
+    hole := 0
+    if l > 0 { hole = int(pt_step(l - 1) * float(pt_side(l - 1, size) - 1) / st + 0.5) }
+    a := (m - 1 - hole) / 2
+    tris := ((m - 1) * (m - 1) - hole * hole) * 2
+    nv := m * m
+    vb := alloc(nv * 32)
+    ib := alloc(tris * 12)
+    lo := 1.0e9
+    hi := 0.0 - 1.0e9
+    q := 0
+    while q < nv {
+        x := q % m
+        z := q / m
+        xa := clampi(x - 1, 0, m - 1)
+        xb := clampi(x + 1, 0, m - 1)
+        za := clampi(z - 1, 0, m - 1)
+        zb := clampi(z + 1, 0, m - 1)
+        y := float(peek_i32(hp, q * 4)) * 0.001
+        gx := float(peek_i32(hp, (z * m + xb) * 4) - peek_i32(hp, (z * m + xa) * 4)) * 0.001 / (float(xb - xa) * st)
+        gz := float(peek_i32(hp, (zb * m + x) * 4) - peek_i32(hp, (za * m + x) * 4)) * 0.001 / (float(zb - za) * st)
+        k := 1.0 / sqrt(1.0 + gx * gx + gz * gz)
+        poke_f32(vb, q * 12, float(x) * st - half)
+        poke_f32(vb, q * 12 + 4, y)
+        poke_f32(vb, q * 12 + 8, float(z) * st - half)
+        poke_f32(vb, nv * 12 + q * 12, 0.0 - gx * k)
+        poke_f32(vb, nv * 12 + q * 12 + 4, k)
+        poke_f32(vb, nv * 12 + q * 12 + 8, 0.0 - gz * k)
+        poke_f32(vb, nv * 24 + q * 8, float(x) / float(m - 1))
+        poke_f32(vb, nv * 24 + q * 8 + 4, float(z) / float(m - 1))
+        lo = fmin(lo, y)
+        hi = fmax(hi, y)
+        q = q + 1
+    }
+    o := 0
+    q = 0
+    while q < (m - 1) * (m - 1) {
+        x := q % (m - 1)
+        z := q / (m - 1)
+        if hole == 0 || x < a || x >= a + hole || z < a || z >= a + hole {
+            i := z * m + x
+            for _, c := range []int{i, i + m + 1, i + 1, i, i + m, i + m + 1} {
+                poke_i32(ib, o, c)
+                o = o + 4
+            }
+        }
+        q = q + 1
+    }
+    np := len(png)
+    pad := (4 - np % 4) % 4
+    bin := nv * 32 + tris * 12 + np + pad
+    hs := pt_num(pt_mm(half))
+    name := []string{"near", "mid", "far"}[l]
+    js := "{\"asset\":{\"version\":\"2.0\",\"generator\":\"planet patch\"},\"scene\":0,\"scenes\":[{\"nodes\":[0]}],\"nodes\":[{\"mesh\":0,\"name\":" + json(name) + "}],\"meshes\":[{\"primitives\":[{\"attributes\":{\"POSITION\":0,\"NORMAL\":1,\"TEXCOORD_0\":2},\"indices\":3,\"material\":0}]}]"
+    js = js + ",\"materials\":[{\"name\":\"ground\",\"pbrMetallicRoughness\":{\"baseColorTexture\":{\"index\":0},\"metallicFactor\":0,\"roughnessFactor\":1}}],\"textures\":[{\"source\":0,\"sampler\":0}],\"samplers\":[{\"magFilter\":9729,\"minFilter\":9987,\"wrapS\":33071,\"wrapT\":33071}],\"images\":[{\"bufferView\":4,\"mimeType\":\"image/png\"}]"
+    js = js + ",\"accessors\":[{\"bufferView\":0,\"componentType\":5126,\"count\":" + str(nv) + ",\"type\":\"VEC3\",\"min\":[-" + hs + "," + pt_num(pt_mm(lo)) + ",-" + hs + "],\"max\":[" + hs + "," + pt_num(pt_mm(hi)) + "," + hs + "]},{\"bufferView\":1,\"componentType\":5126,\"count\":" + str(nv) + ",\"type\":\"VEC3\"},{\"bufferView\":2,\"componentType\":5126,\"count\":" + str(nv) + ",\"type\":\"VEC2\"},{\"bufferView\":3,\"componentType\":5125,\"count\":" + str(tris * 3) + ",\"type\":\"SCALAR\"}]"
+    js = js + ",\"bufferViews\":[{\"buffer\":0,\"byteOffset\":0,\"byteLength\":" + str(nv * 12) + ",\"target\":34962},{\"buffer\":0,\"byteOffset\":" + str(nv * 12) + ",\"byteLength\":" + str(nv * 12) + ",\"target\":34962},{\"buffer\":0,\"byteOffset\":" + str(nv * 24) + ",\"byteLength\":" + str(nv * 8) + ",\"target\":34962},{\"buffer\":0,\"byteOffset\":" + str(nv * 32) + ",\"byteLength\":" + str(tris * 12) + ",\"target\":34963},{\"buffer\":0,\"byteOffset\":" + str(nv * 32 + tris * 12) + ",\"byteLength\":" + str(np) + "}],\"buffers\":[{\"byteLength\":" + str(bin) + "}]}"
+    while len(js) % 4 != 0 { js = js + " " }
+    hd := alloc(20)
+    poke_i32(hd, 0, 1179937895)
+    poke_i32(hd, 4, 2)
+    poke_i32(hd, 8, 28 + len(js) + bin)
+    poke_i32(hd, 12, len(js))
+    poke_i32(hd, 16, 1313821514)
+    out = bytes_concat(ptr_bytes(hd, 20), bytes(js))
+    poke_i32(hd, 0, bin)
+    poke_i32(hd, 4, 5130562)
+    out = bytes_concat(out, ptr_bytes(hd, 8))
+    out = bytes_concat(out, ptr_bytes(vb, nv * 32))
+    out = bytes_concat(out, ptr_bytes(ib, tris * 12))
+    out = bytes_concat(out, png)
+    poke_i32(hd, 0, 0)
+    out = bytes_concat(out, ptr_bytes(hd, pad))
+    free(hd)
+    free(vb)
+    free(ib)
+}
+
+func pt_write(dir, name, b) (s) {         // one file; its line for patch.json
+    if write_file_bytes(dir + "/" + name, b) < 0 {
+        println("cannot write " + dir + "/" + name)
+        exit(1)
+    }
+    s = json(name) + ":{\"bytes\":" + str(len(b)) + ",\"sha256\":" + json(sha256_file(dir + "/" + name)) + "}"
+}
+
+func pt_wait(ch, n) {
+    i := 0
+    while i < n {
+        d := <-ch
+        i = i + 1
+    }
+}
+
+func patch_make(place, turn, hour, size, tex, dir, thr) (msg) {
+    t0 := now_ms()
+    b := world_place(place, turn)
+    if b.ok == 0 {
+        msg = "this world has no place of that kind"
+        return
+    }
+    sun_set(hour, b.u)
+    ref := V3{0.0, 1.0, 0.0}
+    if fabs(b.u.y) > 0.999 { ref = V3{1.0, 0.0, 0.0} }
+    e := vnorm(vcross(ref, b.u))
+    n := vcross(b.u, e)
+    s0 := world_at(b.u, 1.0)
+    g_pt = []float{b.u.x, b.u.y, b.u.z, e.x, e.y, e.z, n.x, n.y, n.z, fmax(s0.h, 0.0), world_temp(b.u, 0.0), world_moist(b.u), s0.mk}
+    ch := make(chan int)
+    files := []string{}
+    l := 0
+    while l < 3 {
+        m := pt_side(l, size)
+        g_pthi[l] = alloc(m * m * 4)
+        g_ptgr[l] = alloc(m * m * 8)
+        what := 0
+        while what < 2 {
+            i := 0
+            while i < thr {
+                go pt_rows(l, size, i, thr, what, ch)
+                i = i + 1
+            }
+            pt_wait(ch, thr)
+            what = what + 1
+        }
+        name := []string{"near", "mid", "far"}[l]
+        files = append(files, pt_write(dir, name + ".height", ptr_bytes(g_pthi[l], m * m * 4)))
+        files = append(files, pt_write(dir, name + ".ground", ptr_bytes(g_ptgr[l], m * m * 8)))
+        l = l + 1
+    }
+    cp := alloc(tex * (tex * 3 + 1))
+    mp := alloc(tex * (tex * 4 + 1))
+    i := 0
+    while i < thr {
+        go pt_paint(size, tex, cp, mp, i, thr, ch)
+        i = i + 1
+    }
+    pt_wait(ch, thr)
+    col := pt_png(tex, tex, 3, cp)
+    files = append(files, pt_write(dir, "ground.png", col))
+    files = append(files, pt_write(dir, "material.png", pt_png(tex, tex, 4, mp)))
+    files = append(files, pt_write(dir, "terrain.glb", pt_glb(0, size, col)))
+    free(cp)
+    free(mp)
+    // the scenery's picture: its own nodes
+    l = 1
+    while l < 3 {
+        m := pt_side(l, size)
+        p := alloc(m * (m * 3 + 1))
+        q := 0
+        while q < m * m {
+            o := q / m * (m * 3 + 1) + 1 + q % m * 3
+            poke_u8(p, o, peek_u8(g_ptgr[l], q * 8))
+            poke_u8(p, o + 1, peek_u8(g_ptgr[l], q * 8 + 1))
+            poke_u8(p, o + 2, peek_u8(g_ptgr[l], q * 8 + 2))
+            q = q + 1
+        }
+        files = append(files, pt_write(dir, []string{"", "mid.glb", "far.glb"}[l], pt_glb(l, size, pt_png(m, m, 3, p))))
+        free(p)
+        l = l + 1
+    }
+    things := pt_things(size)
+    files = append(files, pt_write(dir, "instances.json", bytes("[\n" + join(things, ",\n") + "\n]\n")))
+    sd := sun_dir()
+    sx := vdot(sd, e)
+    sy := vdot(sd, b.u)
+    sz := 0.0 - vdot(sd, n)
+    js := "{\"format\":\"planet patch 1\",\"world\":" + json(world_name(g_wk[0])) + ",\"seed\":" + str(g_wseed[0]) + ",\"place\":" + json(place_name(place)) + ",\"turn\":" + str(turn) + ",\"size\":" + str(size) + ",\"axes\":\"x east, y up, z south, metres\",\"above_sea\":" + pt_num(pt_mm(g_pt[9]))
+    js = js + ",\"heading\":" + str((int(180.0 - b.yaw) % 360 + 360) % 360) + ",\"hour\":" + pt_num(pt_mm(hour)) + ",\"sun\":[" + pt_num(pt_mm(sx)) + "," + pt_num(pt_mm(sy)) + "," + pt_num(pt_mm(sz)) + "],\"temperature\":" + pt_num(pt_mm(g_pt[10] - 0.0063 * g_pt[9])) + ",\"moisture\":" + pt_num(pt_mm(g_pt[11]))
+    js = js + ",\"grids\":{\"near\":{\"nodes\":" + str(size + 1) + ",\"step\":1},\"mid\":{\"nodes\":" + str(size / 2 + 1) + ",\"step\":8},\"far\":{\"nodes\":" + str(size / 2 + 1) + ",\"step\":64}},\"instances\":" + str(len(things)) + ",\"files\":{\n" + join(files, ",\n") + "\n}}\n"
+    line := pt_write(dir, "patch.json", bytes(js))
+    kinds := ""
+    for _, k := range []string{"boulder", "stone", "cactus", "bush", "umbrella_tree", "dead_tree", "dead_bush"} {
+        c := 0
+        for _, t := range things { if contains(t, "\"" + k + "\"") { c = c + 1 } }
+        if c > 0 { kinds = kinds + " " + k + "=" + str(c) }
+    }
+    msg = "patch " + sha256(js) + kinds + " ms=" + str(now_ms() - t0)
+}

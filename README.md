@@ -14,6 +14,7 @@ What is in the repo:
 - **Scene files** (`tools/scene`, optional): a short text file into a lit picture or a window to fly through, indoors or an outdoor land, ray traced on the graphics card, no bake ([docs/SCENE.md](docs/SCENE.md)).
 - **Draw loop** (`eng draw`, optional): a program stays running while new shaders and values reach its window, with a camera that flies in along keyframes and is then flown by hand, also on a Windows test PC ([docs/DRAW.md](docs/DRAW.md)).
 - **Vulkan raster layer** (`engine/vk/gp.h`, optional, first version): meshes, shadows, sky and particles, view only ([docs/RASTER.md](docs/RASTER.md)).
+- **A walk on a patch** (`games/patch`, optional): `planet patch` writes 512 m of a procedural world as plain files, `patch-walk` lets you walk on it through the raster layer ([docs/PATCH.md](docs/PATCH.md)).
 
 ## Shortest start
 

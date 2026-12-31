@@ -6,7 +6,12 @@ cd "$(dirname "$0")/.."
 D=$(mktemp -d "${TMPDIR:-/tmp}/worlds.XXXXXX"); srv=; trap '[ -n "$srv" ] && kill $srv 2>/dev/null; rm -rf "$D"' EXIT; trap 'exit 1' TERM INT
 CORE="engine/06_util.src engine/10_png.src engine/20_soft.src engine/104_font.src engine/splat/00_base.src engine/splat/10_pool.src engine/splat/20_draw.src engine/splat/30_trace.src"
 P=games/planet
-machin encode $CORE $P/planet.src $P/chart.src $P/cube.src $P/trees.src $P/sun.src $P/worlds_hooks.src $P/worlds.src $P/rivers.src $P/walk.src $P/real.src $P/earth.src $P/serve.src $P/cli.src > "$D/w.mfl" || exit 1
+machin encode $CORE $P/planet.src $P/chart.src $P/cube.src $P/trees.src $P/sun.src $P/worlds_hooks.src $P/worlds.src $P/rivers.src $P/walk.src $P/real.src $P/earth.src $P/serve.src $P/patch.src $P/cli.src > "$D/w.mfl" || exit 1
+ok()  { echo "ok   $1" >> "$D/log"; }
+bad() { echo "FAIL $1" >> "$D/log"; }
+# two files with a global of the same name share it without a word from the compiler, and the shorter array is written past its end
+twice=$(cat $CORE $P/*.src engine/splatgl/*.src engine/winapp/*.src | grep -o '^var [A-Za-z0-9_]*' | sort | uniq -d | tr '\n' ' ')
+[ -z "$twice" ] && ok "every global has one home" || bad "globals declared twice: $twice"
 # ./planet is used as it is when it is newer than every source; the bounds-checked copy is always built
 cp "$D/w.mfl" "$D/s.mfl"
 if [ -x planet ] && [ -z "$(find $CORE $P/*.src -newer planet)" ]; then cp planet "$D/fast"
@@ -14,8 +19,6 @@ else timeout 200 machin build "$D/w.mfl" -o "$D/fast" > "$D/b1" 2>&1; fi
 [ -x "$D/fast" ] || { echo "FAIL build"; cat "$D/b1"; exit 1; }
 # one build at a time: each needs 5 to 6 GB of memory
 timeout 200 machin build "$D/s.mfl" --safe -o "$D/safe" > "$D/b2" 2>&1 & sb=$!
-ok()  { echo "ok   $1" >> "$D/log"; }
-bad() { echo "FAIL $1" >> "$D/log"; }
 PINS="earth-1-0-420=08264f00e9936840 earth-7-3-260=58c845e21cf92de4 dry-1-0-420=b4b0ad623021b9eb ice-1-0-420=5062f8b8ddc890da jungle-1-6-150=42a7e4806f644bbd earth-1-0-9000000=b7235061c14b83ff"
 hash() { grep -o 'hash=[0-9a-f]*' "$1" | cut -d= -f2; }
 shot() { pt=-9; [ "$6" = 9000000 ] && pt=-88; timeout 60 "$D/$1" orbit-view --threads $2 --world $3 --seed $4 --place $5 --alt $6 --pitch $pt -o "$D/$7.png" > "$D/$7" 2>&1; }
@@ -42,6 +45,10 @@ sun fast earth 0 420 17.6 u1 & sun fast earth 0 420 17.6 u2 --from-hour 9 & sun 
 walk() { r=$(timeout 60 "$D/$1" walk-check --world $2 --seed 1 --threads 2 2>&1 | tail -1); case "$r" in
   "bark="[1-9]*" stray=0 touched="[1-9]*" inside=0 "*) [ "$(echo "$r" | grep -o 'in_water=35cm ashore=180cm' | wc -l)" = 3 ] && ok "$2 walker: $r" || bad "$2 walker, water: $r" ;; *) bad "$2 walker: $r" ;; esac; }
 walk safe earth & walk fast jungle & walk fast ice & walk fast dry & wait
+# a patch written as files (tests/patch.sh has the pinned one): a bounds-checked run on one thread writes the same, also where there is water
+pat() { for b in safe fast; do t=1; [ $b = fast ] && t=5; timeout 60 "$D/$b" patch --world $1 --seed 2 --place $2 --size 128 --texture 256 --threads $t -o "$D/p$b$1" 2>&1 | cut -d' ' -f1-2 > "$D/pt$b$1"; done
+  grep -q '^patch [0-9a-f]\{64\}$' "$D/ptsafe$1" && diff -r "$D/psafe$1" "$D/pfast$1" > /dev/null && ok "$1 patch: bounds-checked run writes the same" || bad "$1 patch: $(cat "$D/ptsafe$1" "$D/ptfast$1")"; }
+pat dry 4 & pat earth 1 & wait
 # rivers: water only falls, joins without a step, reaches the sea
 for k in earth dry ice jungle; do (r=$("$D/$([ $k = earth ] && echo safe || echo fast)" world-check --world $k --seed 3 2>&1); case "$r" in *" mouths="[1-9]*" rises=0 steps=0") ok "$k rivers: $r" ;; *) bad "$k rivers: $r" ;; esac) & done; wait $!; sleep 0.1; wait
 # two sessions of a server walk through ten worlds (more than the eight slots)

@@ -19,7 +19,7 @@ A folder, given to `gp_open`:
 | --- | --- |
 | `shaders/uniforms.txt` | the programs, their kinds and their numbers |
 | `shaders/NAME.vert.spv`, `NAME.frag.spv` | one pair per program; `NAME.m.*` too for the FSR way |
-| `mesh/NAME.swm`, `mesh/NAME.tab` | shapes (`gp_mesh`) and rows of 8 numbers (`gp_table`) |
+| `mesh/NAME.swm`, `mesh/NAME.tab` | shapes (`gp_mesh`; `gp_mesh_from(ptr, bytes)` takes the same bytes from memory) and rows of 8 numbers (`gp_table`) |
 
 `shaders/uniforms.txt`, one program per line followed by one line per number. Names have at most 15 letters; blank lines and lines starting with `#` are comments; any other line that is not understood is an error, as is a number that does not lie wholly inside its program's block:
 
@@ -91,5 +91,5 @@ The example has a second folder with it, `raster.d/bloom`: `./raster shot raster
 and boxes, `gp_end(path or "")`. `tools/raster/50_main.src` is the worked example.
 
 ## Limits
-32 programs, 32 numbers a program, 96 meshes, 128 bones a shape.
+32 programs, 32 numbers a program, 256 meshes, 128 bones a shape.
 Tried: the off-screen path on llvmpipe. Not yet tried here: a window, Windows, FSR, the `strip` and `points` kinds.

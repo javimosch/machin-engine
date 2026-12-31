@@ -21,10 +21,10 @@ case "${1:-native}" in
   linux-app) grep -v "^    link " engine/winapp/winapp.src > $T/winapp.src
            machin encode $CORE $SPLAT engine/splatgl/splat_gl.src $T/winapp.src $P/gpu.src $P/planet.src $P/chart.src $P/cube.src $P/trees.src $P/sun.src $P/worlds_hooks.src $P/worlds.src $P/rivers.src $P/walk.src $P/real.src $P/earth.src $P/app.src > $T/planet-app.mfl
            machin build $T/planet-app.mfl -o planet-app ;;
-  windows) machin encode $CORE $SPLAT $P/planet.src $P/chart.src $P/cube.src $P/trees.src $P/sun.src $P/worlds_hooks.src $P/worlds.src $P/rivers.src $P/walk.src $P/real.src $P/earth.src $P/serve.src $P/cli.src > $T/planet.mfl
+  windows) machin encode $CORE $SPLAT $P/planet.src $P/chart.src $P/cube.src $P/trees.src $P/sun.src $P/worlds_hooks.src $P/worlds.src $P/rivers.src $P/walk.src $P/real.src $P/earth.src $P/serve.src $P/patch.src $P/cli.src > $T/planet.mfl
            machin build $T/planet.mfl --target windows -o planet.exe ;;
   app)     machin encode $CORE $SPLAT engine/splatgl/splat_gl.src engine/winapp/winapp.src $P/gpu.src $P/planet.src $P/chart.src $P/cube.src $P/trees.src $P/sun.src $P/worlds_hooks.src $P/worlds.src $P/rivers.src $P/walk.src $P/real.src $P/earth.src $P/app.src > $T/planet-app.mfl
            machin build $T/planet-app.mfl --target windows -o planet-app.exe ;;
-  *)       machin encode $CORE $SPLAT $P/planet.src $P/chart.src $P/cube.src $P/trees.src $P/sun.src $P/worlds_hooks.src $P/worlds.src $P/rivers.src $P/walk.src $P/real.src $P/earth.src $P/serve.src $P/cli.src > $T/planet.mfl
+  *)       machin encode $CORE $SPLAT $P/planet.src $P/chart.src $P/cube.src $P/trees.src $P/sun.src $P/worlds_hooks.src $P/worlds.src $P/rivers.src $P/walk.src $P/real.src $P/earth.src $P/serve.src $P/patch.src $P/cli.src > $T/planet.mfl
            machin build $T/planet.mfl -o planet ;;
 esac

@@ -1,0 +1,57 @@
+# broken rust-red stones of three sizes over grit. Made for ME by hand, no pictures
+material stone
+tile 2.0
+depth 0.10
+wa = noise 9 6 0.72
+wb = noise 10 6 0.72
+wc = noise 34 3 0.6
+wd = noise 37 3 0.6
+a0 = stones 15 0.52 1
+b0 = stones 31 0.60 2
+c0 = stones 66 0.70 3
+a1 = warp a0 wa wb 0.045
+b1 = warp b0 wb wa 0.024
+a = warp a1 wc wd 0.010
+b = warp b1 wd wc 0.008
+ia1 = warp a0.id wa wb 0.045
+ib1 = warp b0.id wb wa 0.024
+ia = warp ia1 wc wd 0.010
+ib = warp ib1 wd wc 0.008
+fine = noise 80 4 0.7
+mid = noise 21 5 0.65
+ta = ramp ia #7a4a31 #8a5739 #97633f #82604a #a06d47 #6d4430
+tb = ramp ib #7d5036 #90603f #9f6f48 #86694f #a97a52
+tc = ramp c0.id #7d5538 #8f6542 #a07850 #70503a
+dirt = ramp mid #4e3222 #604028 #724e32
+sa = step a 0.02 0.45
+sb = step b 0.02 0.45
+sc = step c0.dome 0.0 0.5
+ma = step a 0.02 0.07
+mb = step b 0.02 0.07
+tc1 = vary tc sc 0.45 1.0
+x1 = over dirt tc1 c0.mask
+tb1 = vary tb sb 0.40 1.05
+x2 = over x1 tb1 mb
+ta1 = vary ta sa 0.42 1.08
+x3 = over x2 ta1 ma
+x4 = vary x3 fine 0.74 1.24
+x5 = vary x4 mid 0.86 1.12
+albedo x5
+pa = step a 0.0 0.55
+pb = step b 0.0 0.60
+pc = step c0.dome 0.0 0.7
+qa0 = mix 0.75 1.0 ia
+qa = mul pa qa0
+ha = mul qa 0.80
+hb = mul pb 0.46
+hc = mul pc 0.22
+m1 = max ha hb
+m2 = max m1 hc
+h0 = mul m2 0.84
+h1 = mul fine 0.08
+h2 = mul mid 0.08
+h3 = add h0 h1
+h = add h3 h2
+height h
+rg = mix 0.95 0.82 fine
+rough rg

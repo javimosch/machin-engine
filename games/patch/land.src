@@ -1,0 +1,226 @@
+// land: a patch written by `planet patch` (docs/PATCH.md), read back: the near grid's heights and ground, the scenery, the things that stand
+// on it, and the walker's rules (those of games/planet/walk.src, on the plane). No graphics here: a game can use this file alone.
+// x east, y up, z south, metres; the middle of the square is 0 0 0.
+var ld_size = []int{0}                    // metres along a side of the near grid
+var ld_h = []int{0, 0, 0}                 // near, mid, far: heights in millimetres, 4 bytes a node
+var ld_g = []int{0, 0, 0}                 // 8 bytes a node: colour r g b, water, soil rock scree sand
+var ld_sun = []float{}
+var ld_head = []float{0.0}
+var ld_kind = []string{}
+var ld_t = []float{}                      // a thing: x y z size yaw(degrees) seed solid top
+var ld_near = []int{}                     // the solid things near the walker, and where he was
+var ld_nat = []float{1.0e9, 1.0e9}
+
+func ld_side(l) (m) {
+    m = ld_size[0] + 1
+    if l > 0 { m = ld_size[0] / 2 + 1 }
+}
+func ld_step(l) (s) { s = []float{1.0, 8.0, 64.0}[l] }
+
+func ld_raw(path, n) (p) {                // a file in raw memory
+    b := read_file_bytes(path)
+    if len(b) != n { cli_fail(92, "not_found", path + ": wants " + str(n) + " bytes, has " + str(len(b)), "planet patch -o DIR writes it") }
+    p = alloc(n)
+    i := 0
+    while i < n {
+        poke_u8(p, i, byte_at(b, i))
+        i = i + 1
+    }
+}
+func ld_num(js, path) (v) {
+    s, bad := json_get(js, path)
+    if len(bad) > 0 { cli_fail(92, "not_found", "patch.json or instances.json has no " + path, "planet patch -o DIR writes them") }
+    v = parse_float(s)
+}
+
+func land_open(dir) {
+    js := read_file(dir + "/patch.json")
+    if !contains(js, "\"planet patch 1\"") { cli_fail(92, "not_found", "no patch in " + dir, "planet patch -o DIR makes one") }
+    ld_size[0] = int(ld_num(js, ".size"))
+    ld_sun = []float{ld_num(js, ".sun[0]"), ld_num(js, ".sun[1]"), ld_num(js, ".sun[2]")}
+    ld_head[0] = ld_num(js, ".heading")
+    l := 0
+    while l < 3 {
+        m := ld_side(l)
+        name := []string{"near", "mid", "far"}[l]
+        ld_h[l] = ld_raw(dir + "/" + name + ".height", m * m * 4)
+        ld_g[l] = ld_raw(dir + "/" + name + ".ground", m * m * 8)
+        l = l + 1
+    }
+    ld_kind = []string{}
+    ld_t = []float{}
+    for _, line := range split(read_file(dir + "/instances.json"), "\n") {
+        if len(line) > 2 && line[0:1] == "{" {
+            t := line
+            if t[len(t) - 1:len(t)] == "," { t = t[0:len(t) - 1] }
+            k, bad := json_get(t, ".kind")
+            ld_kind = append(ld_kind, k[1:len(k) - 1])
+            for _, f := range []string{".at[0]", ".at[1]", ".at[2]", ".size", ".yaw", ".seed", ".solid", ".top"} { ld_t = append(ld_t, ld_num(t, f)) }
+        }
+    }
+}
+
+// the ground as the mesh has it: each square metre cut from (x, z) to (x + 1, z + 1)
+func land_height(x, z) (h) {
+    m := ld_side(0)
+    s := float(ld_size[0])
+    fx := x + s * 0.5
+    fz := z + s * 0.5
+    if fx < 0.0 { fx = 0.0 }
+    if fz < 0.0 { fz = 0.0 }
+    if fx > s - 0.001 { fx = s - 0.001 }
+    if fz > s - 0.001 { fz = s - 0.001 }
+    ix := int(fx)
+    iz := int(fz)
+    a := fx - float(ix)
+    b := fz - float(iz)
+    p := ld_h[0]
+    o := (iz * m + ix) * 4
+    h00 := float(peek_i32(p, o))
+    h11 := float(peek_i32(p, o + m * 4 + 4))
+    if a >= b {
+        h10 := float(peek_i32(p, o + 4))
+        h = h00 + (h10 - h00) * a + (h11 - h10) * b
+    } else {
+        h01 := float(peek_i32(p, o + m * 4))
+        h = h00 + (h01 - h00) * b + (h11 - h01) * a
+    }
+    h = h * 0.001
+}
+// byte k of the ground at the nearest node: 0..2 colour, 3 water, 4 soil, 5 rock, 6 scree, 7 sand
+func land_ground(x, z, k) (v) {
+    m := ld_side(0)
+    ix := clampi(int(floor(x + float(ld_size[0]) * 0.5 + 0.5)), 0, m - 1)
+    iz := clampi(int(floor(z + float(ld_size[0]) * 0.5 + 0.5)), 0, m - 1)
+    v = peek_u8(ld_g[0], (iz * m + ix) * 8 + k)
+}
+
+// ---- the walker: solid things are slid around, small ones and those under his feet are not in the way
+func EYE() (h) { h = 1.8 }                // eye above the ground
+func SWIM() (h) { h = 0.35 }              // eye above the water
+func BODY() (r) { r = 0.35 }
+
+func land_inside(x, z, body, feet) (deep, ox, oz) {
+    deep = 0.0 - 1.0e9
+    ox = x
+    oz = z
+    if absf(x - ld_nat[0]) > 8.0 || absf(z - ld_nat[1]) > 8.0 {
+        ld_nat[0] = x
+        ld_nat[1] = z
+        ld_near = []int{}
+        i := 0
+        while i < len(ld_kind) {
+            o := i * 8
+            if ld_t[o + 6] > 0.0 && absf(ld_t[o] - x) < 16.0 + ld_t[o + 6] && absf(ld_t[o + 2] - z) < 16.0 + ld_t[o + 6] { ld_near = append(ld_near, o) }
+            i = i + 1
+        }
+    }
+    for _, o := range ld_near {
+        if feet < ld_t[o + 7] {
+            dx := x - ld_t[o]
+            dz := z - ld_t[o + 2]
+            l := sqrt(dx * dx + dz * dz)
+            r := ld_t[o + 6] + body
+            if r - l > deep {
+                deep = r - l
+                if l > 0.001 {
+                    ox = x + dx * (r - l + 0.002) / l
+                    oz = z + dz * (r - l + 0.002) / l
+                }
+            }
+        }
+    }
+}
+func land_wet(x, z) (d) {                 // the bed is not known: water counts as deep
+    d = 0.0
+    w := land_ground(x, z, 3)
+    if w == 1 || w == 3 { d = 9.0 }
+}
+func land_edge(v, e) (r) {                // the walker stays on the square
+    r = v
+    if r > e { r = e }
+    if r < 0.0 - e { r = 0.0 - e }
+}
+// one step of (dx, dz) from (x, z) with the eye h over the ground: where the walker really gets
+func land_walk(x, z, dx, dz, h) (rx, rz) {
+    rx = x
+    rz = z
+    if land_wet(x, z) > 1.2 {
+        dx = dx * 0.4
+        dz = dz * 0.4
+    }
+    n := int(sqrt(dx * dx + dz * dz) / 0.25) + 1
+    mx := dx / float(n)
+    mz := dz / float(n)
+    feet := h - 1.6
+    if feet < 0.0 { feet = 0.0 }
+    edge := float(ld_size[0]) * 0.5 - 2.0
+    i := 0
+    while i < n {
+        px := land_edge(rx + mx, edge)
+        pz := land_edge(rz + mz, edge)
+        deep, ox, oz := land_inside(px, pz, BODY(), feet)
+        if deep > 0.0 {
+            px = land_edge(ox, edge)
+            pz = land_edge(oz, edge)
+            deep, ox, oz = land_inside(px, pz, BODY(), feet)
+            // wedged between two: stay, unless this step started inside
+            if deep > 0.0 {
+                was, wx, wz := land_inside(rx, rz, BODY(), feet)
+                if was <= 0.0 {
+                    px = rx
+                    pz = rz
+                } else {
+                    px = ox
+                    pz = oz
+                }
+            }
+        }
+        rx = px
+        rz = pz
+        i = i + 1
+    }
+}
+func land_eye(x, z, h, dt) (r) {          // up to eye height on land, down into water
+    want := EYE()
+    if land_wet(x, z) > 0.0 { want = SWIM() }
+    s := 1.6 * dt
+    d := want - h
+    if d > s { d = s }
+    if d < 0.0 - s { d = 0.0 - s }
+    r = h + d
+}
+
+// straight walks out of the middle in every direction: how often something was in the way, and that nobody ends inside a thing
+func land_check() (s) {
+    touched := 0
+    inside := 0
+    way := 0.0
+    q := 0
+    while q < 96 {
+        an := float(q) * 0.0654498
+        x := 0.0
+        z := 0.0
+        n := 0
+        while n < 1000 {
+            nx, nz := land_walk(x, z, sin(an) * 0.35, cos(an) * 0.35, EYE())
+            if absf(nx - x - sin(an) * 0.35) + absf(nz - z - cos(an) * 0.35) > 0.001 { touched = touched + 1 }
+            x = nx
+            z = nz
+            deep, ox, oz := land_inside(x, z, BODY() - 0.003, 0.2)
+            if deep > 0.0 { inside = inside + 1 }
+            n = n + 1
+        }
+        way = way + sqrt(x * x + z * z) / 96.0
+        q = q + 1
+    }
+    solid := 0
+    float_ := 0
+    i := 0
+    while i < len(ld_kind) {
+        if ld_t[i * 8 + 6] > 0.0 { solid = solid + 1 }
+        if absf(land_height(ld_t[i * 8], ld_t[i * 8 + 2]) - ld_t[i * 8 + 1]) > 0.003 { float_ = float_ + 1 }
+        i = i + 1
+    }
+    s = "\"things\":" + str(len(ld_kind)) + ",\"solid\":" + str(solid) + ",\"off_the_ground\":" + str(float_) + ",\"touched\":" + str(touched) + ",\"inside\":" + str(inside) + ",\"mean_way_m\":" + str(int(way))
+}

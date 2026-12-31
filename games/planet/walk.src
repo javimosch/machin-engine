@@ -10,6 +10,18 @@ var g_wkk = []int{0, 0, 0 - 1, 0, 0}      // the solids below are for this world
 var g_wkn = []int{0}
 var g_wks = make([]float, 9 * 5)          // direction (3), radius, height
 
+// the part of a plant (kinds of worlds.src) that stops a walker: radius (0: none) and height
+func plant_solid(kind, ht) (r, top) {
+    r = 0.0
+    top = ht
+    if kind >= 1 && kind <= 5 { r = ht * 0.018 + 0.04 }
+    if kind == 7 { r = ht * 0.075 }
+    if kind == 8 && ht > 0.9 {
+        r = ht * 0.72
+        top = ht * 0.7
+    }
+}
+
 // the solid plants of the cell under u and its eight neighbours (not across the edge of a cube face)
 func walk_solids(u) {
     f := face_of(u)
@@ -32,14 +44,7 @@ func walk_solids(u) {
         q = q + 1
         if x >= 0 && z >= 0 && x < n && z < n {
             p := cell_plant(f.face, x, z, tc, mc)
-            r := 0.0
-            top := p.ht
-            if p.kind >= 1 && p.kind <= 5 { r = p.ht * 0.018 + 0.04 }
-            if p.kind == 7 { r = p.ht * 0.075 }
-            if p.kind == 8 && p.ht > 0.9 {
-                r = p.ht * 0.72
-                top = p.ht * 0.7
-            }
+            r, top := plant_solid(p.kind, p.ht)
             if r > 0.0 {
                 k := g_wkn[0] * 5
                 d := face_dir(f.face, p.pa, p.pb)

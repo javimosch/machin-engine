@@ -44,3 +44,6 @@ planet-gl.exe
 /starter/starter-app
 /examples/slides/slides-app
 play-trace.csv
+/patch-walk
+/patch-walk.exe
+/patch-walk.d/

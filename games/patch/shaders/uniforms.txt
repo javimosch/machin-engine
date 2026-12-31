@@ -1,0 +1,42 @@
+surfaces surf.rgba 8
+program sky 336 1 0 full w=1
+sun 192 vec4 0
+eye 208 vec4 0
+r0 256 vec4 0
+r1 272 vec4 0
+r2 288 vec4 0
+program land 336 1 0 mesh w=4
+vp 0 mat4 0
+lvp 64 mat4 0
+lvn 128 mat4 0
+sun 192 vec4 0
+eye 208 vec4 0
+off 224 vec4 0
+tint 304 vec4 0
+sc 320 float 0
+program thing 336 1 0 mesh w=2
+vp 0 mat4 0
+lvp 64 mat4 0
+lvn 128 mat4 0
+sun 192 vec4 0
+eye 208 vec4 0
+r0 256 vec4 0
+r1 272 vec4 0
+r2 288 vec4 0
+tint 304 vec4 0
+sc 320 float 0
+program landdeep 336 1 0 mesh depth
+lvp 64 mat4 0
+lvn 128 mat4 0
+off 224 vec4 0
+tint 304 vec4 0
+sc 320 float 0
+program thingdeep 336 1 0 mesh depth
+lvp 64 mat4 0
+lvn 128 mat4 0
+eye 208 vec4 0
+r0 256 vec4 0
+r1 272 vec4 0
+r2 288 vec4 0
+tint 304 vec4 0
+sc 320 float 0

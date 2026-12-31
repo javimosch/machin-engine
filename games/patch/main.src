@@ -1,0 +1,547 @@
+// patch-walk: walk about on a patch of a procedural world (docs/PATCH.md), drawn by the Vulkan raster layer (engine/vk/gp.h).
+extern "gp" {
+  header "@GPH@"
+  fn gp_open(int, int, string, string, int) int
+  fn gp_mesh_from(int, int) int
+  fn gp_prog_id(string) int
+  fn gp_set(int, string, int, int) int
+  fn gp_begin() int
+  fn gp_pass(int) int
+  fn gp_draw(int, int) int
+  fn gp_end(string) int
+  fn gp_clear(f64, f64, f64) int
+  fn gp_device() string
+  fn gp_bytes() int
+  fn gp_close() int
+  fn gp_poll() int
+  fn gp_key(int) int
+  fn gp_grab(int) int
+  fn gp_grabbed() int
+  fn gp_mouse_x() int
+  fn gp_mouse_y() int
+  fn gp_width() int
+  fn gp_height() int
+  fn gp_win_w() int
+  fn gp_win_h() int
+  fn gp_size(int, int) int
+}
+
+func VERSION() (v) { v = "0.1.0" }
+func HINT() (h) { h = "patch-walk help-json" }
+
+var p_id = []int{0, 0, 0, 0, 0}           // programs: sky land thing landdeep thingdeep
+var p_piece = []float{}                   // ground pieces: grid, mesh, off x y z, unit, middle x y z, radius
+var p_bits = []float{}                    // small stones: mesh, off x y z, radius, seen to (0: always)
+var p_rock = []int{}
+var p_tree = []int{}
+var p_bush = []int{}
+var p_cact = []int{}
+var p_u = 0                               // room for the numbers of one gp_set
+var p_vp = 0
+var p_lvn = 0
+var p_v = []float{0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0}     // eye, right, up, ahead, half the width and height as tangents, all shadows drawn
+var p_n = []float{0.0, 0.0, 0.0}          // the middle of the sharp shadow map
+var p_drawn = []int{0}
+
+func set4(p, name, a, b, c, d) {
+    poke_f32(p_u, 0, a)
+    poke_f32(p_u, 4, b)
+    poke_f32(p_u, 8, c)
+    poke_f32(p_u, 12, d)
+    gp_set(p, name, p_u, 4)
+}
+func dot3(a, b) (r) { r = a[0] * b[0] + a[1] * b[1] + a[2] * b[2] }
+func cross3(a, b) (r) { r = []float{a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]} }
+func unit3(a) (r) {
+    l := sqrt(dot3(a, a))
+    r = []float{a[0] / l, a[1] / l, a[2] / l}
+}
+func put16(p, m) { for i, v := range m { poke_f32(p, i * 4, v) } }
+
+// 16 numbers, column by column, OpenGL's clip space
+func see(eye, r, u, f, tx, ty) (m) {
+    near := 0.12
+    far := 16000.0
+    a := (far + near) / (far - near)
+    b := 0.0 - 2.0 * far * near / (far - near)
+    m = []float{}
+    j := 0
+    while j < 3 {
+        m = append(m, r[j] / tx)
+        m = append(m, u[j] / ty)
+        m = append(m, a * f[j])
+        m = append(m, f[j])
+        j = j + 1
+    }
+    m = append(m, 0.0 - dot3(r, eye) / tx)
+    m = append(m, 0.0 - dot3(u, eye) / ty)
+    m = append(m, b - a * dot3(f, eye))
+    m = append(m, 0.0 - dot3(f, eye))
+}
+func sun_right() (r) { r = unit3(cross3([]float{0.0, 1.0, 0.0}, ld_sun)) }
+// the sun's flat view, half metres to each side of c, whole points of a map of `side` so that edges do not crawl
+func sun_see(c, half, deep, side) (m) {
+    r := sun_right()
+    u := cross3(ld_sun, r)
+    st := 2.0 * half / float(side)
+    cx := floor(dot3(r, c) / st + 0.5) * st
+    cy := floor(dot3(u, c) / st + 0.5) * st
+    m = []float{}
+    j := 0
+    while j < 3 {
+        m = append(m, r[j] / half)
+        m = append(m, u[j] / half)
+        m = append(m, 0.0 - ld_sun[j] / deep)
+        m = append(m, 0.0)
+        j = j + 1
+    }
+    m = append(m, 0.0 - cx / half)
+    m = append(m, 0.0 - cy / half)
+    m = append(m, 0.5 + dot3(ld_sun, c) / deep)
+    m = append(m, 1.0)
+}
+
+func open_land(data, patch, w, h, title) {
+    if len(read_file(data + "/shaders/uniforms.txt")) == 0 { cli_fail(92, "not_found", "no shaders in " + data + " (./build-patch.sh makes the folder)", HINT()) }
+    land_open(patch)
+    size := ld_size[0]
+    if size > 512 { cli_fail(85, "invalid_value", "this viewer shows patches of at most 512 m", HINT()) }
+    rc := gp_open(w, h, title, data, 4)
+    if rc != 0 { cli_fail(105, "no_vulkan", "the raster layer did not start (" + str(rc) + ")", HINT()) }
+    p_u = alloc(64)
+    p_vp = alloc(64)
+    p_lvn = alloc(64)
+    for i, pn := range []string{"sky", "land", "thing", "landdeep", "thingdeep"} { p_id[i] = gp_prog_id(pn) }
+    half := float(size) * 0.5
+    // the square in 16 pieces, then the scenery
+    q := size / 4
+    k := 0
+    while k < 16 {
+        x0 := k % 4 * q
+        z0 := k / 4 * q
+        mid := land_height(float(x0 + q / 2) - half, float(z0 + q / 2) - half)
+        base := int(floor(mid)) * 256
+        id := 0
+        arena { id = shape_ground(0, x0, z0, x0 + q, z0 + q, 0.00390625, base, 0, 6.0) }
+        for _, v := range []float{0.0, float(id), float(x0 + q / 2) - half, floor(mid), float(z0 + q / 2) - half, 0.00390625, float(x0 + q / 2) - half, mid, float(z0 + q / 2) - half, float(q) * 1.1} { p_piece = append(p_piece, v) }
+        k = k + 1
+    }
+    l := 1
+    while l < 3 {
+        n := ld_side(l) - 1
+        un := []float{0.0, 0.0625, 0.5}[l]
+        hole := int(ld_step(l - 1) * float(ld_side(l - 1) - 1) / ld_step(l) + 0.5)
+        id := 0
+        arena { id = shape_ground(l, 0, 0, n, n, un, 0, hole, 60.0 * float(l)) }
+        for _, v := range []float{float(l), float(id), 0.0, 0.0, 0.0, un, 0.0, 0.0, 0.0, 1.0e6} { p_piece = append(p_piece, v) }
+        l = l + 1
+    }
+    // the stones of the list with the pieces of ground, smaller ones only near the walker
+    k = 0
+    while k < 16 {
+        x := (float(k % 4) + 0.5) * float(q) - half
+        z := (float(k / 4) + 0.5) * float(q) - half
+        y := floor(land_height(x, z))
+        id := 0
+        arena { id = shape_stones(x, z, float(q) * 0.5, 0.00390625, y) }
+        if id >= 0 { for _, v := range []float{float(id), x, y, z, float(q) * 1.0, 0.0} { p_bits = append(p_bits, v) } }
+        k = k + 1
+    }
+    k = 0
+    e := float(size) / 8.0
+    while k < 64 {
+        x := (float(k % 8) + 0.5) * e - half
+        z := (float(k / 8) + 0.5) * e - half
+        y := floor(land_height(x, z))
+        id := 0
+        arena { id = shape_pebbles(x, z, e * 0.5, 0.001953125, y) }
+        if id >= 0 { for _, v := range []float{float(id), x, y, z, e, 55.0} { p_bits = append(p_bits, v) } }
+        k = k + 1
+    }
+    k = 0
+    while k < 4 {
+        id := 0
+        arena {
+            mb_new(1014, 5184)
+            shape_rock(12, k * 5 + 3, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 0.0, 1.0 / 16000.0, 0.7)
+            id = mb_done(1.0 / 16000.0)
+        }
+        p_rock = append(p_rock, id)
+        arena { id = shape_tree(k * 11 + 4) }
+        p_tree = append(p_tree, id)
+        arena { id = shape_bush(k * 7 + 2) }
+        p_bush = append(p_bush, id)
+        k = k + 1
+    }
+    arena { k = shape_cactus() }
+    p_cact = append(p_cact, k)
+    put16(p_vp, sun_see([]float{0.0, land_height(0.0, 0.0), 0.0}, half * 1.25, float(size) * 3.0, 2048))
+    for _, p := range []int{p_id[1], p_id[2], p_id[3], p_id[4]} {
+        gp_set(p, "lvp", p_vp, 16)
+        set4(p, "sun", ld_sun[0], ld_sun[1], ld_sun[2], 0.0)
+    }
+    set4(p_id[0], "sun", ld_sun[0], ld_sun[1], ld_sun[2], 0.0)
+    gp_clear(0.8, 0.66, 0.5)
+}
+
+func look(x, y, z, heading, pitch) {
+    hd := heading * 0.017453292519943295
+    pi_ := pitch * 0.017453292519943295
+    f := []float{sin(hd) * cos(pi_), sin(pi_), cos(hd) * cos(pi_)}
+    // seen from above, with x east and z south, turning right makes the heading smaller
+    r := []float{0.0 - cos(hd), 0.0, sin(hd)}
+    u := cross3(r, f)
+    ty := 0.56
+    tx := ty * float(gp_width()) / float(gp_height())
+    eye := []float{x, y, z}
+    i := 0
+    while i < 3 {
+        p_v[i] = eye[i]
+        p_v[3 + i] = r[i]
+        p_v[6 + i] = u[i]
+        p_v[9 + i] = f[i]
+        i = i + 1
+    }
+    p_v[12] = tx
+    p_v[13] = ty
+    put16(p_vp, see(eye, r, u, f, tx, ty))
+    p_n[0] = x + f[0] * 17.0
+    p_n[2] = z + f[2] * 17.0
+    p_n[1] = land_height(p_n[0], p_n[2])
+    put16(p_lvn, sun_see(p_n, 26.0, 600.0, 1024))
+    for _, p := range []int{p_id[1], p_id[2], p_id[3], p_id[4]} {
+        gp_set(p, "vp", p_vp, 16)
+        gp_set(p, "lvn", p_lvn, 16)
+        set4(p, "eye", x, y, z, 0.0)
+    }
+    set4(p_id[0], "eye", x, y, z, 0.0)
+    set4(p_id[0], "r0", r[0] * tx, r[1] * tx, r[2] * tx, 0.0)
+    set4(p_id[0], "r1", u[0] * ty, u[1] * ty, u[2] * ty, 0.0)
+    set4(p_id[0], "r2", f[0], f[1], f[2], 0.0)
+}
+
+// is a ball in the picture? which 2: the camera, 1: the sharp shadow map, 0: always
+func seen(which, x, y, z, r) (b) {
+    b = true
+    if which == 2 {
+        d := []float{x - p_v[0], y - p_v[1], z - p_v[2]}
+        a := d[0] * p_v[9] + d[1] * p_v[10] + d[2] * p_v[11]
+        s := absf(d[0] * p_v[3] + d[1] * p_v[4] + d[2] * p_v[5])
+        t := absf(d[0] * p_v[6] + d[1] * p_v[7] + d[2] * p_v[8])
+        b = a > 0.0 - r && s < a * p_v[12] + r * sqrt(1.0 + p_v[12] * p_v[12]) && t < a * p_v[13] + r * sqrt(1.0 + p_v[13] * p_v[13])
+    }
+    if which == 1 {
+        q := sun_right()
+        u := cross3(ld_sun, q)
+        d := []float{x - p_n[0], y - p_n[1], z - p_n[2]}
+        b = absf(dot3(d, q)) < 26.5 + r && absf(dot3(d, u)) < 26.5 + r
+    }
+}
+
+func draw_land(which, prog, only) {       // only 0: the square, 1: the scenery
+    i := 0
+    while i < len(p_piece) {
+        g := int(p_piece[i])
+        if (g > 0) == (only == 1) && (g > 0 || seen(which, p_piece[i + 6], p_piece[i + 7], p_piece[i + 8], p_piece[i + 9])) {
+            set4(prog, "off", p_piece[i + 2], p_piece[i + 3], p_piece[i + 4], p_piece[i + 5])
+            set4(prog, "tint", 0.0, 0.0, 0.0, float(which % 2))
+            gp_draw(prog, int(p_piece[i + 1]))
+            p_drawn[0] = p_drawn[0] + 1
+        }
+        i = i + 10
+    }
+}
+
+func draw_things(which, prog) {
+    sharp := 0.0
+    if which == 1 { sharp = 1.0 }
+    i := 0
+    while i < len(p_bits) {
+        far := p_bits[i + 5]
+        d := absf(p_bits[i + 1] - p_v[0]) + absf(p_bits[i + 3] - p_v[2])
+        near := far == 0.0 || (which > 0 && d < far * 1.5 + p_bits[i + 4])
+        if near && seen(which, p_bits[i + 1], p_bits[i + 2], p_bits[i + 3], p_bits[i + 4]) {
+            set4(prog, "r0", 1.0, 0.0, 0.0, p_bits[i + 1])
+            set4(prog, "r1", 0.0, 1.0, 0.0, p_bits[i + 2])
+            set4(prog, "r2", 0.0, 0.0, 1.0, p_bits[i + 3])
+            t := sharp
+            if far > 0.0 { t = far }
+            set4(prog, "tint", 1.0, 0.95, 0.9, t)
+            gp_draw(prog, int(p_bits[i]))
+            p_drawn[0] = p_drawn[0] + 1
+        }
+        i = i + 6
+    }
+    i = 0
+    while i < len(ld_kind) {
+        o := i * 8
+        k := ld_kind[i]
+        i = i + 1
+        if k == "stone" { continue }
+        x := ld_t[o]
+        y := ld_t[o + 1]
+        z := ld_t[o + 2]
+        s := ld_t[o + 3]
+        if !seen(which, x, y + s * 0.5, z, s) { continue }
+        dx := x - p_v[0]
+        dz := z - p_v[2]
+        if which == 2 && s * 700.0 < sqrt(dx * dx + dz * dz) { continue }      // under a point and a half
+        seed := int(ld_t[o + 5])
+        a := ld_t[o + 4] * 0.017453292519943295
+        c := cos(a)
+        n := sin(a)
+        if k == "boulder" {
+            // as wide as what stops the walker, as high as what he can stand over
+            wx := s * 0.72
+            wz := s * (0.60 + 0.12 * hash01(seed, 1, 1))
+            wy := s * 0.62
+            set4(prog, "r0", c * wx, 0.0, n * wz, x)
+            set4(prog, "r1", 0.0, wy, 0.0, y + s * 0.10)
+            set4(prog, "r2", 0.0 - n * wx, 0.0, c * wz, z)
+            t := 0.85 + 0.3 * hash01(seed, 1, 2)
+            set4(prog, "tint", t, t * 0.97, t * 0.94, sharp)
+            gp_draw(prog, p_rock[seed % 4])
+        } else {
+            m := p_tree[seed % 4]
+            t := 1.0
+            if k == "dead_bush" || k == "bush" { m = p_bush[seed % 4] }
+            if k == "cactus" {
+                m = p_cact[0]
+                t = 0.0 - 1.0
+            }
+            set4(prog, "r0", c * s, 0.0, n * s, x)
+            set4(prog, "r1", 0.0, s, 0.0, y)
+            set4(prog, "r2", 0.0 - n * s, 0.0, c * s, z)
+            set4(prog, "tint", t, 1.0, 1.0, sharp)
+            gp_draw(prog, m)
+        }
+        p_drawn[0] = p_drawn[0] + 1
+    }
+}
+
+func frame(out) (rc) {
+    rc = gp_begin()
+    if rc != 0 { return }
+    p_drawn[0] = 0
+    if p_v[14] == 0.0 {
+        // the shadows of the whole square: they stay
+        gp_pass(0)
+        draw_land(0, p_id[3], 0)
+        draw_things(0, p_id[4])
+        p_v[14] = 1.0
+    }
+    gp_pass(1)
+    draw_land(1, p_id[3], 0)
+    draw_things(1, p_id[4])
+    gp_pass(2)
+    draw_things(2, p_id[2])
+    draw_land(2, p_id[1], 0)
+    draw_land(2, p_id[1], 1)
+    gp_draw(p_id[0], 0)
+    rc = gp_end(out)
+}
+
+func number(name, v) (n) {
+    ok := len(v) > 0
+    for i, c := range split(v, "") { if !contains("0123456789.", c) && !(i == 0 && c == "-") { ok = false } }
+    if !ok { cli_fail(85, "invalid_value", name + " wants a number, got: " + v, HINT()) }
+    n = parse_float(v)
+}
+
+var o_words = []string{}
+var o_num = []float{0.0, 0.0, 1000.0, 0.0 - 6.0, 960.0, 540.0, 1.8, 0.0}      // x, z, heading (1000: the patch's own), pitch, width, height, eye, seconds
+var o_data = []string{""}
+func options(a) {
+    names := []string{"--x", "--z", "--heading", "--pitch", "--width", "--height", "--eye", "--seconds"}
+    i := 2
+    while i < len(a) {
+        t := a[i]
+        k := 0 - 1
+        for j, n := range names { if t == n { k = j } }
+        if t == "--json" || t == "--yes" || t == "-y" || t == "--no-interactive" {
+        } else if k >= 0 || t == "--data" {
+            if i + 1 >= len(a) { cli_fail(82, "missing_argument", "missing value for " + t, HINT()) }
+            i = i + 1
+            if k >= 0 { o_num[k] = number(t, a[i]) } else { o_data[0] = a[i] }
+        } else if len(t) > 0 && t[0:1] == "-" {
+            cli_fail(80, "invalid_argument", "unknown argument: " + t, HINT())
+        } else { o_words = append(o_words, t) }
+        i = i + 1
+    }
+    if len(o_data[0]) == 0 {              // the folder beside the program
+        me := a[0]
+        if len(me) > 4 && me[len(me) - 4:len(me)] == ".exe" { me = me[0:len(me) - 4] }
+        o_data[0] = me + ".d"
+    }
+    if o_num[4] < 160.0 || o_num[4] > 4096.0 || o_num[5] < 90.0 || o_num[5] > 4096.0 { cli_fail(85, "invalid_value", "--width 160 to 4096, --height 90 to 4096", HINT()) }
+}
+func words(n, what) { if len(o_words) != n { cli_fail(82, "missing_argument", "want " + what, HINT()) } }
+func heading() (h) {
+    h = o_num[2]
+    if h > 999.0 { h = ld_head[0] }
+}
+
+func shot() {
+    words(2, "PATCH OUT.png")
+    open_land(o_data[0], o_words[0], int(o_num[4]), int(o_num[5]), "")
+    y := land_height(o_num[0], o_num[1]) + o_num[6]
+    look(o_num[0], y, o_num[1], heading(), o_num[3])
+    rc := frame("")
+    if rc == 0 { rc = frame(o_words[1]) }
+    if rc != 0 { cli_fail(105, "dispatch_failed", "the picture could not be drawn or written (" + str(rc) + ")", HINT()) }
+    println("{\"ok\":true,\"out\":" + json(o_words[1]) + ",\"device\":" + json(gp_device()) + ",\"draws\":" + str(p_drawn[0]) + ",\"card_bytes\":" + str(gp_bytes()) + "}")
+    gp_close()
+}
+
+// what a picture costs: 200 of them without a window, turning round once
+func time_() {
+    words(1, "PATCH")
+    open_land(o_data[0], o_words[0], int(o_num[4]), int(o_num[5]), "")
+    y := land_height(o_num[0], o_num[1]) + o_num[6]
+    rc := 0
+    was := 0
+    i := 0
+    while i < 220 && rc == 0 {
+        if i == 20 { was = now_ms() }
+        arena {
+            look(o_num[0], y, o_num[1], heading() + float(i) * 1.8, o_num[3])
+            rc = frame("")
+        }
+        i = i + 1
+    }
+    if rc != 0 { cli_fail(105, "dispatch_failed", "a picture could not be drawn (" + str(rc) + ")", HINT()) }
+    println("{\"ok\":true,\"device\":" + json(gp_device()) + ",\"width\":" + str(gp_width()) + ",\"height\":" + str(gp_height()) + ",\"ms_a_picture\":" + str(float(now_ms() - was) / 200.0) + ",\"card_bytes\":" + str(gp_bytes()) + "}")
+    gp_close()
+}
+
+func held(k) (b) { b = (gp_key(k) & 1) != 0 }
+func hit(k) (b) { b = (gp_key(k) & 2) != 0 }
+
+// W A S D to walk, shift to run, the mouse after a click (or the arrows) to look, Esc lets the mouse go and then closes
+func walk() {
+    words(1, "PATCH")
+    open_land(o_data[0], o_words[0], int(o_num[4]), int(o_num[5]), "patch: W A S D, shift runs, click takes the mouse, Esc")
+    x := o_num[0]
+    z := o_num[1]
+    h := EYE()
+    hd := heading()
+    pt := o_num[3]
+    was := now_ms()
+    began := was
+    frames := 0
+    on := true
+    while on {
+        now := now_ms()
+        dt := float(now - was) / 1000.0
+        was = now
+        if dt > 0.1 { dt = 0.1 }
+        if gp_poll() != 0 { on = false }
+        if o_num[7] > 0.0 && float(now - began) > o_num[7] * 1000.0 { on = false }
+        if gp_win_w() > 0 { gp_size(gp_win_w(), gp_win_h()) }
+        if hit(266) && gp_grabbed() == 0 { gp_grab(1) }
+        if hit(257) { if gp_grabbed() == 1 { gp_grab(0) } else { on = false } }
+        if gp_grabbed() == 1 {
+            hd = hd - float(gp_mouse_x()) * 0.09
+            pt = pt - float(gp_mouse_y()) * 0.09
+        }
+        if held(262) { hd = hd + 80.0 * dt }
+        if held(263) { hd = hd - 80.0 * dt }
+        if held(260) { pt = pt + 50.0 * dt }
+        if held(261) { pt = pt - 50.0 * dt }
+        if pt > 85.0 { pt = 85.0 }
+        if pt < 0.0 - 85.0 { pt = 0.0 - 85.0 }
+        a := 0.0
+        b := 0.0
+        if held(87) { a = a + 1.0 }
+        if held(83) { a = a - 1.0 }
+        if held(68) { b = b + 1.0 }
+        if held(65) { b = b - 1.0 }
+        v := 2.2 * dt
+        if held(256) { v = 7.0 * dt }
+        if a != 0.0 && b != 0.0 { v = v * 0.7071 }
+        r := hd * 0.017453292519943295
+        if a != 0.0 || b != 0.0 { x, z = land_walk(x, z, (sin(r) * a - cos(r) * b) * v, (cos(r) * a + sin(r) * b) * v, h) }
+        h = land_eye(x, z, h, dt)
+        if on {
+            arena {
+                look(x, land_height(x, z) + h, z, hd, pt)
+                if frame("") != 0 { sleep(50) } else { frames = frames + 1 }
+            }
+        }
+    }
+    s := float(now_ms() - began) / 1000.0
+    println("{\"ok\":true,\"device\":" + json(gp_device()) + ",\"width\":" + str(gp_width()) + ",\"height\":" + str(gp_height()) + ",\"pictures_a_second\":" + str(int(float(frames) / s)) + ",\"draws\":" + str(p_drawn[0]) + ",\"card_bytes\":" + str(gp_bytes()) + "}")
+    gp_close()
+}
+
+func check() {
+    words(1, "PATCH")
+    land_open(o_words[0])
+    println("{\"ok\":true," + land_check() + "}")
+}
+
+// surf DIR OUT: the pictures texgen wrote (DIR/soil, rock, scree, sand) as the eight layers the shaders read
+func surfaces() {
+    words(2, "DIR OUT.rgba")
+    side := 0
+    out := 0
+    for i, n := range []string{"soil", "rock", "scree", "sand"} {
+        arena {
+            pic := []Img{}
+            for _, f := range []string{"albedo", "height", "normal", "roughness", "ao"} {
+                raw := read_file_bytes(o_words[0] + "/" + n + "/" + f + ".png")
+                if len(raw) == 0 { cli_fail(92, "not_found", "no " + o_words[0] + "/" + n + "/" + f + ".png", HINT()) }
+                pic = append(pic, png_decode(raw))
+            }
+            if side == 0 {
+                side = pic[0].w
+                out = alloc(side * side * 32)
+            }
+            q := 0
+            while q < side * side {
+                a := out + (i * side * side + q) * 4
+                b := out + ((i + 4) * side * side + q) * 4
+                c := pic[0].px[q]
+                m := pic[2].px[q]
+                poke_u8(a, 0, (c / 65536) % 256)
+                poke_u8(a, 1, (c / 256) % 256)
+                poke_u8(a, 2, c % 256)
+                poke_u8(a, 3, pic[1].px[q] % 256)
+                poke_u8(b, 0, (m / 65536) % 256)
+                poke_u8(b, 1, (m / 256) % 256)
+                poke_u8(b, 2, pic[3].px[q] % 256)
+                poke_u8(b, 3, pic[4].px[q] % 256)
+                q = q + 1
+            }
+        }
+    }
+    if write_file_bytes(o_words[1], ptr_bytes(out, side * side * 32)) < 0 { cli_fail(92, "not_found", "cannot write " + o_words[1], HINT()) }
+    println("{\"ok\":true,\"out\":" + json(o_words[1]) + ",\"side\":" + str(side) + ",\"layers\":8}")
+}
+
+func help_json() (s) {
+    f := "[\"--data DIR\",\"--x M\",\"--z M\",\"--heading DEG\",\"--pitch DEG\",\"--eye M\",\"--width N\",\"--height N\""
+    s = "{\"version\":\"" + VERSION() + "\",\"tool\":\"patch-walk\",\"output\":\"json\",\"commands\":{"
+    s = s + "\"walk\":{\"args\":[\"PATCH\"],\"flags\":" + f + ",\"--seconds N\"],\"auth\":false,\"desc\":\"a window: W A S D, shift runs, click takes the mouse (or arrows), Esc\"},"
+    s = s + "\"shot\":{\"args\":[\"PATCH\",\"OUT.png\"],\"flags\":" + f + "],\"auth\":false,\"desc\":\"one picture, no window\"},"
+    s = s + "\"time\":{\"args\":[\"PATCH\"],\"flags\":" + f + "],\"auth\":false,\"desc\":\"what a picture costs: 200 without a window\"},"
+    s = s + "\"check\":{\"args\":[\"PATCH\"],\"flags\":[],\"auth\":false,\"desc\":\"96 walks across the patch; needs no graphics card\"},"
+    s = s + "\"surf\":{\"args\":[\"DIR\",\"OUT.rgba\"],\"flags\":[],\"auth\":false,\"desc\":\"texgen's pictures as the ground's layers (build-patch.sh)\"},"
+    s = s + "\"help-json\":{\"args\":[],\"flags\":[],\"auth\":false,\"desc\":\"this catalog\"}},"
+    s = s + "\"exit_codes\":{\"0\":\"ok\",\"80\":\"bad arguments\",\"82\":\"missing argument\",\"85\":\"bad value\",\"92\":\"not found\",\"105\":\"Vulkan failed\"}}"
+}
+
+func main() {
+    a := args()
+    if len(a) < 2 { cli_fail(82, "missing_argument", "no command", HINT()) }
+    options(a)
+    verb := a[1]
+    if verb == "walk" { walk() }
+    else if verb == "shot" { shot() }
+    else if verb == "time" { time_() }
+    else if verb == "check" { check() }
+    else if verb == "surf" { surfaces() }
+    else if verb == "help-json" || verb == "help" || verb == "--help" || verb == "-h" || verb == "--help-json" { println(help_json()) }
+    else if verb == "version" { println("{\"ok\":true,\"version\":\"" + VERSION() + "\",\"tool\":\"patch-walk\"}") }
+    else { cli_fail(80, "unknown_command", "unknown command: " + verb, HINT()) }
+}

@@ -1,0 +1,55 @@
+# layered rust sandstone: beds, joints, cracks, dark varnish. Made for ME by hand, no pictures
+material stone
+tile 4.0
+depth 0.25
+wa = noise 4 5 0.6
+wb = noise 5 5 0.6
+wc = noise 13 5 0.65
+wd = noise 15 5 0.65
+k0 = bricks 3 10 0.05 0.35
+k1 = warp k0 wa wb 0.16
+k = warp k1 wc wd 0.05
+kid = warp k0.id wa wb 0.16
+block = warp kid wc wd 0.05
+a = noise 5 7 0.62
+fine = noise 70 4 0.68
+mid = noise 18 5 0.65
+tone = mix a block 0.45
+base = ramp tone #6b3a24 #84492c #995a36 #ab6b42 #bd8052 #cc9566
+c0 = vary base fine 0.72 1.26
+c1 = vary c0 mid 0.82 1.16
+vn = noise 3 6 0.62
+vm = step vn 0.56 0.78
+vm2 = mul vm 0.55
+c2 = over c1 #4a2a20 vm2
+n1 = noise 6 6 0.62
+e0 = sub n1 0.5
+e1 = sub 0.5 n1
+e = max e0 e1
+open = step e 0.0 0.012
+n2 = noise 15 5 0.6
+f0 = sub n2 0.5
+f1 = sub 0.5 n2
+f = max f0 f1
+open2 = step f 0.0 0.02
+o2 = mix 0.75 1.0 open2
+ck = mul open o2
+c3 = vary c2 ck 0.62 1.0
+joint = step k 0.0 0.6
+c4 = vary c3 joint 0.84 1.0
+albedo c4
+h0 = mul k 0.13
+h1 = mul block 0.3
+h2 = mul a 0.36
+h3 = mul mid 0.14
+h4 = mul fine 0.07
+h5 = add h0 h1
+h6 = add h2 h3
+h7 = add h5 h6
+h8 = add h7 h4
+h9 = mul ck 0.06
+h10 = add h8 h9
+h = mul h10 0.84
+height h
+rg = mix 0.93 0.80 fine
+rough rg

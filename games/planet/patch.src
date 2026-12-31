@@ -345,12 +345,88 @@ func pt_glb(l, size, png) (out) {
     free(ib)
 }
 
+// SHA-256 in plain MFL: the builtin would tie every build of this program to OpenSSL, and there is none for the Windows one
+var g_ptk = []int{1116352408, 1899447441, 3049323471, 3921009573, 961987163, 1508970993, 2453635748, 2870763221,
+    3624381080, 310598401, 607225278, 1426881987, 1925078388, 2162078206, 2614888103, 3248222580,
+    3835390401, 4022224774, 264347078, 604807628, 770255983, 1249150122, 1555081692, 1996064986,
+    2554220882, 2821834349, 2952996808, 3210313671, 3336571891, 3584528711, 113926993, 338241895,
+    666307205, 773529912, 1294757372, 1396182291, 1695183700, 1986661051, 2177026350, 2456956037,
+    2730485921, 2820302411, 3259730800, 3345764771, 3516065817, 3600352804, 4094571909, 275423344,
+    430227734, 506948616, 659060556, 883997877, 958139571, 1322822218, 1537002063, 1747873779,
+    1955562222, 2024104815, 2227730452, 2361852424, 2428436474, 2756734187, 3204031479, 3329325298}
+func pt_ror(x, n) (r) { r = (x >> n) | ((x << (32 - n)) & 4294967295) }
+func pt_sha(b) (s) {
+    h := []int{1779033703, 3144134277, 1013904242, 2773480762, 1359893119, 2600822924, 528734635, 1541459225}
+    n := len(b)
+    w := make([]int, 64)
+    all := (n + 72) / 64 * 64
+    at := 0
+    while at < all {
+        i := 0
+        while i < 64 {
+            if i < 16 {
+                v := 0
+                q := at + i * 4
+                j := 0
+                while j < 4 {
+                    c := 0
+                    if q < n { c = byte_at(b, q) }
+                    if q == n { c = 128 }
+                    if q >= all - 8 { c = ((n * 8) >> ((all - 1 - q) * 8)) & 255 }
+                    v = v * 256 + c
+                    q = q + 1
+                    j = j + 1
+                }
+                w[i] = v
+            } else {
+                x := w[i - 15]
+                y := w[i - 2]
+                w[i] = (w[i - 16] + w[i - 7] + (pt_ror(x, 7) ^ pt_ror(x, 18) ^ (x >> 3)) + (pt_ror(y, 17) ^ pt_ror(y, 19) ^ (y >> 10))) & 4294967295
+            }
+            i = i + 1
+        }
+        a := h[0]
+        d := h[1]
+        c2 := h[2]
+        e3 := h[3]
+        e := h[4]
+        f := h[5]
+        g := h[6]
+        m := h[7]
+        i = 0
+        while i < 64 {
+            t1 := (m + (pt_ror(e, 6) ^ pt_ror(e, 11) ^ pt_ror(e, 25)) + ((e & f) ^ ((4294967295 - e) & g)) + g_ptk[i] + w[i]) & 4294967295
+            t2 := ((pt_ror(a, 2) ^ pt_ror(a, 13) ^ pt_ror(a, 22)) + ((a & d) ^ (a & c2) ^ (d & c2))) & 4294967295
+            m = g
+            g = f
+            f = e
+            e = (e3 + t1) & 4294967295
+            e3 = c2
+            c2 = d
+            d = a
+            a = (t1 + t2) & 4294967295
+            i = i + 1
+        }
+        for j2, v2 := range []int{a, d, c2, e3, e, f, g, m} { h[j2] = (h[j2] + v2) & 4294967295 }
+        at = at + 64
+    }
+    s = ""
+    for _, v3 := range h {
+        z := 28
+        while z >= 0 {
+            o := (v3 >> z) & 15
+            s = s + "0123456789abcdef"[o:o + 1]
+            z = z - 4
+        }
+    }
+}
+
 func pt_write(dir, name, b) (s) {         // one file; its line for patch.json
     if write_file_bytes(dir + "/" + name, b) < 0 {
         println("cannot write " + dir + "/" + name)
         exit(1)
     }
-    s = json(name) + ":{\"bytes\":" + str(len(b)) + ",\"sha256\":" + json(sha256_file(dir + "/" + name)) + "}"
+    s = json(name) + ":{\"bytes\":" + str(len(b)) + ",\"sha256\":" + json(pt_sha(b)) + "}"
 }
 
 func pt_wait(ch, n) {
@@ -444,5 +520,5 @@ func patch_make(place, turn, hour, size, tex, dir, thr) (msg) {
         for _, t := range things { if contains(t, "\"" + k + "\"") { c = c + 1 } }
         if c > 0 { kinds = kinds + " " + k + "=" + str(c) }
     }
-    msg = "patch " + sha256(js) + kinds + " ms=" + str(now_ms() - t0)
+    msg = "patch " + pt_sha(bytes(js)) + kinds + " ms=" + str(now_ms() - t0)
 }

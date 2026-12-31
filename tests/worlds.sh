@@ -45,6 +45,7 @@ sun fast earth 0 420 17.6 u1 & sun fast earth 0 420 17.6 u2 --from-hour 9 & sun 
 walk() { r=$(timeout 60 "$D/$1" walk-check --world $2 --seed 1 --threads 2 2>&1 | tail -1); case "$r" in
   "bark="[1-9]*" stray=0 touched="[1-9]*" inside=0 "*) [ "$(echo "$r" | grep -o 'in_water=35cm ashore=180cm' | wc -l)" = 3 ] && ok "$2 walker: $r" || bad "$2 walker, water: $r" ;; *) bad "$2 walker: $r" ;; esac; }
 walk safe earth & walk fast jungle & walk fast ice & walk fast dry & wait
+ldd "$D/fast" 2>/dev/null | grep -q crypto && bad "the program needs OpenSSL: it would not build for Windows" || ok "no OpenSSL in the program"
 # a patch written as files (tests/patch.sh has the pinned one): a bounds-checked run on one thread writes the same, also where there is water
 pat() { for b in safe fast; do t=1; [ $b = fast ] && t=5; timeout 60 "$D/$b" patch --world $1 --seed 2 --place $2 --size 128 --texture 256 --threads $t -o "$D/p$b$1" 2>&1 | cut -d' ' -f1-2 > "$D/pt$b$1"; done
   grep -q '^patch [0-9a-f]\{64\}$' "$D/ptsafe$1" && diff -r "$D/psafe$1" "$D/pfast$1" > /dev/null && ok "$1 patch: bounds-checked run writes the same" || bad "$1 patch: $(cat "$D/ptsafe$1" "$D/ptfast$1")"; }

@@ -6,7 +6,7 @@
 # Programs list their files explicitly: engine/splat and engine/winapp are opt-in modules (not part of eng-read).
 set -e
 cd "$(dirname "$0")"
-T="${TMPDIR:-/tmp}"
+T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 CORE="engine/06_util.src engine/10_png.src engine/20_soft.src engine/104_font.src"
 SPLAT="engine/splat/00_base.src engine/splat/10_pool.src engine/splat/20_draw.src engine/splat/30_trace.src"
 P=games/planet

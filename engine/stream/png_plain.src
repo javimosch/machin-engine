@@ -1,0 +1,207 @@
+// stream/png_plain: a PNG writer that needs no library (engine/10_png.src links zlib, whose headers a bare machine does not have).
+// Opt-in module: name it in the build script. Made for flat-coloured frames: every row is stored as differences to the pixel on the left or
+// to the row above, whichever leaves more zeros, and runs of equal bytes are packed. Larger files than zlib on noisy pictures, no setup.
+var pp_v = []int{}       // code bits of a token (0..255 a byte, 256 + n a run of n bytes equal to the last one), lowest bit first
+var pp_n = []int{}       // how many bits
+var pp_crc = []int{}
+
+func pp_rev(v, n) (r) {
+    r = 0
+    i := 0
+    while i < n {
+        r = r * 2 + (v >> i) % 2
+        i = i + 1
+    }
+}
+
+// the fixed Huffman code of the deflate format (RFC 1951, 3.2.6)
+func pp_code(s) (v, n) {
+    n = 8
+    v = 48 + s
+    if s > 143 {
+        n = 9
+        v = 400 + s - 144
+    }
+    if s > 255 {
+        n = 7
+        v = s - 256
+    }
+    if s > 279 {
+        n = 8
+        v = 192 + s - 280
+    }
+    v = pp_rev(v, n)
+}
+
+func pp_init() {
+    v := make([]int, 515)
+    n := make([]int, 515)
+    i := 0
+    while i < 256 {
+        a, b := pp_code(i)
+        v[i] = a
+        n[i] = b
+        i = i + 1
+    }
+    // run lengths 3..258: a length code, its extra bits, then distance 1 (five zero bits)
+    base := 3
+    code := 257
+    while code < 285 {
+        extra := 0
+        if code > 264 { extra = (code - 261) / 4 }
+        a, b := pp_code(code)
+        k := 0
+        while k < (1 << extra) {
+            v[256 + base + k] = a + (k << b)
+            n[256 + base + k] = b + extra + 5
+            k = k + 1
+        }
+        base = base + (1 << extra)
+        code = code + 1
+    }
+    a, b := pp_code(285)
+    v[514] = a
+    n[514] = b + 5
+    c := make([]int, 256)
+    i = 0
+    while i < 256 {
+        x := i
+        k := 0
+        while k < 8 {
+            if x % 2 == 1 { x = 3988292384 ^ (x >> 1) } else { x = x >> 1 }
+            k = k + 1
+        }
+        c[i] = x
+        i = i + 1
+    }
+    pp_v = v
+    pp_n = n
+    pp_crc = c
+}
+
+func pp_put32(p, at, v) {
+    poke_u8(p, at, (v >> 24) & 255)
+    poke_u8(p, at + 1, (v >> 16) & 255)
+    poke_u8(p, at + 2, (v >> 8) & 255)
+    poke_u8(p, at + 3, v & 255)
+}
+
+// write a chunk's length, tag and checksum around `n` data bytes that are already at `at + 8`; returns where the next chunk starts
+func pp_chunk(p, at, tag, n) (next) {
+    pp_put32(p, at, n)
+    poke_bytes(p, at + 4, bytes(tag))
+    c := 4294967295
+    i := at + 4
+    while i < at + 8 + n {
+        c = pp_crc[(c ^ peek_u8(p, i)) & 255] ^ (c >> 8)
+        i = i + 1
+    }
+    pp_put32(p, at + 8 + n, c ^ 4294967295)
+    next = at + 12 + n
+}
+
+// a PNG file from w * h pixels 0xRRGGBB. Call pp_init() once before.
+func png_plain(w, h, px) (out) {
+    stride := w * 3 + 1
+    total := stride * h
+    raw := alloc(total)
+    s1 := 1
+    s2 := 0
+    y := 0
+    while y < h {
+        // which filter leaves more zero pixels in this row
+        o := y * w
+        left := 0
+        up := 0 - 1
+        if y > 0 {
+            up = 0
+            x := 1
+            while x < w {
+                c := px[o + x]
+                if c == px[o + x - 1] { left = left + 1 }
+                if c == px[o + x - w] { up = up + 1 }
+                x = x + 1
+            }
+        }
+        at := y * stride
+        ft := 1
+        if up > left { ft = 2 }
+        poke_u8(raw, at, ft)
+        s1 = s1 + ft
+        s2 = s2 + s1
+        at = at + 1
+        x := 0
+        while x < w {
+            c := px[o + x]
+            q := 0
+            if ft == 2 { q = px[o + x - w] } else if x > 0 { q = px[o + x - 1] }
+            r := ((c >> 16) - (q >> 16)) & 255
+            g := (((c >> 8) & 255) - ((q >> 8) & 255)) & 255
+            b := ((c & 255) - (q & 255)) & 255
+            poke_u8(raw, at, r)
+            poke_u8(raw, at + 1, g)
+            poke_u8(raw, at + 2, b)
+            at = at + 3
+            s1 = s1 + r
+            s2 = s2 + s1
+            s1 = s1 + g
+            s2 = s2 + s1
+            s1 = s1 + b
+            s2 = s2 + s1
+            x = x + 1
+        }
+        s1 = s1 % 65521
+        s2 = s2 % 65521
+        y = y + 1
+    }
+    // room: 9 bits for every byte, and the frame around it
+    p := alloc(total + total / 8 + 256)
+    poke_bytes(p, 0, from_hex("89504e470d0a1a0a"))
+    pp_put32(p, 16, w)
+    pp_put32(p, 20, h)
+    poke_u8(p, 24, 8)
+    poke_u8(p, 25, 2)
+    z0 := pp_chunk(p, 8, "IHDR", 13)
+    at := z0 + 8
+    poke_u8(p, at, 120)
+    poke_u8(p, at + 1, 1)
+    at = at + 2
+    acc := 3          // last block, fixed code
+    nb := 3
+    i := 0
+    prev := 0 - 1
+    while i < total {
+        c := peek_u8(raw, i)
+        tok := c
+        run := 1
+        if c == prev {
+            run = 0
+            while run < 258 && i + run < total && peek_u8(raw, i + run) == c { run = run + 1 }
+            if run < 3 { run = 1 } else { tok = 256 + run }
+        }
+        acc = acc + (pp_v[tok] << nb)
+        nb = nb + pp_n[tok]
+        while nb >= 8 {
+            poke_u8(p, at, acc & 255)
+            at = at + 1
+            acc = acc >> 8
+            nb = nb - 8
+        }
+        i = i + run
+        prev = c
+    }
+    // the end-of-block code is seven zero bits
+    nb = nb + 7
+    while nb > 0 {
+        poke_u8(p, at, acc & 255)
+        at = at + 1
+        acc = acc >> 8
+        nb = nb - 8
+    }
+    pp_put32(p, at, s2 * 65536 + s1)
+    at = pp_chunk(p, z0, "IDAT", at + 4 - z0 - 8)
+    at = pp_chunk(p, at, "IEND", 0)
+    out = ptr_bytes(p, at)
+    free(raw)
+    free(p)
+}

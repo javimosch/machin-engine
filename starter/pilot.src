@@ -1,0 +1,39 @@
+// The scripted pilot: it looks at the state and answers with an input word, like a player. It keeps nothing between steps.
+// The test plays the whole game with it, and the page has it as "demo".
+func pilot_word() (k) {
+    k = 0
+    // the nearest coin
+    best := 0 - 1
+    bd := 0
+    i := 0
+    while i < g_ne {
+        o := i * E_LEN()
+        if g_e[o] == COIN() && g_e[o + A()] == 0 {
+            d := iabs(g_e[o + EX()] - g_s[X()]) + iabs(g_e[o + EZ()] - g_s[Z()])
+            if best < 0 || d < bd {
+                best = o
+                bd = d
+            }
+        }
+        i = i + 1
+    }
+    if best < 0 { return }
+    dx := g_e[best + EX()] - g_s[X()]
+    dz := g_e[best + EZ()] - g_s[Z()]
+    if dx > 150 { k = k | K_RIGHT() }
+    if dx < 0 - 150 { k = k | K_LEFT() }
+    if dz > 150 { k = k | K_UP() }
+    if dz < 0 - 150 { k = k | K_DOWN() }
+    if g_s[GROUND()] == 0 { return }
+    // something solid just ahead: jump on it
+    ax := g_s[X()] + g_s[VX()] / 5
+    az := g_s[Z()] + g_s[VZ()] / 5
+    if top_at(ax, az, half(), 1000000) > g_s[Y()] { k = k | K_JUMP() }
+    // a rover is close: jump over it
+    i = 0
+    while i < g_ne {
+        o := i * E_LEN()
+        if g_e[o] == ROVER() && near(o, 1500, 550) == 1 { k = k | K_JUMP() }
+        i = i + 1
+    }
+}

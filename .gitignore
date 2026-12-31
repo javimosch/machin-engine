@@ -31,3 +31,5 @@ spikes/planet/*.exe
 planet.exe
 planet-app.exe
 *.pdb
+/starter/starter
+/starter/*.rr

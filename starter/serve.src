@@ -1,0 +1,231 @@
+// starter serve: the live game in a browser. This program runs the game and draws it; the page shows the pictures and sends the keys.
+//   GET /                          the page
+//   GET /v?id=N                    one endless answer of frames: "F <png bytes> <text>\n" and the PNG
+//   GET /i?id=N&n=COUNT&k=KEYS&ack=FRAME&demo=0|1&new=1     keys held now; ack: the last frame that arrived
+//   GET /rec                       the game so far as a recording (starter verify FILE)
+// Everyone on the page plays the same game: the keys of all viewers count together. A slow viewer gets fewer frames and holds up nobody.
+func VIEWERS() (v) { v = 4 }
+func V_ID() (v) { v = 0 }
+func V_CONN() (v) { v = 1 }       // -1: none
+func V_SENT() (v) { v = 2 }
+func V_ACK() (v) { v = 3 }
+func V_KEYS() (v) { v = 4 }       // held now
+func V_TAP() (v) { v = 5 }        // pressed since the last step, also when already let go
+func V_SEEN() (v) { v = 6 }       // ms of the last word from the page
+func V_N() (v) { v = 7 }          // count of that word: they may arrive out of order
+func V_LEN() (v) { v = 8 }
+var g_v = make([]int, 32)
+
+// the journal: one input word per step, three hours of them
+func J_MAX() (v) { v = 540000 }
+var g_jw = make([]int, 540000)
+var g_jn = 0
+var g_demo = 0
+
+func query(line, key, d) (v) {
+    v = d
+    k := index(line, "&" + key + "=")
+    if k < 0 { k = index(line, "?" + key + "=") }
+    if k >= 0 { v = parse_int(split(split(line[k + len(key) + 2:len(line)], "&")[0], " ")[0]) }
+}
+
+func reader(conn, ch) {
+    socket_timeout(conn, 5000)
+    // not split(read(conn), ..)[0]: a --safe build calls what is indexed twice
+    req := read(conn)
+    ch <- str(conn) + " " + split(req, "\n")[0]
+}
+
+func acceptor(server, ch) {
+    while true {
+        conn := accept(server)
+        if conn >= 0 { go reader(conn, ch) }
+    }
+}
+
+func ticker(ch) {
+    while true {
+        sleep(33)
+        ch <- "0 TICK"
+    }
+}
+
+func answer(conn, kind, body) {
+    write(conn, "HTTP/1.1 200 OK\r\nContent-Type: " + kind + "\r\nContent-Length: " + str(len(body)) + "\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n" + body)
+}
+
+func drop(o) {
+    if g_v[o + V_CONN()] >= 0 { close(g_v[o + V_CONN()]) }
+    g_v[o + V_CONN()] = 0 - 1
+    g_v[o + V_KEYS()] = 0
+    g_v[o + V_TAP()] = 0
+}
+
+// the place of viewer `id`, -1 when it has none
+func seat(id) (o) {
+    o = 0 - 1
+    i := 0
+    while i < VIEWERS() {
+        if g_v[i * V_LEN() + V_CONN()] >= 0 && g_v[i * V_LEN() + V_ID()] == id { o = i * V_LEN() }
+        i = i + 1
+    }
+}
+
+// a new stream: the same viewer again, a free place, or the place of whoever has been silent longest
+func sit(id, conn, now) {
+    o := seat(id)
+    if o < 0 {
+        o = 0
+        i := 0
+        while i < VIEWERS() {
+            q := i * V_LEN()
+            if g_v[o + V_CONN()] >= 0 && (g_v[q + V_CONN()] < 0 || g_v[q + V_SEEN()] < g_v[o + V_SEEN()]) { o = q }
+            i = i + 1
+        }
+    }
+    drop(o)
+    i := 0
+    while i < V_LEN() {
+        g_v[o + i] = 0
+        i = i + 1
+    }
+    g_v[o + V_ID()] = id
+    g_v[o + V_CONN()] = conn
+    g_v[o + V_SEEN()] = now
+    socket_timeout(conn, 2000)
+    write(conn, "HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nCache-Control: no-store\r\nX-Accel-Buffering: no\r\nConnection: close\r\n\r\n")
+}
+
+func new_game() {
+    sim_reset()
+    g_jn = 0
+}
+
+// one step of the live game, written into the journal
+func live_step() {
+    k := 0
+    i := 0
+    while i < VIEWERS() {
+        o := i * V_LEN()
+        k = k | g_v[o + V_KEYS()] | g_v[o + V_TAP()]
+        g_v[o + V_TAP()] = 0
+        i = i + 1
+    }
+    if g_demo == 1 { k = pilot_word() }
+    sim_step(k)
+    if g_jn < J_MAX() {
+        g_jw[g_jn] = k
+        g_jn = g_jn + 1
+    }
+}
+
+func recording_now() (s) {
+    // replay needs a checkpoint at the last recorded step: past the journal's end there is none
+    cks := []string{}
+    if g_jn > 0 && g_jn == g_s[TICK()] { cks = append(cks, "check " + str(g_jn - 1) + " " + sim_hash()) }
+    s = jn_text(rec_heads(), g_jw[0:g_jn], cks)
+}
+
+func send_frames(ms) {
+    note := ""
+    if g_demo == 1 { note = "DEMO" }
+    t := now_ms()
+    picture(note)
+    png := png_plain(W(), H(), g_fb.px)
+    ms = ms + now_ms() - t
+    head := "F " + str(len(png)) + " " + str(ms) + " ms, step " + str(g_s[TICK()]) + "\n"
+    i := 0
+    while i < VIEWERS() {
+        o := i * V_LEN()
+        c := g_v[o + V_CONN()]
+        // at most 8 frames on the way to a viewer
+        if c >= 0 && g_v[o + V_SENT()] - g_v[o + V_ACK()] < 8 {
+            if write(c, head) < 0 || write_bytes(c, png) < 0 { drop(o) } else { g_v[o + V_SENT()] = g_v[o + V_SENT()] + 1 }
+        }
+        i = i + 1
+    }
+}
+
+func keys_from(line, now) {
+    o := seat(query(line, "id", 0))
+    if o < 0 { return }
+    g_v[o + V_SEEN()] = now
+    ack := query(line, "ack", 0)
+    if ack > g_v[o + V_ACK()] && ack <= g_v[o + V_SENT()] { g_v[o + V_ACK()] = ack }
+    k := query(line, "k", 0) & K_ALL()
+    g_v[o + V_TAP()] = g_v[o + V_TAP()] | k
+    n := query(line, "n", 0)
+    if n > g_v[o + V_N()] {
+        g_v[o + V_N()] = n
+        g_v[o + V_KEYS()] = k
+    }
+    if query(line, "demo", 0 - 1) >= 0 { g_demo = query(line, "demo", 0) & 1 }
+    if query(line, "new", 0) == 1 { new_game() }
+}
+
+func serve(host, port) {
+    server := listen_on(host, port)
+    if server < 0 { cli_fail(95, "conflict", "cannot listen on " + host + ":" + str(port), "--port N") }
+    page := read_file("page.html")
+    if len(page) == 0 { cli_fail(92, "not_found", "cannot read page.html", "run it in the starter folder") }
+    i := 0
+    while i < VIEWERS() {
+        g_v[i * V_LEN() + V_CONN()] = 0 - 1
+        i = i + 1
+    }
+    new_game()
+    println("{\"ok\":true,\"serving\":\"http://" + host + ":" + str(port) + "/\"}")
+    flush()
+    ch := make(chan string)
+    go acceptor(server, ch)
+    go ticker(ch)
+    last := now_ms()
+    owed := 0
+    while true {
+        // everything made in here is freed at its end: state that stays lives in the fixed arrays above
+        arena {
+            msg := <-ch
+            sp := index(msg, " ")
+            conn := parse_int(msg[0:sp])
+            line := msg[sp + 1:len(msg)]
+            now := now_ms()
+            if line == "TICK" {
+                here := 0
+                j := 0
+                while j < VIEWERS() {
+                    o := j * V_LEN()
+                    // a page that has gone away without closing
+                    if g_v[o + V_CONN()] >= 0 && now - g_v[o + V_SEEN()] > 10000 { drop(o) }
+                    if g_v[o + V_CONN()] >= 0 { here = here + 1 }
+                    j = j + 1
+                }
+                // the fixed step: as many steps of 20 ms as time has passed, never more than a quarter second at once. Nobody watching: it waits
+                owed = owed + now - last
+                last = now
+                if owed > 250 { owed = 250 }
+                if here == 0 { owed = 0 }
+                if owed >= 20 {
+                    while owed >= 20 {
+                        owed = owed - 20
+                        live_step()
+                    }
+                    send_frames(now_ms() - now)
+                }
+            } else {
+                if index(line, "GET /v?") == 0 { sit(query(line, "id", 0), conn, now) } else {
+                    if index(line, "GET /i?") == 0 {
+                        keys_from(line, now)
+                        write(conn, "HTTP/1.1 204 No Content\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n")
+                    } else if index(line, "GET /rec ") == 0 {
+                        answer(conn, "text/plain", recording_now())
+                    } else if index(line, "GET / ") == 0 || index(line, "GET /?") == 0 {
+                        answer(conn, "text/html; charset=utf-8", page)
+                    } else {
+                        write(conn, "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+                    }
+                    close(conn)
+                }
+            }
+        }
+    }
+}

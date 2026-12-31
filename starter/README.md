@@ -6,8 +6,9 @@ renderer: no graphics card, no library, only `machin` and a C compiler.
 
     ./build.sh                       # -> ./starter, about 3 s
     ./starter serve                  # play: http://127.0.0.1:8830/   (arrows or WASD, space; a phone gets a stick and a button)
-    ./test.sh                        # about 20 s; the last line is "22 passed, 0 failed" (fewer without zig or Chrome)
+    ./test.sh                        # about 20 s; the last line is "23 passed, 0 failed" (fewer without zig or Chrome)
     ./build.sh web                   # -> web/index.html: the whole game in one page, no server (needs zig)
+    ./build.sh app                   # -> starter-app.exe: the game in a window of its own, for Windows (needs zig); copy scene.txt with it
     ./build.sh windows               # -> starter.exe, for Windows (needs zig); copy scene.txt and page.html with it
 
 Elsewhere on your disk: `cp -r starter ~/mygame && cd ~/mygame && ME=/path/to/machin-engine ./build.sh`.
@@ -22,6 +23,7 @@ The server listens on this computer only. For a phone in the same network: `./st
 | `live.src` | the live game: keys in, every step written down |
 | `page.html` | the page: buttons, keyboard, touch |
 | `serve.src` | `./starter serve`: the stream to that page, the keys back |
+| `app.src` | `./build.sh app`: the game in a Windows window; its first lines list the keys |
 | `web.src`, `web.js` | `./build.sh web`: the game inside that page |
 | `main.src` | the commands: `./starter help` |
 | `pinned.txt` | the hash of the pilot's game. After a change of the rules or of the scene: `./starter record -o run.rr`, put the new hash in |

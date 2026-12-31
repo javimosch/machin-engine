@@ -1,0 +1,137 @@
+// ./build.sh app: the game in a window of its own (Windows), drawn on the processor. Fixed steps of 20 ms, the same game as ./starter and the web page.
+// starter-app.exe [RECORDING] [--scene FILE]            play, or watch a recording
+// starter-app.exe --selftest OUT.rr [--scene FILE]      no keys: the pilot plays the whole game into the window, OUT.rr is its recording
+// Keys: arrows or WASD, space. Mouse: a click takes it, push it like a stick, left button jumps, Esc gives it back.
+// R new game, F1 the pilot plays, F5 save a recording, F9 replay the last one saved, H help
+var g_was = make([]int, 256)
+var g_mx = 0
+var g_my = 0
+var g_say = ""
+var g_saved = ""
+
+// a key that went down since the last look
+func hit(vk) (r) {
+    d := kd(vk)
+    r = d & (1 - g_was[vk])
+    g_was[vk] = d
+}
+
+func held_keys() (k) {
+    k = (kd(37) | kd(65)) * K_LEFT() + (kd(39) | kd(68)) * K_RIGHT() + (kd(38) | kd(87)) * K_UP() + (kd(40) | kd(83)) * K_DOWN() + kd(32) * K_JUMP()
+    if ps_captured() == 0 {
+        g_mx = 0
+        g_my = 0
+        return
+    }
+    g_mx = clampi(g_mx + ps_dx(), 0 - 90, 90)
+    g_my = clampi(g_my + ps_dy(), 0 - 90, 90)
+    if g_mx < 0 - 35 { k = k | K_LEFT() }
+    if g_mx > 35 { k = k | K_RIGHT() }
+    if g_my < 0 - 35 { k = k | K_UP() }
+    if g_my > 35 { k = k | K_DOWN() }
+    if kd(1) == 1 { k = k | K_JUMP() }
+}
+
+// the keys that act once
+func app_keys() {
+    if hit(82) == 1 {
+        new_game()
+        g_say = ""
+    }
+    if hit(112) == 1 { g_demo = 1 - g_demo }
+    if hit(27) == 1 { ps_capture(0) }
+    if hit(116) == 1 {
+        if len(g_play) > 0 || g_jn == 0 { g_say = "NOTHING NEW TO SAVE" } else {
+            name := "run-" + str(now_ms() / 1000) + ".rr"
+            if write_file(name, recording_now()) < 0 { g_say = "CANNOT WRITE " + to_upper(name) } else {
+                g_saved = name
+                g_say = "SAVED " + to_upper(name)
+            }
+        }
+    }
+    if hit(120) == 1 {
+        if g_saved == "" { g_say = "F5 FIRST" } else { g_say = to_upper(replay_load(read_file(g_saved))) }
+    }
+}
+
+func show(raw) {
+    i := 0
+    while i < W() * H() {
+        poke_i32(raw, i * 4, g_fb.px[i])
+        i = i + 1
+    }
+    ps_blit(raw, W(), H())
+}
+
+func selftest(raw, out) {
+    if out == "" { cli_fail(82, "missing_argument", "--selftest wants OUT.rr", "") }
+    g_demo = 1
+    while g_jn < 6000 && g_s[OVER()] == 0 && ps_poll() != 0 {
+        arena {
+            live_step(0)
+            picture("")
+            show(raw)
+        }
+    }
+    if write_file(out, recording_now()) < 0 { cli_fail(92, "not_writable", "cannot write " + out, "") }
+    println("{\"ok\":true,\"steps\":" + str(g_jn) + ",\"picture\":\"" + frame_hash(Canvas{W(), H(), g_fb.px}) + "\",\"hash\":\"" + sim_hash() + "\"}")
+}
+
+// a file that belongs beside the exe: a program started by dropping a file on it may run in another folder
+func beside(exe, name) (path) {
+    path = name
+    if len(read_file(name)) > 0 { return }
+    i := len(exe)
+    while i > 0 && exe[i - 1:i] != "\\" && exe[i - 1:i] != "/" { i = i - 1 }
+    if len(read_file(exe[0:i] + name)) > 0 { path = exe[0:i] + name }
+}
+
+func main() {
+    a := args()
+    err := scene_load(opt(a, "--scene", beside(a[0], "scene.txt")))
+    if err != "" { cli_fail(92, "bad_scene", err, "scene.txt belongs beside starter-app.exe, or --scene FILE") }
+    new_game()
+    if len(a) > 1 && a[1][0:1] != "-" {
+        text := read_file(a[1])
+        if len(text) == 0 { cli_fail(92, "not_found", "cannot read " + a[1], "") }
+        g_say = to_upper(replay_load(text))
+    }
+    if ps_open(W() * 3, H() * 3, "starter") == 0 { cli_fail(110, "internal", "no window", "") }
+    raw := alloc(W() * H() * 4)
+    if index(join(a, " "), "--selftest") >= 0 {
+        selftest(raw, opt(a, "--selftest", ""))
+        return
+    }
+    help := 1
+    tap := 0
+    owed := 0
+    last := now_ms()
+    while ps_poll() != 0 {
+        // not in the arena below: a saved name and a loaded recording stay
+        app_keys()
+        if hit(72) == 1 { help = 1 - help }
+        now := now_ms()
+        owed = owed + now - last
+        last = now
+        if owed > 250 { owed = 250 }
+        k := held_keys()
+        tap = tap | k
+        if owed >= 20 {
+            arena {
+                while owed >= 20 {
+                    owed = owed - 20
+                    live_step(k | tap)
+                    tap = 0
+                }
+                picture(live_note())
+                if help == 1 {
+                    text(8, H() - 26, "ARROWS OR WASD, SPACE   CLICK: MOUSE, ESC   R NEW GAME", 16777215, 1)
+                    text(8, H() - 14, "F1 PILOT   F5 SAVE   F9 REPLAY   H HIDE THIS", 16777215, 1)
+                }
+                if g_say != "" { text(8, H() - 40, g_say, 16765498, 1) }
+                show(raw)
+            }
+        }
+        ps_sleep(4)
+    }
+}

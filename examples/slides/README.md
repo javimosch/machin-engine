@@ -6,6 +6,7 @@ Edit `deck.txt`, check it, make one web page. Built from the same parts as [star
     ./slides check                   # {"ok":true,"slides":5}   or the line that is wrong, exit 85
     ./slides shot 3 -o a.png         # look at slide 3
     ./build.sh web                   # -> web/index.html: the talk in one page of about 100 KB (needs zig). Open it from the disk or send it
+    ./build.sh app                   # -> slides-app.exe: the talk in a Windows window; copy deck.txt with it (needs zig)
     ./test.sh                        # the last line ends with "0 failed"
 
 ## The text file
@@ -24,7 +25,7 @@ There are no picture files: a picture is made of boxes.
 
 ## Showing it
 Next: right, space, enter, page down, a click or tap, a swipe to the left. Back: left, page up, a tap on the left quarter, a swipe to the right. `F` is full screen.
-`index.html#3` opens slide 3.
+`index.html#3` opens slide 3. In the Windows window: the same keys, left button next, right button back.
 
 ## Changing how it looks
 `slides.src`: the colours are `PAPER`, `INK` and `ACCENT` at the top, the layout is `slide_draw`, the scene `scene_draw`.

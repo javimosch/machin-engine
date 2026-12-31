@@ -54,8 +54,9 @@ if command -v curl >/dev/null; then
 fi
 # the web build: the pilot plays the whole game inside the page, and the program here checks the recording it made
 B=""; for b in "$BROWSER" google-chrome chromium chromium-browser; do [ -n "$b" ] && command -v "$b" >/dev/null && { B=$b; break; }; done
-if ! command -v "${ZIG:-zig}" >/dev/null; then echo "skip web build (needs zig)"
+if ! command -v "${ZIG:-zig}" >/dev/null; then echo "skip web build, Windows window build (need zig)"
 else
+  OUT="$T/app.exe" code "the Windows window build" 0 ./build.sh app
   code "the web build" 0 ./build.sh web
   if [ -z "$B" ]; then echo "skip the game in a browser (no Chrome or Chromium found; set BROWSER=)"
   else

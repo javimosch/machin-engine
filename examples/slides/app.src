@@ -1,0 +1,64 @@
+// ./build.sh app: the talk in a window of its own (Windows). slides-app.exe [--deck FILE] | --selftest 1: the picture hash of every slide
+// Next: right, space, enter, page down, left button. Back: left, page up, right button. Home, End, Esc
+var g_was = make([]int, 256)
+func hit(vk) (r) {
+    d := kd(vk)
+    r = d & (1 - g_was[vk])
+    g_was[vk] = d
+}
+
+func show(raw) {
+    i := 0
+    while i < W() * H() {
+        poke_i32(raw, i * 4, g_px[i])
+        i = i + 1
+    }
+    ps_blit(raw, W(), H())
+}
+
+// a file that belongs beside the exe: a program started by dropping a file on it may run in another folder
+func beside(exe, name) (path) {
+    path = name
+    if len(read_file(name)) > 0 { return }
+    i := len(exe)
+    while i > 0 && exe[i - 1:i] != "\\" && exe[i - 1:i] != "/" { i = i - 1 }
+    if len(read_file(exe[0:i] + name)) > 0 { path = exe[0:i] + name }
+}
+
+func main() {
+    a := args()
+    file := opt(a, "--deck", beside(a[0], "deck.txt"))
+    text := read_file(file)
+    if len(text) == 0 { cli_fail(92, "not_found", "cannot read " + file, "deck.txt belongs beside slides-app.exe, or --deck FILE") }
+    err := deck_read(text)
+    if err != "" { cli_fail(85, "bad_deck", file + " " + err, "") }
+    if ps_open(W() * 2, H() * 2, "slides") == 0 { cli_fail(110, "internal", "no window", "") }
+    raw := alloc(W() * H() * 4)
+    if opt(a, "--selftest", "0") == "1" {
+        i := 0
+        while i < slides() && ps_poll() != 0 {
+            bad := slide_draw(i, 0)
+            show(raw)
+            println("slide " + str(i + 1) + " " + picture_hash())
+            i = i + 1
+        }
+        return
+    }
+    start := now_ms()
+    at := 0
+    while ps_poll() != 0 {
+        // the pointer stays free: a click only turns the page
+        if ps_captured() != 0 { ps_capture(0) }
+        by := hit(39) + hit(32) + hit(13) + hit(34) + hit(1) - hit(37) - hit(33) - hit(2)
+        if hit(36) == 1 { by = 0 - slides() }
+        if hit(35) == 1 { by = slides() }
+        if by != 0 { go_to(g_at + by) }
+        if g_at != at { start = now_ms() }
+        at = g_at
+        arena {
+            bad := slide_draw(g_at, (now_ms() - start) / 20)
+            show(raw)
+        }
+        ps_sleep(12)
+    }
+}

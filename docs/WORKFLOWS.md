@@ -83,24 +83,35 @@ Your own program: `starter/web.src` holds the functions the page calls (`export 
 Copy `starter.exe`, `scene.txt` and `page.html` into one folder on the Windows computer, start `starter.exe serve` there and open
 http://127.0.0.1:8830/. Every command works as on Linux, and `starter.exe verify run.rr` accepts a recording made on Linux.
 
-A program with its own window instead of a page, drawn on the processor; from the root of the clone:
+## 2b. Build a Windows program with a window
+Drawn on the processor, no graphics card, nothing to install; made on Linux.
 
-    $ ./build-planet.sh app
-    built planet-app.exe (windows)
+    $ cd starter && ./build.sh app
+    ...
+    built starter-app.exe (windows)
 
-One file, nothing to install; its keys are in the picture. To give your own game such a window, put `engine/winapp/winapp.src` in its list of files and
-call `ps_open`, `ps_poll`, `ps_blit` and `kd(key)`; `games/planet/app.src` is the example.
+Copy `starter-app.exe` and `scene.txt` into one folder on the Windows computer and double-click it. Arrows or WASD and space; a click gives it the mouse
+(push it like a stick, left button jumps, Esc gives it back); F1 lets the pilot play, F5 saves a recording, F9 replays it, H hides the help. It is the same
+game: drop a recording from `./starter`, from the web page or from another computer on the exe and it says `VERIFIED` and shows it. To check a build without
+anybody at the keyboard, in a command window there:
+
+    starter-app.exe --selftest out.rr
+    {"ok":true,"steps":468,"picture":"a47610dce9693f96","hash":"08fcba43"}
+
+The presentation of card 8 becomes such a program with `./build.sh app` in `examples/slides` (`slides-app.exe`, with `deck.txt` beside it), and the planet with
+`./build-planet.sh app` in the root of the clone. For your own game, `starter/app.src` is the example: `ps_open`, `ps_poll`, `ps_blit`, `kd(key)`.
 
 | It says | Do |
 | --- | --- |
 | `zig failed: exec: "zig": executable file not found in $PATH` | get zig from https://ziglang.org/download/ and put it on PATH |
+| the window closes at once | start it in a command window: it prints why. Mostly `cannot read scene.txt`: that file belongs beside the exe |
 | `fatal error: 'win_shim.h' file not found` in your own build | add `--cflags "-I/path/to/machin-engine/engine/winapp"`, or build in the root of the clone |
 
 ## 3. Run the tests
 
     $ starter/test.sh
     ...
-    22 passed, 0 failed
+    23 passed, 0 failed
 
 That one takes 20 s and is the one to run after every change of the starter. Without zig or without Chrome it says
 `skip` for the web page and passes fewer. The rest of the engine:

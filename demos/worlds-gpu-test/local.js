@@ -88,7 +88,7 @@ var LOCAL = (function () {
   }
   window.local = { state: S0, picture: picture, world: world, size: function () { return [wide, high]; }, card: card };
   window.addEventListener('DOMContentLoaded', function () { var go = function (id, what, v, text) { var b = document.getElementById(id); b.innerHTML = text; b.addEventListener('click', function () { var u = new URL(location.href); u.searchParams.set(what, v); location.href = u; }); };
-    var steps = [1, 2, 3, 4, 6, 8].filter(function (k) { return k <= Math.max(1, cores); }), i = steps.indexOf(Math.max(1, N)); if (typeof SPLATS === 'function') go('bcard', 'card', card ? 0 : 1, card ? 'DRAWN BY<br>CARD' : 'DRAWN BY<br>CPU'); if (card) { card.buttons(); document.getElementById('bsize').style.display = 'none'; } else ['blod', 'bscale', 'bcopy'].forEach(function (i) { var b = document.getElementById(i); if (b) b.style.display = 'none'; });
+    var steps = [1, 2, 3, 4, 6, 8].filter(function (k) { return k <= Math.max(1, cores); }), i = steps.indexOf(Math.max(1, N)); if (typeof SPLATS === 'function') go('bcard', 'card', card ? 0 : 1, card ? 'DRAWN BY<br>CARD' : 'DRAWN BY<br>CPU'); if (card) { card.buttons(); document.getElementById('bsize').style.display = 'none'; } else ['blod', 'bscale', 'bcopy', 'bbench'].forEach(function (i) { var b = document.getElementById(i); if (b) b.style.display = 'none'; });
     go('bsize', 'size', wide === 176 ? 352 : 176, wide === 176 ? 'SHARP<br>PICTURE' : 'FAST<br>PICTURE'); go('bcores', 'workers', steps[(i + 1) % steps.length], 'CORES<br>' + Math.max(1, N)); });
   return run;
 })();

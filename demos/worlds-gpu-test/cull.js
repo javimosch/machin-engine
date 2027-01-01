@@ -38,16 +38,16 @@ function CULL(PR) {
     var d0 = t.D - t.w, d1 = t.D + t.w; if (d0 < 1) return false; var h = t.run.h.g[t.a + 19] - hc, top = Math.max(slope(h, d0), slope(h, d1)); if (h < 0) { var d = Math.sqrt(-2 * PR * h); if (d > d0 && d < d1) top = Math.max(top, slope(h, d)); }
     var m = Math.atan2(t.z, t.x) * N / (2 * Math.PI), w = Math.asin(Math.min(1, t.w / t.D)) * N / (2 * Math.PI) + 0.01; for (var i = Math.floor(m - w), i1 = Math.floor(m + w); i <= i1; i++) if (H[((i % N) + N) % N] <= top + 1e-5) return false; return true;
   }
-  // the box in the earlier picture: was everything there nearer than the box begins? old.far: the furthest distance in every 16 x 16 points
+  // the box in the earlier picture: was everything there nearer than the box begins? old.far: the furthest distance in every 8 x 8 points
   function covered(t) {
     var G = t.run.h.g, a = t.a, o = t.run.o, c = old.cam, f = c.fwd, r = c.rgt, v = c.up, x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9, zn = 1e9, ox = o[0] + old.d[0], oy = o[1] + old.d[1], oz = o[2] + old.d[2];
     for (var i = 0; i < 8; i++) { var px = ox + G[a + (i & 1 ? 3 : 0)], py = oy + G[a + (i & 2 ? 4 : 1)], pz = oz + G[a + (i & 4 ? 5 : 2)], z = px * f[0] + py * f[1] + pz * f[2]; if (z < 0.5) return false; var x = (px * r[0] + py * r[1] + pz * r[2]) / z / c.th, y = -(px * v[0] + py * v[1] + pz * v[2]) / z / c.tv; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; if (z < zn) zn = z; }
-    x0 = (x0 + 1) * old.w / 32; x1 = (x1 + 1) * old.w / 32; y0 = (y0 + 1) * old.h / 32; y1 = (y1 + 1) * old.h / 32; if (old.turned && (x0 < 0 || y0 < 0 || x1 > old.w / 16 || y1 > old.h / 16)) return false;
+    x0 = (x0 + 1) * old.w / 16; x1 = (x1 + 1) * old.w / 16; y0 = (y0 + 1) * old.h / 16; y1 = (y1 + 1) * old.h / 16; if (old.turned && (x0 < 0 || y0 < 0 || x1 > old.w / 8 || y1 > old.h / 8)) return false;
     var at = function (x, y) { return old.far[Math.min(old.rows - 1, Math.max(0, y)) * old.row + Math.min(old.cols - 1, Math.max(0, x))]; };
     // a jump: that picture says nothing about this place
     if (old.move > 50) return false;
     // he has moved: what is near has shifted against what is behind it
-    if (old.move > 0) { var m = 0.5 + old.move * old.w / 32 / c.th / Math.max(0.5, Math.min(zn, at(Math.floor((x0 + x1) / 2), Math.floor((y0 + y1) / 2))) * 0.5); x0 -= m; x1 += m; y0 -= m; y1 += m; }
+    if (old.move > 0) { var m = 0.5 + old.move * old.w / 16 / c.th / Math.max(0.5, Math.min(zn, at(Math.floor((x0 + x1) / 2), Math.floor((y0 + y1) / 2))) * 0.5); x0 -= m; x1 += m; y0 -= m; y1 += m; }
     x0 = Math.max(0, Math.floor(x0)); y0 = Math.max(0, Math.floor(y0)); x1 = Math.min(old.cols - 1, Math.floor(x1)); y1 = Math.min(old.rows - 1, Math.floor(y1)); if (x0 > x1 || y0 > y1) return false;
     for (var j = y0; j <= y1; j++) for (var k = x0; k <= x1; k++) { var q = old.far[j * old.row + k]; if (!(q > 0 && q < zn)) return false; } return true;
   }

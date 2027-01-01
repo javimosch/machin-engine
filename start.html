@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Start with Machin Engine</title><meta name="description" content="Build and play the starter game of Machin Engine in a few commands."><link rel="stylesheet" href="style.css"><meta property="og:title" content="Start with Machin Engine"><meta property="og:description" content="Build and play the starter game of Machin Engine in a few commands."><meta property="og:type" content="website"><meta property="og:url" content="https://javimosch.github.io/machin-engine/start.html"><meta property="og:image" content="https://javimosch.github.io/machin-engine/img/dry-trees.jpg"><meta name="twitter:card" content="summary_large_image"></head><body>
+<nav><div class="in"><a href="index.html">Machin Engine</a><a href="demos/worlds/index.html">Worlds</a><a href="renderers.html">Renderers</a><a href="start.html" aria-current="page">Start</a><a href="https://github.com/javimosch/machin-engine">GitHub</a></div></nav>
+<main>
+<h1>Start</h1>
+<p>On Linux, with git and a C compiler. First let the doctor look at your computer: it changes nothing, and prints the command for whatever is missing, machin included.</p>
+<pre><code>git clone https://github.com/javimosch/machin-engine
+cd machin-engine
+tools/doctor.sh</code></pre>
+<h2>Play the starter</h2>
+<p>A small game to copy. No graphics card and no other library.</p>
+<pre><code>cd starter
+./build.sh
+./starter serve</code></pre>
+<p>Then open <code>http://127.0.0.1:8830/</code>. To make one web page that needs no server (the doctor tells you how to get zig, which this wants):</p>
+<pre><code>./build.sh web          # web/index.html</code></pre>
+<h2>Look at a planet</h2>
+<p>From the repo's folder. The build takes about half a minute and 6 GB of memory.</p>
+<pre><code>./build-planet.sh
+./planet planet-serve --worlds 1 --port 8881</code></pre>
+<p>Then open <code>http://127.0.0.1:8881/</code> for a whole planet, from space down to the grass, drawn by your processor.</p>
+<h2>Read on</h2>
+<ul><li><a href="https://github.com/javimosch/machin-engine/blob/main/starter/README.md">The starter</a>: how to make it your own game</li><li><a href="https://github.com/javimosch/machin-engine/blob/main/AGENTS.md">For agents</a>: how to work in this repo</li><li><a href="https://github.com/javimosch/machin-engine/blob/main/docs/WORKFLOWS.md">Step by step</a>: a page, a Windows program, a recording, a bug</li><li><a href="https://github.com/javimosch/machin-engine/blob/main/ENGINE.md">How the engine is put together</a></li></ul>
+</main>
+<footer><div class="in">Machin Engine, MIT licence.</div></footer>
+</body></html>

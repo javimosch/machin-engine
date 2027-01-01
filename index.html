@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Machin Engine</title><meta name="description" content="A deterministic game engine that draws with or without a graphics card, built so that AI agents can change a game cheaply."><link rel="stylesheet" href="style.css"><meta property="og:title" content="Machin Engine"><meta property="og:description" content="A deterministic game engine that draws with or without a graphics card, built so that AI agents can change a game cheaply."><meta property="og:type" content="website"><meta property="og:url" content="https://javimosch.github.io/machin-engine/"><meta property="og:image" content="https://javimosch.github.io/machin-engine/img/dry-trees.jpg"><meta name="twitter:card" content="summary_large_image"></head><body>
+<nav><div class="in"><a href="index.html" aria-current="page">Machin Engine</a><a href="demos/worlds/index.html">Worlds</a><a href="renderers.html">Renderers</a><a href="start.html">Start</a><a href="https://github.com/javimosch/machin-engine">GitHub</a></div></nav>
+<header class="hero"><img src="img/dry-trees.jpg" width="1600" height="900" alt="Umbrella trees with long shadows on dry grass, a low sun behind them"><div class="in"><h1>Machin Engine</h1><p>A game engine where the same input always gives the same game, with or without a graphics card.</p><a class="go" href="demos/worlds/index.html">Walk in its worlds</a><a class="go plain" href="start.html">Build it</a></div></header>
+<main>
+<h2>What it is for</h2>
+<p>AI agents write most of the changes here, so the engine is made for trying things quickly. The game runs without a picture and answers in text: what happened, at which step, and why. A recording of the keys plays back the same on another computer, and a test says at which step two runs part.</p>
+<p>It is written in <a href="https://github.com/javimosch/machin">machin</a>, a small language that compiles to one native program. The code is free to use under the MIT licence.</p>
+<h2>What you can run</h2>
+<dl>
+<dt>Starter</dt><dd>A small complete game to copy. Builds in seconds, needs no graphics card, runs in a window or as one web page.</dd>
+<dt>Planet</dt><dd>A whole planet of 6,371 km, from orbit down to the grass, drawn by the processor.</dd>
+<dt>Worlds</dt><dd>Earth, dry, ice, jungle and winter worlds, each made from a short text and a number. <a href="demos/worlds/index.html">Walk in them here</a>.</dd>
+<dt>Flight game</dt><dd>The main test bed: fly, land, get out, walk and fight, with physics by Jolt.</dd>
+<dt>Scenes</dt><dd>A short text file becomes a lit picture, ray traced with Vulkan.</dd>
+</dl>
+<h2>How it draws</h2>
+<video src="img/dive.mp4" poster="img/dive.jpg" width="1056" height="576" muted loop playsinline controls preload="none" aria-label="Ten seconds from space down to a river bank in a jungle"></video>
+<p class="by">From space to a river bank in ten seconds: the jungle planet, drawn by a processor with six threads, 20 pictures a second at 352x192.</p>
+<p>The processor can draw everything by itself; OpenGL and Vulkan are there when a card is. The <a href="renderers.html">list of renderers</a> says what is in the public repo today, what only works on our own machines, and what does not exist.</p>
+</main>
+<footer><div class="in">Machin Engine, MIT licence. Part of <a href="https://machin-games.intrane.fr/">Machin Games</a> and <a href="https://machin-technologies.intrane.fr/">Machin Technologies</a>. This site loads nothing from other sites and counts nobody.</div></footer>
+</body></html>

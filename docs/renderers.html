@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Renderers of Machin Engine</title><meta name="description" content="Which renderers Machin Engine has, and which it does not have yet."><link rel="stylesheet" href="style.css"></head><body>
+<nav><div class="in"><a href="index.html">Machin Engine</a><a href="demos/worlds/index.html">Worlds</a><a href="renderers.html" aria-current="page">Renderers</a><a href="start.html">Start</a><a href="https://github.com/javimosch/machin-engine">GitHub</a></div></nav>
+<main>
+<h1>Renderers</h1>
+<p>The default needs no graphics card. Everything else is optional. A script fills in the status by looking in the public repo.</p>
+<!--table-->
+<!--/table-->
+<h2>What the words mean</h2>
+<dl><dt>on main</dt><dd>In the public repo: you can build it.</dd><dt>local</dt><dd>It works on our own machines and is not in the public repo yet.</dd><dt>spike</dt><dd>A trial with one example. It may be dropped.</dd><dt>none</dt><dd>There is no code.</dd></dl>
+<h2>Good to know</h2>
+<p>All drawing is view only: what happens in the game does not depend on the renderer. The games do not all use all of them: the starter and the flight game are drawn by the software renderer, and the planet can use OpenGL. The walk on a patch of a world uses Vulkan, or WebGL2 in a page.</p>
+</main>
+<footer><div class="in">Machin Engine, MIT licence.</div></footer>
+</body></html>

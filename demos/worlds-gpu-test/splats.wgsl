@@ -32,16 +32,108 @@ fn splat(s: vec4u, o: vec2f) -> Splat {
 }
 // one triangle around the disc; the pixels outside are thrown away
 @vertex fn disc(@builtin(vertex_index) k: u32, @location(0) s: vec4u) -> Splat { return splat(s, array(vec2f(0.0, 2.0), vec2f(-1.7321, -1.0), vec2f(1.7321, -1.0))[k]); }
+// the same from a texture, a brick in a row, three corners of each splat after each other: many cards are slow with very small instances
+@group(2) @binding(0) var store: texture_2d<u32>;
+@vertex fn pulled(@builtin(vertex_index) k: u32) -> Splat { return splat(textureLoad(store, vec2u(k / 3u, u32(R.win.w)), 0), array(vec2f(0.0, 2.0), vec2f(-1.7321, -1.0), vec2f(1.7321, -1.0))[k % 3u]); }
 // six corners and nothing thrown away: the card may then skip hidden splats before it draws them
 @vertex fn six(@builtin(vertex_index) k: u32, @location(0) s: vec4u) -> Splat { return splat(s, array(vec2f(-1.05, 0.0), vec2f(-0.525, 0.909), vec2f(-0.525, -0.909), vec2f(0.525, 0.909), vec2f(0.525, -0.909), vec2f(1.05, 0.0))[k]); }
 @fragment fn keep(f: Splat) -> @location(0) vec4u { return f.id; }
+@fragment fn whole(f: Splat) -> @location(0) vec4u {
+  let q = f.at.xy - f.disc.xy;
+  if (dot(q, q) > f.disc.z * f.disc.z) { discard; }
+  return f.id;
+}
+fn mask(at: vec2f) -> f32 {
+  let b = array(0.0, 8.0, 2.0, 10.0, 12.0, 4.0, 14.0, 6.0, 3.0, 11.0, 1.0, 9.0, 15.0, 7.0, 13.0, 5.0);
+  return (b[(u32(at.y) & 3u) * 4u + (u32(at.x) & 3u)] + 0.5) / 16.0;
+}
 @fragment fn round(f: Splat) -> @location(0) vec4u {
   let q = f.at.xy - f.disc.xy;
   if (dot(q, q) > f.disc.z * f.disc.z) { discard; }
-  let b = array(0.0, 8.0, 2.0, 10.0, 12.0, 4.0, 14.0, 6.0, 3.0, 11.0, 1.0, 9.0, 15.0, 7.0, 13.0, 5.0);
-  let m = (b[(u32(f.at.y) & 3u) * 4u + (u32(f.at.x) & 3u)] + 0.5) / 16.0;
+  let m = mask(f.at.xy);
   if (m < R.win.x || m >= R.win.y) { discard; }
   return f.id;
+}
+
+// ---- what a game adds (scene.js): triangles and round billboards. They leave the same four numbers as a splat and the same depth, so the second
+// pass gives them the light and the air of the place, and they hide and are hidden point by point
+struct Thing { at: vec4f, x: vec4f, y: vec4f, z: vec4f }      // its middle seen from the eye, w: 1 = it shines by itself; its three axes, in metres
+@group(1) @binding(4) var<uniform> T: Thing;
+struct Skin { @builtin(position) at: vec4f, @location(0) p: vec3f, @location(1) n: vec3f, @location(2) c: vec4f, @location(3) @interpolate(flat, either) disc: vec3f }
+fn place(p: vec3f) -> vec4f { let z = dot(p, V.u[0].xyz); return vec4f(dot(p, V.u[1].xyz) / V.u[0].w, dot(p, V.u[2].xyz) / V.u[1].w, 0.05, z); }
+@vertex fn mesh(@location(0) p: vec3f, @location(1) n: vec3f, @location(2) c: vec4f) -> Skin {
+  var r: Skin;
+  r.p = T.at.xyz + T.x.xyz * p.x + T.y.xyz * p.y + T.z.xyz * p.z;
+  r.n = T.x.xyz * n.x + T.y.xyz * n.y + T.z.xyz * n.z;
+  r.c = c;
+  r.at = place(r.p);
+  return r;
+}
+@vertex fn dust(@builtin(vertex_index) k: u32, @location(0) s: vec4f, @location(1) c: vec4f) -> Skin {
+  var r: Skin;
+  r.p = T.at.xyz + T.x.xyz * s.x + T.y.xyz * s.y + T.z.xyz * s.z;
+  let m = place(r.p);
+  r.at = vec4f(2.0, 2.0, 2.0, 1.0);
+  if (m.w <= 0.05) { return r; }
+  let res = V.u[3].xy;
+  let mid = vec2f(1.0 + m.x / m.w, 1.0 - m.y / m.w) * 0.5 * res;
+  let rp = max(s.w * V.u[2].w / m.w, 0.71);
+  let q = (mid + array(vec2f(0.0, 2.0), vec2f(-1.7321, -1.0), vec2f(1.7321, -1.0))[k] * rp) / res * 2.0 - 1.0;
+  r.at = vec4f(q.x * m.w, -q.y * m.w, 0.05, m.w);
+  r.n = up0() - V.u[0].xyz * 0.7;
+  r.c = c;
+  r.disc = vec3f(mid, rp);
+  return r;
+}
+fn skin(f: Skin) -> vec4u {
+  let c = vec3u(sqrt(pow(f.c.rgb, vec3f(2.2)) * 0.5) * 1023.0 + 0.5);
+  let n = normalize(f.n);
+  var o = n.xy / (abs(n.x) + abs(n.y) + abs(n.z));
+  if (n.z < 0.0) { o = (1.0 - abs(o.yx)) * select(vec2f(-1.0), vec2f(1.0), o >= vec2f(0.0)); }
+  let q = vec2u(clamp(o * 127.5 + 128.0, vec2f(0.0), vec2f(255.0)));
+  var far = length(f.p);
+  if (V.g[0].x > HIGH) { far = length(f.p + up0() * g(1u)) - PR; }
+  return vec4u(c.x | (c.y << 10u) | (c.z << 20u), q.x | (q.y << 8u) | (255u << 16u) | (128u << 24u), bitcast<u32>(far), select(1u, 8u, T.at.w > 0.5));
+}
+@fragment fn solid(f: Skin) -> @location(0) vec4u { return skin(f); }
+// the colour's fourth number: how much of it there is, as a share of the points
+@fragment fn puff(f: Skin) -> @location(0) vec4u {
+  let q = (f.at.xy - f.disc.xy) / f.disc.z;
+  let r = dot(q, q);
+  if (r > 1.0 || mask(f.at.xy) >= f.c.a * (1.25 - r)) { discard; }
+  return skin(f);
+}
+
+// ---- a point of the first pass. A gap between splats is filled when there is something near on three sides, with the nearest of them
+fn closed(q: vec2i, res: vec2i) -> vec4u {
+  let s = textureLoad(ids, q, 0);
+  if (s.w != 0u) { return s; }
+  var found = 0;
+  var near = 1.0e30;
+  var t = s;
+  for (var i = 0; i < 4; i++) {
+    let way = array(vec2i(1, 0), vec2i(-1, 0), vec2i(0, 1), vec2i(0, -1))[i];
+    for (var j = 1; j <= i32(V.u[3].z); j++) {
+      let a = q + way * j;
+      if (any(a < vec2i(0)) || any(a >= res)) { break; }
+      let e = textureLoad(ids, a, 0);
+      if (e.w != 0u) { found++; if (bitcast<f32>(e.z) < near) { near = bitcast<f32>(e.z); t = e; } break; }
+    }
+  }
+  if (found >= 3) { return t; }
+  return s;
+}
+
+// ---- the furthest thing in every 16 x 16 points, for cull.js
+@fragment fn furthest(@builtin(position) at: vec4f) -> @location(0) vec4f {
+  let o = vec2i(at.xy) * 16;
+  let res = vec2i(V.u[3].xy);
+  var far = 0.0;
+  for (var y = 0; y < 16; y++) { for (var x = 0; x < 16; x++) {
+    let s = closed(min(o + vec2i(x, y), res - 1), res);
+    far = max(far, select(bitcast<f32>(s.z), 1.0e30, s.w == 0u));
+  } }
+  return vec4f(far, 0.0, 0.0, 1.0);
 }
 
 // ---- the second pass
@@ -139,6 +231,7 @@ fn clouds(d: vec3f, tlim: f32) -> vec2f {
 }
 fn over(c: vec3f, l: vec2f) -> vec3f { return c * (1.0 - l.x) + vec3f(l.y, l.y, l.y * 1.02) * l.x; }
 fn light(al: vec3f, kind: u32, n: vec3f, arrives: f32, ao: f32, d: vec3f, up: vec3f) -> vec3f {
+  if (kind == 7u) { return al; }
   let sd = sun();
   let su = dot(up, sd);
   let term = sst(-0.12, 0.12, su);
@@ -164,23 +257,7 @@ fn light(al: vec3f, kind: u32, n: vec3f, arrives: f32, ao: f32, d: vec3f, up: ve
 @fragment fn show(@builtin(position) at: vec4f) -> @location(0) vec4f {
   let q = vec2i(at.xy);
   let res = vec2i(V.u[3].xy);
-  var s = textureLoad(ids, q, 0);
-  if (s.w == 0u) {
-    // a gap between splats: filled when there is something near on three sides, with the nearest of them
-    var found = 0;
-    var near = 1.0e30;
-    var t = s;
-    for (var i = 0; i < 4; i++) {
-      let way = array(vec2i(1, 0), vec2i(-1, 0), vec2i(0, 1), vec2i(0, -1))[i];
-      for (var j = 1; j <= i32(V.u[3].z); j++) {
-        let a = q + way * j;
-        if (any(a < vec2i(0)) || any(a >= res)) { break; }
-        let e = textureLoad(ids, a, 0);
-        if (e.w != 0u) { found++; if (bitcast<f32>(e.z) < near) { near = bitcast<f32>(e.z); t = e; } break; }
-      }
-    }
-    if (found >= 3) { s = t; }
-  }
+  var s = closed(q, res);
   let e = at.xy / vec2f(res);
   let d = normalize(V.u[0].xyz + V.u[1].xyz * (e.x * 2.0 - 1.0) * V.u[0].w + V.u[2].xyz * (1.0 - e.y * 2.0) * V.u[1].w);
   var c: vec3f;

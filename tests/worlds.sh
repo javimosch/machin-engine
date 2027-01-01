@@ -6,7 +6,7 @@ cd "$(dirname "$0")/.."
 D=$(mktemp -d "${TMPDIR:-/tmp}/worlds.XXXXXX"); srv=; trap '[ -n "$srv" ] && kill $srv 2>/dev/null; rm -rf "$D"' EXIT; trap 'exit 1' TERM INT
 CORE="engine/06_util.src engine/10_png.src engine/20_soft.src engine/104_font.src engine/splat/00_base.src engine/splat/10_pool.src engine/splat/20_draw.src engine/splat/30_trace.src"
 P=games/planet
-machin encode $CORE $P/planet.src $P/chart.src $P/cube.src $P/trees.src $P/sun.src $P/worlds_hooks.src $P/worlds.src $P/rivers.src $P/walk.src $P/real.src $P/earth.src $P/serve.src $P/patch.src $P/cli.src > "$D/w.mfl" || exit 1
+machin encode $CORE $P/planet.src $P/chart.src $P/cube.src $P/trees.src $P/sun.src $P/worlds_hooks.src $P/worlds.src $P/rivers.src $P/walk.src $P/real.src $P/earth.src $P/seats.src $P/serve.src $P/patch.src $P/cli.src > "$D/w.mfl" || exit 1
 ok()  { echo "ok   $1" >> "$D/log"; }
 bad() { echo "FAIL $1" >> "$D/log"; }
 # two files with a global of the same name share it without a word from the compiler, and the shorter array is written past its end
@@ -19,7 +19,7 @@ else timeout 200 machin build "$D/w.mfl" -o "$D/fast" > "$D/b1" 2>&1; fi
 [ -x "$D/fast" ] || { echo "FAIL build"; cat "$D/b1"; exit 1; }
 # one build at a time: each needs 5 to 6 GB of memory
 timeout 200 machin build "$D/s.mfl" --safe -o "$D/safe" > "$D/b2" 2>&1 & sb=$!
-PINS="earth-1-0-420=08264f00e9936840 earth-7-3-260=58c845e21cf92de4 dry-1-0-420=b4b0ad623021b9eb ice-1-0-420=5062f8b8ddc890da jungle-1-6-150=42a7e4806f644bbd earth-1-0-9000000=b7235061c14b83ff"
+PINS="earth-1-0-420=e2adfd5bdb5e7eb7 earth-7-3-260=daabd6082e5bda1b dry-1-0-420=1591bbe0f15aab8e ice-1-0-420=05b94b8df0f3b3e0 jungle-1-6-150=ce70172f451fc277 earth-1-0-9000000=9b4dfe0ecd014b9a"
 hash() { grep -o 'hash=[0-9a-f]*' "$1" | cut -d= -f2; }
 shot() { pt=-9; [ "$6" = 9000000 ] && pt=-88; timeout 60 "$D/$1" orbit-view --threads $2 --world $3 --seed $4 --place $5 --alt $6 --pitch $pt -o "$D/$7.png" > "$D/$7" 2>&1; }
 one() { # kind seed place height pinned-hash

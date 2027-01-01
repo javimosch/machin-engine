@@ -1,0 +1,40 @@
+# blue-grey rock with frost in its cracks and snow on its ledges. Made for ME by hand, no pictures
+material stone
+tile 4.0
+depth 0.25
+wa = noise 4 5 0.6
+wb = noise 5 5 0.6
+k0 = bricks 3 10 0.05 0.35
+k = warp k0 wa wb 0.17
+kid = warp k0.id wa wb 0.17
+a = noise 5 7 0.62
+mid = noise 18 5 0.65
+fine = noise 80 4 0.68
+tone = mix a kid 0.45
+base = ramp tone #3c424b #495059 #575e68 #666d77 #767d87
+c0 = vary base fine 0.74 1.24
+n1 = noise 6 6 0.62
+e0 = sub n1 0.5
+e1 = sub 0.5 n1
+e = max e0 e1
+fr0 = step e 0.026 0.004
+fr = mul fr0 0.8
+c1 = over c0 #c9d4de fr
+s0 = mul mid 0.5
+s1 = mul a 0.5
+s2 = add s0 s1
+sn = step s2 0.56 0.64
+c2 = over c1 #e6ecf2 sn
+albedo c2
+h0 = mul k 0.16
+h1 = mul kid 0.28
+h2 = mul a 0.36
+h3 = mul mid 0.12
+h4 = mul sn 0.06
+h5 = add h0 h1
+h6 = add h2 h3
+h7 = add h5 h6
+h = add h7 h4
+height h
+rg = mix 0.90 0.70 sn
+rough rg

@@ -76,6 +76,26 @@ Chrome's own; leave it out for pages that are not yours):
 
 Your own program: `starter/web.src` holds the functions the page calls (`export func web_...`), `engine/web/web.js` starts the program, `engine/web/pack.sh` makes the one file.
 
+## 1c. Build the page with worlds to walk in
+Procedural worlds on a phone: a static folder, a list of worlds and places, thumbs or keys and mouse, drawn by the phone itself (WebGL2).
+
+    $ ./build-planet.sh && ./build-patch.sh
+    ...
+    $ ./build-patch-web.py worlds-page
+    7 programs of shaders
+    program built
+    .../worlds-page: 28 places, ... MB (page ... kB, a place ... MB, a world's ground ... MB)
+    $ python3 -m http.server 8000 --bind 127.0.0.1 --directory worlds-page
+
+Open http://127.0.0.1:8000/. For a phone: copy the folder to any https server; nothing runs there. Which worlds, places and seeds: `--worlds earth:120:32,my.world:1:1`
+([WORLDS.md](WORLDS.md)). The patches are kept in `worlds-page.work`. To check it: `tests/patch-web.sh` (headless Chrome, if there is one).
+
+| It says | Do |
+| --- | --- |
+| `no ground pictures in ...` | `./build-patch.sh` first, or PATCHDATA=its folder `<out>.d` |
+| `... holds something else` | OUT must be new, empty, or an older page of this kind |
+| the page says `Failed to fetch` | it was opened as a file: it wants a web server |
+
 ## 2. Build for the desktop (Windows, made on Linux)
 
     $ cd starter

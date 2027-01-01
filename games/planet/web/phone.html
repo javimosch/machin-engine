@@ -6,10 +6,11 @@
 <style>
 :root{--bg:#05070b;--fg:#e8f0fb;--acc:#58a6ff}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
-html,body{margin:0;height:100%;background:var(--bg);color:var(--fg);font:14px/1.4 system-ui,sans-serif;overflow:hidden;touch-action:none;user-select:none;-webkit-user-select:none}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--fg);font:14px/1.4 system-ui,sans-serif;overflow:hidden;overscroll-behavior:none;touch-action:none;user-select:none;-webkit-user-select:none}
 #view{position:fixed;inset:0;display:flex;align-items:center;justify-content:center}
 canvas{width:100vw;height:calc(100vw*192/352);max-height:100vh;max-width:calc(100vh*352/192);image-rendering:pixelated;background:#000}
 #hud{position:fixed;left:max(10px,env(safe-area-inset-left));top:max(8px,env(safe-area-inset-top));font:12px/1.4 ui-monospace,Menlo,monospace;text-shadow:0 1px 2px #000,0 0 5px #000;pointer-events:none;white-space:pre}
+#fps{position:fixed;left:50%;top:max(6px,env(safe-area-inset-top));transform:translateX(-50%);font:600 20px/1.2 ui-monospace,Menlo,monospace;text-shadow:0 1px 2px #000,0 0 5px #000;pointer-events:none}
 #credit{position:fixed;left:50%;bottom:max(4px,env(safe-area-inset-bottom));transform:translateX(-50%);font-size:9px;opacity:.6;text-shadow:0 1px 2px #000;pointer-events:none;text-align:center;width:96vw}
 #stick{position:fixed;left:max(24px,env(safe-area-inset-left));bottom:max(34px,env(safe-area-inset-bottom));width:130px;height:130px;border-radius:50%;border:2px solid rgba(255,255,255,.3);background:rgba(10,16,26,.35)}
 #knob{position:absolute;left:41px;top:41px;width:48px;height:48px;border-radius:50%;background:rgba(88,166,255,.6)}
@@ -23,13 +24,17 @@ body[data-mode=touch] #deskhelp{display:none}
 #deskhelp{position:fixed;left:50%;bottom:34px;transform:translateX(-50%);background:rgba(5,7,11,.7);padding:8px 14px;border-radius:10px;text-align:center;pointer-events:none;font-size:13px;line-height:1.6;transition:opacity 1s}
 #deskhelp kbd{background:rgba(255,255,255,.14);border:1px solid rgba(255,255,255,.3);border-radius:4px;padding:0 5px;font:inherit}
 body[data-mode=desktop] .btns{grid-template-columns:repeat(2,64px)}
+@media (max-height:400px){body[data-mode=touch] .btns{grid-template-columns:repeat(3,58px);gap:8px}body[data-mode=touch] .b{height:48px;font-size:16px}body[data-mode=touch] .b.w{height:42px;font-size:11px}}
+#wait{display:none;position:fixed;inset:0;z-index:9;background:#0b1016;color:#eef4fa;font:18px/1.5 system-ui,sans-serif;text-align:center;align-items:center;justify-content:center;flex-direction:column;gap:14px;padding:20px}#wait.on{display:flex}#wait b{font-size:26px}#wait a{color:#9fd0ff;padding:10px 16px;border:1px solid #9fd0ff88;border-radius:10px;text-decoration:none}
+body[data-seats] #bsun{display:none}
 #rot{display:none;position:fixed;inset:0;background:rgba(5,7,11,.92);align-items:center;justify-content:center;text-align:center;font-size:18px;z-index:9}
 @media (orientation:portrait){body[data-mode=touch] #rot{display:flex}}
 #tip{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);background:rgba(5,7,11,.72);padding:10px 16px;border-radius:12px;text-align:center;pointer-events:none;transition:opacity 1s}
 </style></head><body>
 <div id="view"><canvas id="c" width="352" height="192"></canvas></div>
-<div id="hud"></div>
+<div id="hud"></div><div id="fps"></div>
 <div id="tip">left stick moves &middot; drag the right side to look<br>&#9650; &#9660; change height &middot; RUN speeds up<br>start: orbit over the Alps &mdash; hold &#9660; to dive</div>
+<div id="wait" role="status"></div>
 <div id="rot">Turn the phone to landscape<br><small>(the picture is wide)</small></div>
 <div id="deskhelp"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> move &middot; <kbd>Space</kbd>/<kbd>C</kbd> up / down &middot; <kbd>Shift</kbd> run &middot; mouse: click the picture to look, <kbd>Esc</kbd> releases &middot; wheel = height &middot; <kbd>F</kbd> fade &middot; <kbd>H</kbd> hide this<span class="wonly"> &middot; sun: <kbd>J</kbd> earlier <kbd>L</kbd> later <kbd>K</kbd> moves / stands</span></div>
 <div id="stick"><div id="knob"></div></div>
@@ -50,7 +55,7 @@ var SID=Math.random().toString(36).slice(2,10), S={fw:0,sd:0,up:0,yw:0,pt:0,run:
 var sT=null, lT=null, lx=0, ly=0;
 function setKnob(dx,dy){var r=45,m=Math.hypot(dx,dy);if(m>r){dx*=r/m;dy*=r/m}knob.style.transform='translate('+dx+'px,'+dy+'px)';S.sd=Math.round(dx/r*100);S.fw=Math.round(-dy/r*100);}
 function fade(){document.getElementById('tip').style.opacity=0;var d=document.getElementById('deskhelp');if(d&&MODE==='desktop'&&!d.dataset.t){d.dataset.t=1;setTimeout(function(){d.style.opacity=0.0;},12000);}}
-stick.addEventListener('touchstart',function(e){e.preventDefault();sT=e.changedTouches[0].identifier;fade();upd(e.changedTouches[0]);},{passive:false});
+stick.addEventListener('touchstart',function(e){e.preventDefault();if(sT!==null)return;var t=e.targetTouches[0];sT=t.identifier;fade();upd(t);},{passive:false});
 function upd(t){var r=stick.getBoundingClientRect();setKnob(t.clientX-(r.left+r.width/2),t.clientY-(r.top+r.height/2));}
 document.addEventListener('touchmove',function(e){e.preventDefault();for(var i=0;i<e.changedTouches.length;i++){var t=e.changedTouches[i];
   if(t.identifier===sT)upd(t);
@@ -59,12 +64,15 @@ document.addEventListener('touchstart',function(e){for(var i=0;i<e.changedTouche
   if(lT===null&&t.target!==stick&&t.target!==knob&&!t.target.classList.contains('b')&&t.clientX>innerWidth*0.35){lT=t.identifier;lx=t.clientX;ly=t.clientY;fade();}}},{passive:false});
 function end(e){for(var i=0;i<e.changedTouches.length;i++){var t=e.changedTouches[i];if(t.identifier===sT){sT=null;setKnob(0,0);}if(t.identifier===lT)lT=null;}}
 document.addEventListener('touchend',end);document.addEventListener('touchcancel',end);
+// a finger lost without a word (a call, the app switcher) must not leave the walker running
+function letGo(){if(sT!==null){sT=null;setKnob(0,0);}lT=null;S.up=0;['bup','bdn'].forEach(function(i){document.getElementById(i).classList.remove('on');});}
+document.addEventListener('visibilitychange',function(){if(document.hidden)letGo();});addEventListener('blur',letGo);
 function hold(id,fn){var el=document.getElementById(id);var on=function(e){e.preventDefault();fade();fn(1);el.classList.add('on');};var off=function(e){e.preventDefault();fn(0);el.classList.remove('on');};
   el.addEventListener('touchstart',on,{passive:false});el.addEventListener('touchend',off,{passive:false});el.addEventListener('touchcancel',off,{passive:false});el.addEventListener('mousedown',on);el.addEventListener('mouseup',off);el.addEventListener('mouseleave',off);}
 hold('bup',function(v){S.up=v?100:0;});hold('bdn',function(v){S.up=v?-100:0;});
 document.getElementById('bgo').addEventListener('click',function(){S.go=2500;});document.addEventListener('keydown',function(e){if(e.code==='KeyB'&&!e.repeat&&!WORLDS)S.go=2500;});
 // procedural worlds: ?kind=earth|dry|ice|jungle&seed=N ; the buttons change them and the address, so a world can be shared as a link
-var WORLDS=!!document.body.dataset.worlds,KINDS=['','earth','dry','ice','jungle'],W={kind:1,seed:1,place:0,gnd:0};
+var WORLDS=!!document.body.dataset.worlds,KINDS=[''].concat((document.body.dataset.kinds||'earth,dry,ice,jungle').split(',')),W={kind:1,seed:1,place:0,gnd:0};
 if(WORLDS){document.title='Worlds';var wq=new URLSearchParams(location.search);W.kind=Math.max(1,KINDS.indexOf(wq.get('kind')||'earth'));W.seed=Math.min(999999,Math.max(0,parseInt(wq.get('seed'))||1));
   document.getElementById('tip').innerHTML='left stick moves &middot; drag the right side to look<br>&#9650; &#9660; change height &middot; RUN speeds up<br>NEXT PLACE: mountains, forest, coast, lake, dry land, snow, river<br>WORLD TYPE and NEW SEED make another planet';
   document.getElementById('deskhelp').innerHTML+='<br><kbd>P</kbd> next place &middot; <kbd>G</kbd> ground &middot; <kbd>T</kbd> world type &middot; <kbd>N</kbd> new seed &middot; <kbd>O</kbd> from space';
@@ -73,7 +81,7 @@ function setUrl(){var u=new URL(location.href);u.searchParams.set('kind',KINDS[W
 function press(id,key,fn){var el=document.getElementById(id);var f=function(e){if(e.cancelable)e.preventDefault();fade();fn();el.classList.add('on');setTimeout(function(){el.classList.remove('on');},200);};
   el.addEventListener('touchstart',f,{passive:false});el.addEventListener('mousedown',function(e){if(Date.now()-lastTouch>1000)f(e);});document.addEventListener('keydown',function(e){if(WORLDS&&e.code===key&&!e.repeat)f(e);});}
 press('bplace','KeyP',function(){W.place=(W.place+1)%7;S.go=W.place+1;});press('bgnd','KeyG',function(){W.gnd=1;});press('borb','KeyO',function(){S.go=90;});
-press('bkind','KeyT',function(){W.kind=W.kind%4+1;W.place=0;setUrl();});press('bseed','KeyN',function(){W.seed=1+Math.floor(Math.random()*9999);W.place=0;setUrl();});
+press('bkind','KeyT',function(){W.kind=W.kind%(KINDS.length-1)+1;W.place=0;setUrl();});press('bseed','KeyN',function(){W.seed=1+Math.floor(Math.random()*9999);W.place=0;setUrl();});
 // the sun: J earlier, L later (held), K lets it run, a day in 12 minutes. Whole minutes are sent, the rest waits
 var SUN={run:0,t:0,last:performance.now(),dn:{}};
 document.addEventListener('keydown',function(e){SUN.dn[e.code]=1;});document.addEventListener('keyup',function(e){SUN.dn[e.code]=0;});
@@ -106,7 +114,7 @@ function frame(){
   var q='/f?s='+SID+'&fw='+S.fw+'&sd='+S.sd+'&up='+S.up+'&yw='+S.yw+'&pt='+S.pt+'&run='+S.run+'&fade='+S.fade+wargs()+(WORLDS&&S.go?'&go='+S.go:'');if(WORLDS)S.go=0;S.yw=0;S.pt=0;
   fetch(q,{cache:'no-store'}).then(function(r){info=r.headers.get('X-Info')||'';return r.blob();}).then(function(b){return createImageBitmap(b);}).then(function(bm){
     cx.drawImage(bm,0,0);if(bm.close)bm.close();fc++;var n=performance.now();if(n-ft>1000){fps=fc*1000/(n-ft);fc=0;ft=n;}
-    var p=info.split('|');hud.textContent=wtext(p)+'height '+(p[0]||'')+'\n'+fps.toFixed(1)+' fps  server '+(p[1]||'?')+' ms';
+    var p=info.split('|');document.getElementById('fps').textContent=Math.round(fps)+' fps';hud.textContent=wtext(p)+'height '+(p[0]||'')+'\nserver '+(p[1]||'?')+' ms';
     busy=false;setTimeout(frame,Math.max(0,50-(n-t0)));
   }).catch(function(){busy=false;hud.textContent='server not reachable';setTimeout(frame,1000);});
 }
@@ -119,13 +127,27 @@ function sendInput(){if(!streamOK||inIn>5)return;kb();var q='/i?s='+SID+'&fw='+S
   fetch(q,{cache:'no-store'}).then(function(){inIn--;}).catch(function(){inIn--;});}
 setInterval(sendInput,100);
 function shown(){dfc++;var n=performance.now();if(n-dft>1000){dfps=dfc*1000/(n-dft);dfc=0;dft=n;}
-  var p=info.split('|');if(p.length>7&&!S.go)W.place=+p[7];hud.textContent=wtext(p)+'height '+(p[0]||'')+'\n'+dfps.toFixed(1)+' fps  server '+(p[1]||'?')+' ms'+((+p[3]>0)?'  lite '+p[3]:'');}
+  var p=info.split('|');if(p.length>7&&!S.go)W.place=+p[7];document.getElementById('fps').textContent=Math.round(dfps)+' fps';hud.textContent=wtext(p)+'height '+(p[0]||'')+'\nserver '+(p[1]||'?')+' ms'+((+p[3]>0)?'  lite '+p[3]:'');}
+// planet-serve --seats: ask for a seat, and wait in the line with a word about it; the demo without a server is a link away
+async function seat(){
+  var w=document.getElementById('wait'),had=seat.had;if(!document.body.dataset.seats)return;
+  for(;;){
+    var q=null;try{q=await (await fetch('/q?s='+SID,{cache:'no-store'})).json();}catch(e){}
+    if(q&&q.seat){w.classList.remove('on');seat.had=true;return;}
+    w.textContent='';var t=document.createElement('b'),p=document.createElement('div'),l=document.body.dataset.static;
+    t.textContent=!q?'The server does not answer':q.place<0?'Very many people are here':'You are number '+q.place+' in the line';
+    p.textContent=!q?'Trying again.':(had?'Your turn is over, others were waiting. ':'')+(q.seats>1?'All '+q.seats+' seats are':'The only seat is')+' taken. A turn is '+q.turn_min+' minutes when others wait. '+(q.place<0?'The line is full; this page keeps trying.':'Keep this page open: it starts by itself.');
+    w.append(t,p);if(l){var a=document.createElement('a');a.href=l;a.textContent='Walk in the worlds now, without waiting';w.append(a);}
+    w.classList.add('on');await new Promise(function(r){setTimeout(r,3000);});
+  }
+}
 async function streamLoop(){
   for(;;){
+    await seat();
     try{
       var r=await fetch('/v?s='+SID,{cache:'no-store'});
-      if(!r.body||!r.body.getReader)throw 'nostream';
-      streamOK=true;var rd=r.body.getReader(),buf=new Uint8Array(1<<20),len=0,busy=false,pend=null,dec=new TextDecoder();
+      if(r.status===403)throw 'noseat';if(!r.body||!r.body.getReader)throw 'nostream';
+      streamOK=true;nrecv=0;var rd=r.body.getReader(),buf=new Uint8Array(1<<20),len=0,busy=false,pend=null,dec=new TextDecoder();
       for(;;){
         var x=await rd.read();if(x.done)break;var v=x.value;
         if(len+v.length>buf.length){var nb=new Uint8Array(Math.max(buf.length*2,len+v.length));nb.set(buf.subarray(0,len));buf=nb;}

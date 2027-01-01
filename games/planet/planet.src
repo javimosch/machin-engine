@@ -162,8 +162,7 @@ func tau(o, d, ta, tb) (k) {
 // how far one sees through sea-level air (m)
 func HAZE() (r) {
     r = 30000.0
-    if g_wk[0] > 0 { r = 52000.0 }
-    if g_wk[0] == 4 { r = 36000.0 }
+    if g_wk[0] > 0 { r = wr(29) }
 }
 
 func sky_col(o, d, tmax) (c) {
@@ -189,9 +188,7 @@ func sky_col(o, d, tmax) (c) {
         blue := V3{0.28, 0.50, 0.95}
         warm := V3{1.0, 0.45, 0.18}
         // the air of the other worlds: dust, frost, damp
-        if g_wk[0] == 2 { blue = V3{0.80, 0.62, 0.48} }
-        if g_wk[0] == 3 { blue = V3{0.36, 0.52, 0.82} }
-        if g_wk[0] == 4 { blue = V3{0.32, 0.54, 0.80} }
+        if g_wk[0] > 0 { blue = wr3(26) }
         sc := cmix(blue, warm, glow * (1.0 - lit * 0.5))
         c = vmul(sc, e * (0.03 + 0.97 * lit) * 1.15)
         // forward scatter near the sun

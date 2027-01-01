@@ -1,0 +1,27 @@
+# pale sand with wind ripples, grit and bits of shell. Made for ME by hand, no pictures
+material stone
+tile 2.0
+depth 0.02
+wa = noise 3 4 0.55
+wb = noise 4 4 0.55
+r0 = bricks 1 14 0.02 0.98 0
+r1 = warp r0 wa wb 0.18
+soft = noise 5 5 0.55
+fine = noise 110 3 0.72
+weak = step soft 0.30 0.75
+rp = mul r1 weak
+base = ramp soft #a8946c #b8a47c #c6b38c #d2c19c
+c0 = vary base fine 0.86 1.12
+c1 = vary c0 rp 0.90 1.05
+grit = dots 230 0.36 0.12 3
+c2 = vary c1 grit 1.0 0.66
+sh = dots 60 0.30 0.05 6
+c3 = over c2 #e8e0cc sh
+albedo c3
+h0 = mul rp 0.50
+h1 = mul soft 0.25
+h2 = mul fine 0.12
+h3 = add h0 h1
+h = add h3 h2
+height h
+rough 0.95

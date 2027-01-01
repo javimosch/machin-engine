@@ -1,11 +1,22 @@
 surfaces surf.rgba 8
-program sky 336 1 0 full w=1
+skins skin.rgba @SKINS@
+program sky 496 1 0 full w=1
 sun 192 vec4 0
 eye 208 vec4 0
 r0 256 vec4 0
 r1 272 vec4 0
 r2 288 vec4 0
-program land 336 1 0 mesh w=4
+day 336 vec4 0
+low 352 vec4 0
+glow 368 vec4 0
+high 384 vec4 0
+halo 400 vec4 0
+under 416 vec4 0
+over 432 vec4 0
+stain 448 vec4 0
+dust 464 vec4 0
+mist 480 vec4 0
+program land 496 1 0 mesh w=4
 vp 0 mat4 0
 lvp 64 mat4 0
 lvn 128 mat4 0
@@ -14,7 +25,36 @@ eye 208 vec4 0
 off 224 vec4 0
 tint 304 vec4 0
 sc 320 float 0
-program thing 336 1 0 mesh w=2
+day 336 vec4 0
+low 352 vec4 0
+glow 368 vec4 0
+high 384 vec4 0
+halo 400 vec4 0
+under 416 vec4 0
+over 432 vec4 0
+stain 448 vec4 0
+dust 464 vec4 0
+mist 480 vec4 0
+program landclose 496 1 0 mesh w=4
+vp 0 mat4 0
+lvp 64 mat4 0
+lvn 128 mat4 0
+sun 192 vec4 0
+eye 208 vec4 0
+off 224 vec4 0
+tint 304 vec4 0
+sc 320 float 0
+day 336 vec4 0
+low 352 vec4 0
+glow 368 vec4 0
+high 384 vec4 0
+halo 400 vec4 0
+under 416 vec4 0
+over 432 vec4 0
+stain 448 vec4 0
+dust 464 vec4 0
+mist 480 vec4 0
+program thing 496 1 0 mesh w=2
 vp 0 mat4 0
 lvp 64 mat4 0
 lvn 128 mat4 0
@@ -25,13 +65,23 @@ r1 272 vec4 0
 r2 288 vec4 0
 tint 304 vec4 0
 sc 320 float 0
-program landdeep 336 1 0 mesh depth
+day 336 vec4 0
+low 352 vec4 0
+glow 368 vec4 0
+high 384 vec4 0
+halo 400 vec4 0
+under 416 vec4 0
+over 432 vec4 0
+stain 448 vec4 0
+dust 464 vec4 0
+mist 480 vec4 0
+program landdeep 496 1 0 mesh depth
 lvp 64 mat4 0
 lvn 128 mat4 0
 off 224 vec4 0
 tint 304 vec4 0
 sc 320 float 0
-program thingdeep 336 1 0 mesh depth
+program thingdeep 496 1 0 mesh depth
 lvp 64 mat4 0
 lvn 128 mat4 0
 eye 208 vec4 0
@@ -39,4 +89,26 @@ r0 256 vec4 0
 r1 272 vec4 0
 r2 288 vec4 0
 tint 304 vec4 0
+sc 320 float 0
+program many 496 1 0 mesh many w=2
+vp 0 mat4 0
+lvp 64 mat4 0
+lvn 128 mat4 0
+sun 192 vec4 0
+eye 208 vec4 0
+sc 320 float 0
+day 336 vec4 0
+low 352 vec4 0
+glow 368 vec4 0
+high 384 vec4 0
+halo 400 vec4 0
+under 416 vec4 0
+over 432 vec4 0
+stain 448 vec4 0
+dust 464 vec4 0
+mist 480 vec4 0
+program manydeep 496 1 0 mesh depth many
+lvp 64 mat4 0
+lvn 128 mat4 0
+eye 208 vec4 0
 sc 320 float 0

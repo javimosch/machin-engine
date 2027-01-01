@@ -1,0 +1,216 @@
+// ground-net, the comparison: the same tiles as ordinary pictures (colour and height, bend, horizon towards the sun, open sky for each material,
+// put together by the same rule), and how far each way is from the teacher.
+var gn_oc = []float{0.42, 0.26, 0.14}     // ochre
+var gn_no = []float{0.5, 0.5, 0.5, 0.0, 0.0, 0.8, 0.8}
+var gn_kd = []int{0, 0, 0, 1, 1, 2, 3}
+var gn_ka = []float{3.0, 2.0, 1.0, 1.0}
+func gn_more(r, k, x) { poke_f64(r, 64 + k * 8, peek_f64(r, 64 + k * 8) + x) }
+func gn_bake_rows(l, y, n, ch) {
+    m := gn_os[0]
+    many := 4                             // means of 4 x 4 places, fewer when the picture is fine
+    if m >= 512 { many = 2 }
+    r := alloc(256)
+    poke_f64(r, l * 8, 1.0)               // this material alone, no dust
+    poke_f64(r, 32, 0.0 - 99.0)
+    while y < m {
+        x := 0
+        while x < m {
+            i := 0
+            while i < 8 {
+                poke_f64(r, 64 + i * 8, 0.0)
+                i = i + 1
+            }
+            i = 0
+            while i < many * many {
+                u := (float(x) + (float(i % many) + 0.5) / float(many)) / float(m)
+                v := (float(y) + (float(i / many) + 0.5) / float(many)) / float(m)
+                h := gn_high(u, v, r, 0)
+                e := 0.00075
+                a := (gn_high(u - e, v, r, 0) - gn_high(u + e, v, r, 0)) / 0.003
+                b := (gn_high(u, v - e, r, 0) - gn_high(u, v + e, r, 0)) / 0.003
+                q := sqrt(1.0 + a * a + b * b)
+                gn_more(r, 0, gn_tap(l, u, v, 1) * 0.5)
+                gn_more(r, 1, gn_tap(l, u, v, 2) * 0.5)
+                gn_more(r, 2, gn_tap(l, u, v, 3) * 0.5)
+                gn_more(r, 3, h * 8.0 + 0.5)
+                gn_more(r, 4, a / q * 0.5 + 0.5)
+                gn_more(r, 5, b / q * 0.5 + 0.5)
+                gn_more(r, 6, gn_climb(u, v, r, h))
+                gn_more(r, 7, gn_open(u, v, r, h))
+                i = i + 1
+            }
+            i = 0
+            while i < 8 {
+                poke_u8(gn_o + ((l * m + y) * m + x) * 8, i, int(gn_lim(peek_f64(r, 64 + i * 8) / float(many * many), 0.0, 1.0) * 255.0 + 0.5))
+                i = i + 1
+            }
+            x = x + 1
+        }
+        y = y + n
+    }
+    free(r)
+    ch <- 1
+}
+func gn_bake(side, thr) {
+    gn_os[0] = side
+    if gn_o != 0 { free(gn_o) }
+    gn_o = alloc(side * side * 32)
+    ch := make(chan int)
+    l := 0
+    while l < 4 {
+        i := 0
+        while i < thr {
+            go gn_bake_rows(l, i, thr, ch)
+            i = i + 1
+        }
+        gn_wait(ch, thr)
+        l = l + 1
+    }
+}
+func gn_bit(l, u, v, k) (r) {
+    n := gn_os[0]
+    x := (u - floor(u)) * float(n) - 0.5 + float(n)
+    y := (v - floor(v)) * float(n) - 0.5 + float(n)
+    xi := int(x)
+    yi := int(y)
+    fx := x - float(xi)
+    fy := y - float(yi)
+    a := gn_o + (l * n + yi % n) * n * 8 + k
+    b := gn_o + (l * n + (yi + 1) % n) * n * 8 + k
+    x0 := xi % n * 8
+    x1 := (xi + 1) % n * 8
+    r = gn_mix(gn_mix(float(peek_u8(a, x0)), float(peek_u8(a, x1)), fx), gn_mix(float(peek_u8(b, x0)), float(peek_u8(b, x1)), fx), fy) / 255.0
+}
+// the ordinary ground's answer (what shaders/ordinary.glsl does)
+func gn_plain(u, v, c, o, r) {
+    top := 0.0 - 9.0
+    i := 0
+    while i < 4 {
+        w := 0.0 - 9.0
+        h := 0.0
+        p := peek_f64(c, i * 8)
+        if p >= 0.03 {
+            h = (gn_bit(i, u, v, 3) - 0.5) / 8.0
+            w = p + 12.0 * h
+            if w > top { top = w }
+        }
+        poke_f64(r, i * 8, w)
+        poke_f64(r, 32 + i * 8, h)
+        i = i + 1
+    }
+    s := 0.0
+    hh_ := 0.0
+    i = 0
+    while i < 4 {
+        x := gn_lim(peek_f64(r, i * 8) - top + 0.16, 0.0, 9.0)
+        poke_f64(r, i * 8, x)
+        s = s + x
+        hh_ = hh_ + x * peek_f64(r, 32 + i * 8)
+        i = i + 1
+    }
+    k := 0
+    while k < 8 {
+        q := 0.0
+        if k != 3 {
+            i = 0
+            while i < 4 {
+                if peek_f64(r, i * 8) > 0.0 { q = q + peek_f64(r, i * 8) / s * gn_bit(i, u, v, k) }
+                i = i + 1
+            }
+            j := k
+            if k > 3 { j = k - 1 }
+            poke_f64(o, j * 8, q)
+        }
+        k = k + 1
+    }
+    cover := 1.0 - gn_step(0.0 - 0.0015, 0.0025, hh_ / s - gn_dust(peek_f64(c, 32)))
+    k = 0
+    while k < 3 {
+        poke_f64(o, k * 8, gn_mix(peek_f64(o, k * 8), 0.5 * gn_dc[k], cover))
+        k = k + 1
+    }
+    poke_f64(o, 24, (peek_f64(o, 24) * 2.0 - 1.0) * (1.0 - cover))
+    poke_f64(o, 32, (peek_f64(o, 32) * 2.0 - 1.0) * (1.0 - cover))
+    poke_f64(o, 40, gn_shine(peek_f64(o, 40) * (1.0 - cover), peek_f64(c, 40)))
+    poke_f64(o, 48, gn_mix(peek_f64(o, 48), 1.0, cover))
+}
+// brightness on the screen of one colour under a low warm sun, 0..1
+func gn_seen(o, k, low) (r) {
+    x := peek_f64(o, 24)
+    y := peek_f64(o, 32)
+    n := x * sqrt(1.0 - low * low) + sqrt(gn_lim(1.0 - x * x - y * y, 0.0, 1.0)) * low
+    s := gn_lim(peek_f64(o, 40), 0.0, 1.0)
+    if n < 0.0 { n = 0.0 }
+    r = pow(1.0 - exp((0.0 - 1.05) * gn_lim(peek_f64(o, k * 8), 0.0, 1.0) * 2.0 * gn_oc[k] * (3.0 * n * s + 0.4 * gn_lim(peek_f64(o, 48), 0.0, 1.0))), 1.0 / 2.2)
+}
+// way 0: nothing but the mean, 1: ordinary, 2: the net. Sums of squares: colour, bend, sun, open, on the screen
+func gn_far(way, k, many, sum, ch) {
+    r := alloc(4096)
+    c := r
+    o := r + 64
+    b := r + 128
+    t := r + 192
+    y := r + 256
+    q := r + 512
+    i := 0
+    while i < many {
+        id := 900000000 + k * many + i
+        gn_scene(id, 1, 1000, c)
+        u := gn_h01(id, 2, 1010)
+        v := gn_h01(id, 3, 1010)
+        gn_teach(u, v, c, o, b)
+        if way == 0 {
+            j := 0
+            while j < 7 {
+                poke_f64(y, j * 8, gn_no[j])
+                j = j + 1
+            }
+        }
+        if way == 1 { gn_plain(u, v, c, y, b) }
+        if way == 2 {
+            gn_read(u, v, 0, q, t)
+            gn_ctx(c, q)
+            gn_run(q, r + 1024, r + 1536, y)
+        }
+        j := 0
+        while j < 7 {
+            d := peek_f64(y, j * 8) - peek_f64(o, j * 8)
+            a := gn_kd[j]
+            poke_f64(sum, (k * 8 + a) * 8, peek_f64(sum, (k * 8 + a) * 8) + d * d / gn_ka[a])
+            if j < 3 {
+                d = gn_seen(y, j, peek_f64(c, 40)) - gn_seen(o, j, peek_f64(c, 40))
+                poke_f64(sum, (k * 8 + 4) * 8, peek_f64(sum, (k * 8 + 4) * 8) + d * d / 3.0)
+            }
+            j = j + 1
+        }
+        i = i + 1
+    }
+    free(r)
+    ch <- 1
+}
+func gn_num(x) (s) {
+    v := int(x * 10000.0 + 0.5)
+    s = str(v / 10000) + "." + str(10000 + v % 10000)[1:5]
+}
+func gn_score(way, many) (s) {
+    sum := alloc(WORK() * 64)
+    ch := make(chan int)
+    k := 0
+    while k < WORK() {
+        go gn_far(way, k, many / WORK(), sum, ch)
+        k = k + 1
+    }
+    gn_wait(ch, WORK())
+    s = "{"
+    for j, n := range []string{"colour", "bend", "sun", "open", "screen"} {
+        q := 0.0
+        k = 0
+        while k < WORK() {
+            q = q + peek_f64(sum, (k * 8 + j) * 8)
+            k = k + 1
+        }
+        if j > 0 { s = s + "," }
+        s = s + "\"" + n + "\":" + gn_num(sqrt(q / float(many)))
+    }
+    s = s + "}"
+}

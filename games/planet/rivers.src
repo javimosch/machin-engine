@@ -6,6 +6,7 @@
 // The valley is cut into the land around that level: narrow banks, then a U that ends where the land is lower.
 func RCAP() (n) { n = 240000 }      // river pieces per world
 func RST() (n) { n = 13 }           // ints per piece: 9 points, 9 levels (16 bits, 0.1 m), 2 half widths (cm)
+func RFLOOR() (r) { r = 0.08 }      // how fast the bumps of a valley's floor grow away from its water
 func RREACH() (r) { r = 3500.0 }    // a valley is never wider, each side, in metres
 // per cell and slot: 1 + piece that starts here (20 bits), bit 20 = a piece starts in one of the 9 cells around
 var g_rvc = []int{}
@@ -477,6 +478,11 @@ func river_carve(u, foot, s) (r) {
         x := cap
         if foot < 300.0 { x = x + w * wn(u, PR() / 210.0, 40) * fmin((h - cap) * 0.12, 24.0) }
         h = fmin(h, x + w * (h - cap) * 0.12)
+        // its floor is not a table: swells and terraces that begin a little way from the water and grow to some metres; less where the cut is shallow
+        if foot < 200.0 {
+            b1 := fmin((xc - 12.0) * RFLOOR(), 11.0) * sstep(0.0, 12.0, s.h - cap)
+            if b1 > 0.0 { h = h + b1 * (wn(u, PR() / 130.0, 42) + 0.5 * wn(u, PR() / 47.0, 43) * fcl(94.0 / foot - 1.0, 0.0, 1.0) + 0.22 * wn(u, PR() / 15.0, 44) * fcl(30.0 / foot - 1.0, 0.0, 1.0)) }
+        }
     }
     h = fmax(h, fmin(flr, cap))
     r = WS{h, bank, s.mk}

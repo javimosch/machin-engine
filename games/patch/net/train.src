@@ -1,0 +1,507 @@
+// ground-net, the trainer: the teacher puts the four tiles together the slow way (stones of one between the plates of another, dust in the low
+// places, a walk towards the sun for every shadow); the student is a small picture of learned numbers and a net of two hidden layers that
+// gives the same answer from four reads of it. Sums, products and square roots only and always eight workers, so the same bits come out
+// on any x86-64 machine.
+func WORK() (n) { n = 8 }
+var gn_hid = []int{16}
+func HID() (n) { n = gn_hid[0] }          // width of both hidden layers
+func NLAT() (n) { n = 16 }                // learned numbers a point
+func NIN() (n) { n = NLAT() + 6 }         // and the parts of soil rock scree sand, dust, how high the sun stands over the ground
+func NOUT() (n) { n = 7 }                 // red green blue (share of the mean, / 2), bend along u and v, sun, open sky
+var gn_dx = []float{1.0, 0.7071, 0.0, -0.7071, -1.0, -0.7071, 0.0, 0.7071}
+var gn_dy = []float{0.0, 0.7071, 1.0, 0.7071, 0.0, -0.7071, -1.0, -0.7071}
+var gn_dc = []float{1.16, 1.08, 0.96}     // the dust's colour
+var gn_wt = []float{4.0, 4.0, 4.0, 1.5, 1.5, 1.0, 1.0}      // what an error in each answer weighs
+var gn_mt = []float{1.5, 1.0, 0.6, 4.0}   // and in each material: a small error is seen on smooth sand, not on scree
+var gn_side = []int{256, 0}               // the learned picture's side, points in it with its smaller sizes
+var gn_off = []int{}                      // where each size starts, in points
+var gn_leak = []float{0.125}
+var gn_lat = 0                            // learned numbers 0..1 (f64, NLAT() a point)
+var gn_net = 0                            // the net's numbers (f64)
+var gn_m = 0                              // Adam's two memories, learned numbers first, then the net
+var gn_v = 0
+var gn_g = []int{}                        // each worker's own sums
+var gn_f = []int{}                        // and which points of the picture it touched
+var gn_o = 0                              // the ordinary ground: 4 tiles x (red green blue height, bend u v, horizon, open)
+var gn_os = []int{0}
+
+func gn_nets() (n) { n = NIN() * HID() + HID() + HID() * HID() + HID() + HID() * NOUT() + NOUT() }
+
+// a number of tile l between its points; k: 0 height, 1 2 3 red green blue
+func gn_tap(l, u, v, k) (r) {
+    n := SIDE()
+    x := (u + 4.0) * float(n) - 0.5       // (u and v stay well above -4)
+    y := (v + 4.0) * float(n) - 0.5
+    xi := int(x)
+    yi := int(y)
+    fx := x - float(xi)
+    fy := y - float(yi)
+    m := n - 1
+    a := gn_t + (l * n + (yi & m)) * n * 16 + k * 4
+    b := gn_t + (l * n + ((yi + 1) & m)) * n * 16 + k * 4
+    x0 := (xi & m) * 16
+    x1 := ((xi + 1) & m) * 16
+    p := peek_f32(a, x0)
+    q := peek_f32(b, x0)
+    p = p + (peek_f32(a, x1) - p) * fx
+    q = q + (peek_f32(b, x1) - q) * fx
+    r = p + (q - p) * fy
+}
+// the height alone, from a table of its own: a shadow asks for dozens
+func gn_tall(l, u, v) (r) {
+    n := SIDE()
+    x := (u + 4.0) * float(n) - 0.5       // (u and v stay well above -4)
+    y := (v + 4.0) * float(n) - 0.5
+    xi := int(x)
+    yi := int(y)
+    fx := x - float(xi)
+    fy := y - float(yi)
+    m := n - 1
+    a := gn_h + (l * n + (yi & m)) * n * 4
+    b := gn_h + (l * n + ((yi + 1) & m)) * n * 4
+    x0 := (xi & m) * 4
+    x1 := ((xi + 1) & m) * 4
+    p := peek_f32(a, x0)
+    q := peek_f32(b, x0)
+    p = p + (peek_f32(a, x1) - p) * fx
+    q = q + (peek_f32(b, x1) - q) * fx
+    r = p + (q - p) * fy
+}
+func gn_dust(d) (h) { h = 0.0 - 0.022 + 0.034 * d }
+// c: six numbers, the parts of the four materials, dust, the sun. b (or 0): room for the four shares
+func gn_high(u, v, c, b) (h) {
+    top := 0.0 - 9.0
+    h0 := 0.0
+    h1 := 0.0
+    h2 := 0.0
+    h3 := 0.0
+    w0 := peek_f64(c, 0)
+    w1 := peek_f64(c, 8)
+    w2 := peek_f64(c, 16)
+    w3 := peek_f64(c, 24)
+    if w0 >= 0.03 {
+        h0 = gn_tall(0, u, v)
+        w0 = w0 + 12.0 * h0
+        if w0 > top { top = w0 }
+    } else { w0 = 0.0 - 9.0 }
+    if w1 >= 0.03 {
+        h1 = gn_tall(1, u, v)
+        w1 = w1 + 12.0 * h1
+        if w1 > top { top = w1 }
+    } else { w1 = 0.0 - 9.0 }
+    if w2 >= 0.03 {
+        h2 = gn_tall(2, u, v)
+        w2 = w2 + 12.0 * h2
+        if w2 > top { top = w2 }
+    } else { w2 = 0.0 - 9.0 }
+    if w3 >= 0.03 {
+        h3 = gn_tall(3, u, v)
+        w3 = w3 + 12.0 * h3
+        if w3 > top { top = w3 }
+    } else { w3 = 0.0 - 9.0 }
+    top = top - 0.16
+    w0 = w0 - top
+    if w0 < 0.0 { w0 = 0.0 }
+    w1 = w1 - top
+    if w1 < 0.0 { w1 = 0.0 }
+    w2 = w2 - top
+    if w2 < 0.0 { w2 = 0.0 }
+    w3 = w3 - top
+    if w3 < 0.0 { w3 = 0.0 }
+    s := 1.0 / (w0 + w1 + w2 + w3)
+    h = (w0 * h0 + w1 * h1 + w2 * h2 + w3 * h3) * s
+    if b != 0 {
+        poke_f64(b, 0, w0 * s)
+        poke_f64(b, 8, w1 * s)
+        poke_f64(b, 16, w2 * s)
+        poke_f64(b, 24, w3 * s)
+        poke_f64(b, 32, h)
+    }
+    d := gn_dust(peek_f64(c, 32))
+    if h < d { h = d }
+}
+// how much of the sun passes: the steepest climb towards it (+u) as the sine of an angle, softened
+func gn_shine(climb, low) (r) { r = gn_step(climb - 0.05, climb + 0.05, low) }
+func gn_climb(u, v, c, h) (t) {
+    t = 0.0
+    d := 0.0015
+    k := 0
+    while k < 20 {
+        a := (gn_high(u + d / WIDE(), v, c, 0) - h) / d
+        if a > t { t = a }
+        d = d * 1.27
+        k = k + 1
+    }
+    t = t / sqrt(1.0 + t * t)
+}
+func gn_open(u, v, c, h) (r) {
+    r = 0.0
+    i := 0
+    while i < 8 {
+        dx := gn_dx[i]
+        dy := gn_dy[i]
+        a := (gn_high(u + dx * 0.004, v + dy * 0.004, c, 0) - h) / 0.008
+        b := (gn_high(u + dx * 0.014, v + dy * 0.014, c, 0) - h) / 0.028
+        if b > a { a = b }
+        if a > 0.0 { r = r + a / sqrt(1.0 + a * a) }
+        i = i + 1
+    }
+    r = 1.0 - r / 8.0
+}
+// the teacher's answer: 7 numbers into o. b: room for 5
+func gn_teach(u, v, c, o, b) {
+    h := gn_high(u, v, c, b)
+    raw := peek_f64(b, 32)
+    d := gn_dust(peek_f64(c, 32))
+    cover := 1.0 - gn_step(0.0 - 0.0015, 0.0025, raw - d)
+    k := 0
+    while k < 3 {
+        s := 0.0
+        i := 0
+        while i < 4 {
+            w := peek_f64(b, i * 8)
+            if w > 0.0 { s = s + w * gn_tap(i, u, v, k + 1) }
+            i = i + 1
+        }
+        s = gn_mix(s, gn_dc[k], cover) * 0.5
+        if s > 1.0 { s = 1.0 }
+        poke_f64(o, k * 8, s)
+        k = k + 1
+    }
+    e := 0.00075                          // 1.5 mm
+    x := (gn_high(u - e, v, c, 0) - gn_high(u + e, v, c, 0)) / 0.003
+    y := (gn_high(u, v - e, c, 0) - gn_high(u, v + e, c, 0)) / 0.003
+    l := sqrt(1.0 + x * x + y * y)
+    poke_f64(o, 24, x / l)
+    poke_f64(o, 32, y / l)
+    poke_f64(o, 40, gn_shine(gn_climb(u, v, c, h), peek_f64(c, 40)))
+    poke_f64(o, 48, gn_open(u, v, c, h))
+}
+
+// ground as it occurs: one material, or two or three that meet, any dust, any sun
+func gn_scene(a, i, seed, c) {
+    k := gn_hash(a, i, seed) % 10         // soil and sand are most of it
+    if k < 4 { k = 0 } else if k < 6 { k = 1 } else if k < 8 { k = 2 } else { k = 3 }
+    j := 0
+    s := 0.0
+    while j < 4 {
+        x := gn_h01(a, i, seed + 1 + j)
+        x = x * x * x * 0.8
+        if j == k { x = 1.0 }
+        if x < 0.03 { x = 0.0 }
+        poke_f64(c, j * 8, x)
+        s = s + x
+        j = j + 1
+    }
+    j = 0
+    while j < 4 {
+        poke_f64(c, j * 8, peek_f64(c, j * 8) / s)
+        j = j + 1
+    }
+    poke_f64(c, 32, gn_h01(a, i, seed + 6))
+    poke_f64(c, 40, 0.05 + 0.9 * gn_h01(a, i, seed + 7))
+}
+
+func gn_sizes() {
+    n := gn_side[0]
+    gn_off = []int{}
+    at := 0
+    while n > 0 {
+        gn_off = append(gn_off, at)
+        at = at + n * n
+        n = n / 2
+    }
+    gn_side[1] = at
+}
+
+// the learned numbers at u v of size l, into q (inputs of the net); where they lie and with what weight into t
+func gn_read(u, v, l, q, t) {
+    n := gn_side[0] >> l
+    x := u * float(n) - 0.5
+    y := v * float(n) - 0.5
+    xf := floor(x)
+    yf := floor(y)
+    fx := x - xf
+    fy := y - yf
+    x0 := gn_wrap(int(xf), n)
+    y0 := gn_wrap(int(yf), n)
+    x1 := (x0 + 1) % n
+    y1 := (y0 + 1) % n
+    o := gn_off[l]
+    poke_i64(t, 0, (o + y0 * n + x0) * NLAT() * 8)
+    poke_i64(t, 8, (o + y0 * n + x1) * NLAT() * 8)
+    poke_i64(t, 16, (o + y1 * n + x0) * NLAT() * 8)
+    poke_i64(t, 24, (o + y1 * n + x1) * NLAT() * 8)
+    poke_f64(t, 32, (1.0 - fx) * (1.0 - fy))
+    poke_f64(t, 40, fx * (1.0 - fy))
+    poke_f64(t, 48, (1.0 - fx) * fy)
+    poke_f64(t, 56, fx * fy)
+    k := 0
+    while k < NLAT() {
+        s := 0.0
+        i := 0
+        while i < 4 {
+            s = s + peek_f64(t, 32 + i * 8) * peek_f64(gn_lat + peek_i64(t, i * 8), k * 8)
+            i = i + 1
+        }
+        poke_f64(q, k * 8, s * 4.0 - 2.0)
+        k = k + 1
+    }
+}
+func gn_ctx(c, q) {                       // the other six inputs
+    k := 0
+    while k < 6 {
+        poke_f64(q, (NLAT() + k) * 8, peek_f64(c, k * 8) * 2.0 - 1.0)
+        k = k + 1
+    }
+}
+// one layer: y = w x + b, then the bent line (last: straight). Returns where the next layer's numbers start
+func gn_layer(w, x, nx, y, ny, last) (next) {
+    leak := gn_leak[0]
+    j := 0
+    while j < ny {
+        s := peek_f64(w, (nx * ny + j) * 8)
+        r := w + j * nx * 8
+        i := 0
+        while i < nx {
+            s = s + peek_f64(r, i * 8) * peek_f64(x, i * 8)
+            i = i + 1
+        }
+        if last == 0 && s < 0.0 { s = s * leak }
+        poke_f64(y, j * 8, s)
+        j = j + 1
+    }
+    next = w + (nx * ny + ny) * 8
+}
+// back through it: e = error at y, into the sums g and, when f is not 0, the error at x
+func gn_back(w, g, x, nx, y, ny, e, f, last) {
+    leak := gn_leak[0]
+    if f != 0 {
+        i := 0
+        while i < nx {
+            poke_f64(f, i * 8, 0.0)
+            i = i + 1
+        }
+    }
+    j := 0
+    while j < ny {
+        d := peek_f64(e, j * 8)
+        if last == 0 && peek_f64(y, j * 8) < 0.0 { d = d * leak }
+        r := j * nx * 8
+        i := 0
+        while i < nx {
+            poke_f64(g + r, i * 8, peek_f64(g + r, i * 8) + d * peek_f64(x, i * 8))
+            if f != 0 { poke_f64(f, i * 8, peek_f64(f, i * 8) + d * peek_f64(w + r, i * 8)) }
+            i = i + 1
+        }
+        z := (nx * ny + j) * 8
+        poke_f64(g, z, peek_f64(g, z) + d)
+        j = j + 1
+    }
+}
+func gn_run(q, a, b, y) {
+    w := gn_layer(gn_net, q, NIN(), a, HID(), 0)
+    w = gn_layer(w, a, HID(), b, HID(), 0)
+    w = gn_layer(w, b, HID(), y, NOUT(), 1)
+}
+
+// worker k's share of one batch
+func gn_batch(k, step, many, ch) {
+    r := alloc(4096)
+    c := r
+    o := r + 64
+    b := r + 128
+    t := r + 192
+    y := r + 256
+    e := r + 320
+    q := r + 512
+    y1 := r + 1024
+    y2 := r + 1536
+    f := r + 2048
+    f2 := r + 2560
+    g := gn_g[k]
+    gw := g + gn_side[1] * NLAT() * 8
+    n1 := (NIN() * HID() + HID()) * 8
+    n2 := (HID() * HID() + HID()) * 8
+    i := 0
+    while i < many {
+        id := (step * WORK() + k) * many + i
+        gn_scene(id, 1, 1000, c)
+        u := gn_h01(id, 2, 1010)
+        v := gn_h01(id, 3, 1010)
+        // smaller sizes learn the mean of what they cover: the teacher is asked somewhere inside a point
+        l := 0
+        z := gn_h01(id, 4, 1010)
+        if z > 0.55 { l = 1 + int((z - 0.55) / 0.45 * 6.0) }
+        w := 0.0015
+        if l > 0 { w = float(1 << l) / float(gn_side[0]) }
+        du := (gn_h01(id, 5, 1010) - 0.5) * w
+        dv := (gn_h01(id, 6, 1010) - 0.5) * w
+        gn_teach(u + du, v + dv, c, o, b)
+        gn_read(u, v, l, q, t)
+        gn_ctx(c, q)
+        gn_run(q, y1, y2, y)
+        z = peek_f64(c, 0) * gn_mt[0] + peek_f64(c, 8) * gn_mt[1] + peek_f64(c, 16) * gn_mt[2] + peek_f64(c, 24) * gn_mt[3]
+        j := 0
+        while j < NOUT() {
+            poke_f64(e, j * 8, (peek_f64(y, j * 8) - peek_f64(o, j * 8)) * gn_wt[j] * z)
+            j = j + 1
+        }
+        gn_back(gn_net + n1 + n2, gw + n1 + n2, y2, HID(), y, NOUT(), e, f, 1)
+        gn_back(gn_net + n1, gw + n1, y1, HID(), y2, HID(), f, f2, 0)
+        gn_back(gn_net, gw, q, NIN(), y1, HID(), f2, f, 0)
+        j = 0
+        while j < 4 {
+            at := g + peek_i64(t, j * 8)
+            poke_u8(gn_f[k], peek_i64(t, j * 8) / (NLAT() * 8), 1)
+            s := peek_f64(t, 32 + j * 8) * 4.0
+            m := 0
+            while m < NLAT() {
+                poke_f64(at, m * 8, peek_f64(at, m * 8) + s * peek_f64(f, m * 8))
+                m = m + 1
+            }
+            j = j + 1
+        }
+        i = i + 1
+    }
+    free(r)
+    ch <- 1
+}
+// Adam's step for number i, whose error adds up to s
+func gn_adam(i, s, c1, c2) (d) {
+    m := peek_f64(gn_m, i * 8) * 0.9 + 0.1 * s
+    v := peek_f64(gn_v, i * 8) * 0.99 + 0.01 * s * s
+    poke_f64(gn_m, i * 8, m)
+    poke_f64(gn_v, i * 8, v)
+    d = (m / c1) / (sqrt(v / c2) + 0.0000001)
+}
+// the points a .. b of the picture that somebody touched; the workers' sums are added up in one order and cleared
+func gn_learn(a, b, rate, many, c1, c2, ch) {
+    p := a
+    while p < b {
+        hit := 0
+        k := 0
+        while k < WORK() {
+            if peek_u8(gn_f[k], p) != 0 { hit = hit | (1 << k) }
+            k = k + 1
+        }
+        if hit != 0 {
+            i := p * NLAT()
+            while i < (p + 1) * NLAT() {
+                s := 0.0
+                k = 0
+                while k < WORK() {
+                    if (hit >> k) & 1 == 1 {
+                        s = s + peek_f64(gn_g[k], i * 8)
+                        poke_f64(gn_g[k], i * 8, 0.0)
+                    }
+                    k = k + 1
+                }
+                // (few of the batch see a point: 2000 keeps the sum well above Adam's small number)
+                poke_f64(gn_lat, i * 8, gn_lim(peek_f64(gn_lat, i * 8) - rate * 2.0 * gn_adam(i, s * 2000.0 / float(many), c1, c2), 0.0, 1.0))
+                i = i + 1
+            }
+            k = 0
+            while k < WORK() {
+                poke_u8(gn_f[k], p, 0)
+                k = k + 1
+            }
+        }
+        p = p + 1
+    }
+    ch <- 1
+}
+func gn_learn_net(rate, many, c1, c2) {
+    nl := gn_side[1] * NLAT()
+    j := 0
+    while j < gn_nets() {
+        s := 0.0
+        k := 0
+        while k < WORK() {
+            s = s + peek_f64(gn_g[k], (nl + j) * 8)
+            poke_f64(gn_g[k], (nl + j) * 8, 0.0)
+            k = k + 1
+        }
+        poke_f64(gn_net, j * 8, peek_f64(gn_net, j * 8) - rate * gn_adam(nl + j, s / float(many), c1, c2))
+        j = j + 1
+    }
+}
+func gn_room() {
+    gn_sizes()
+    gn_lat = alloc(gn_side[1] * NLAT() * 8)
+    gn_net = alloc(gn_nets() * 8)
+}
+func gn_train(steps, batch, say) {
+    gn_room()
+    all := gn_side[1] * NLAT() + gn_nets()
+    gn_m = alloc(all * 8)
+    gn_v = alloc(all * 8)
+    k := 0
+    while k < WORK() {
+        gn_g = append(gn_g, alloc(all * 8))
+        gn_f = append(gn_f, alloc(gn_side[1]))
+        k = k + 1
+    }
+    i := 0
+    while i < gn_side[1] * NLAT() {
+        poke_f64(gn_lat, i * 8, 0.4 + 0.2 * gn_h01(i, 1, 2000))
+        i = i + 1
+    }
+    i = 0
+    while i < gn_nets() {
+        poke_f64(gn_net, i * 8, (gn_h01(i, 2, 2000) - 0.5) * 0.7)
+        i = i + 1
+    }
+    ch := make(chan int)
+    many := batch / WORK()
+    p1 := 1.0
+    p2 := 1.0
+    t0 := now_ms()
+    step := 0
+    while step < steps {
+        p1 = p1 * 0.9
+        p2 = p2 * 0.99
+        rate := 0.006 * (1.0 - 0.97 * float(step) / float(steps))
+        k = 0
+        while k < WORK() {
+            go gn_batch(k, step, many, ch)
+            k = k + 1
+        }
+        gn_wait(ch, WORK())
+        k = 0
+        while k < WORK() {
+            go gn_learn(gn_side[1] * k / WORK(), gn_side[1] * (k + 1) / WORK(), rate, batch, 1.0 - p1, 1.0 - p2, ch)
+            k = k + 1
+        }
+        gn_wait(ch, WORK())
+        gn_learn_net(rate, batch, 1.0 - p1, 1.0 - p2)
+        step = step + 1
+        if say == 1 && (step % 500 == 0 || step == 20) { eprintln("step " + str(step) + " " + str((now_ms() - t0) / 1000) + " s") }
+    }
+    // the smallest sizes: means of the last one that learned
+    l := 7
+    z := NLAT() * 8
+    while l < len(gn_off) {
+        n := gn_side[0] >> l
+        i = 0
+        while i < n * n * NLAT() {
+            y := i / NLAT() / n
+            x := i / NLAT() % n
+            q := gn_lat + (gn_off[l - 1] + y * 2 * n * 2 + x * 2) * z + i % NLAT() * 8
+            poke_f64(gn_lat, (gn_off[l] * NLAT() + i) * 8, (peek_f64(q, 0) + peek_f64(q, z) + peek_f64(q, n * 2 * z) + peek_f64(q, n * 2 * z + z)) * 0.25)
+            i = i + 1
+        }
+        l = l + 1
+    }
+    // from here on only what the files can hold
+    i = 0
+    while i < gn_side[1] * NLAT() {
+        poke_f64(gn_lat, i * 8, floor(peek_f64(gn_lat, i * 8) * 255.0 + 0.5) / 255.0)
+        i = i + 1
+    }
+    i = 0
+    while i < gn_nets() {
+        poke_f64(gn_net, i * 8, floor(peek_f64(gn_net, i * 8) * 10000.0 + 0.5) / 10000.0)
+        i = i + 1
+    }
+}

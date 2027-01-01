@@ -1,0 +1,67 @@
+// the patch viewer as a web page: page.js lays a patch into the folder /p, asks for a step and a picture, and draws them with engine/web
+extern "env" {
+  fn gp_begin() int
+  fn gp_end(string) int
+  fn gp_mesh_from(int, int) int
+  fn gp_meshes(int) int
+  fn gp_prog_id(string) int
+  fn gp_set(int, string, int, int) int
+  fn gp_pass(int) int
+  fn gp_draw(int, int) int
+  fn gp_draw_many(int, int, int, int) int
+  fn gp_surfaces(string) int
+  fn gp_width() int
+  fn gp_height() int
+  fn gp_clear(f64, f64, f64) int
+}
+var pg_at = []float{0.0, 0.0, 1.8, 0.0, 0.0, 0.0}           // x, z, eye over the ground, heading, pitch, how high he flies (0: on foot)
+
+export func page_open() {
+    p_least[0] = 0.42
+    land_open("p")
+    open_land_view()
+    pg_at[0] = 0.0
+    pg_at[1] = 0.0
+    pg_at[2] = EYE() + pg_at[5]
+    pg_at[3] = ld_head[0]
+    pg_at[4] = 0.0 - pg_at[5] * 0.25
+}
+export func page_look(x, y) {                                // hundredths of a degree
+    pg_at[3] = pg_at[3] - float(x) * 0.01
+    pg_at[4] = pg_at[4] + float(y) * 0.01
+    if pg_at[4] > 85.0 { pg_at[4] = 85.0 }
+    if pg_at[4] < 0.0 - 85.0 { pg_at[4] = 0.0 - 85.0 }
+}
+export func page_up(v) {                                     // metres
+    pg_at[5] = float(v)
+    pg_at[4] = 0.0 - pg_at[5] * 0.25
+}
+export func page_step(ms, ahead, side, fast) {               // ahead, side: -1000 to 1000
+    arena {
+        dt := float(ms) * 0.001
+        v := 2.2 * dt * 0.001
+        k := dt * 3.0
+        if k > 1.0 { k = 1.0 }
+        if fast == 1 { v = 7.0 * dt * 0.001 }
+        if pg_at[5] > 0.0 { v = v * 6.0 }
+        r := pg_at[3] * 0.017453292519943295
+        a := float(ahead) * v
+        b := float(side) * v
+        x := pg_at[0]
+        z := pg_at[1]
+        if ahead != 0 || side != 0 { x, z = land_walk(x, z, sin(r) * a - cos(r) * b, cos(r) * a + sin(r) * b, pg_at[2]) }
+        pg_at[0] = x
+        pg_at[1] = z
+        if pg_at[5] > 0.0 || pg_at[2] > EYE() + 0.01 { pg_at[2] = pg_at[2] + (EYE() + pg_at[5] - pg_at[2]) * k } else { pg_at[2] = land_eye(x, z, pg_at[2], dt) }
+    }
+}
+export func page_draw() {
+    arena {
+        look(pg_at[0], land_height(pg_at[0], pg_at[1]) + pg_at[2], pg_at[1], pg_at[3], pg_at[4])
+        frame_calls()
+    }
+}
+export func page_num(i) (n) {                                // thousandths; 6: shapes drawn
+    n = p_drawn[0]
+    if i < 6 { n = int(floor(pg_at[i] * 1000.0 + 0.5)) }
+}

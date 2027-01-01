@@ -1,0 +1,33 @@
+# a meadow's floor: short blades over moss and dark earth, some dry, a few fallen leaves. Made for ME by hand, no pictures
+material stone
+tile 2.0
+depth 0.05
+a = noise 4 6 0.6
+mid = noise 15 5 0.62
+fine = noise 70 4 0.7
+earth = ramp mid #33291a #453722 #57482c
+moss = ramp a #3a4a1c #4a5a22 #59682c
+mm = step a 0.30 0.48
+g0 = over earth moss mm
+g1 = vary g0 fine 0.72 1.25
+b1 = blades 20 9 0.95 0.10 0.96 1
+b2 = blades 15 8 1.25 0.10 0.92 2
+c1 = ramp b1.id #43571c #526824 #5f752b #6f7c34 #4b6020
+c2 = ramp b2.id #587029 #69802f #7b8b3c #8d8f4c #5f7a2a
+u1 = vary c1 b1.u 0.55 1.15
+u2 = vary c2 b2.u 0.60 1.20
+x1 = over g1 u1 b1.mask
+x2 = over x1 u2 b2.mask
+lf = scatter leaf 9 0.16 0.34 0.20 5
+lc = ramp lf.id #6b4a24 #80602e #5a4020 #8c7038
+x3 = over x2 lc lf.mask
+albedo x3
+h0 = mul a 0.25
+h1 = mul b1 0.35
+h2 = mul b2 0.42
+h3 = max h1 h2
+h4 = mul lf 0.45
+h5 = max h3 h4
+h = add h0 h5
+height h
+rough 0.95

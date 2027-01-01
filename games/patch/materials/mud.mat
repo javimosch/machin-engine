@@ -1,0 +1,46 @@
+# a jungle's floor: dark wet earth, roots across it, moss and rotting leaves. Made for ME by hand, no pictures
+material stone
+tile 2.5
+depth 0.07
+wa = noise 4 5 0.6
+wb = noise 5 5 0.6
+a = noise 4 6 0.6
+mid = noise 16 5 0.64
+fine = noise 75 4 0.7
+base = ramp a #2a1f12 #362818 #43321d #503d25
+c0 = vary base fine 0.75 1.25
+ms = step mid 0.46 0.62
+moss = ramp fine #26331a #313f1f #3d4a25
+c1 = over c0 moss ms
+b1 = blades 13 7 0.9 0.16 0.55 3
+bc = ramp b1.id #2c3f1b #374a20 #445627
+bu = vary bc b1.u 0.55 1.2
+c2 = over c1 bu b1.mask
+l1 = scatter leaf 9 0.75 0.62 0.34 1
+lc1 = ramp l1.id #4a3419 #5c4420 #3b2a15 #6e5428 #4c5a20
+ld1 = vary lc1 l1.rib 1.0 0.7
+c3 = over c2 ld1 l1.mask
+l2 = scatter leaf 7 0.45 0.66 0.30 2
+lc2 = ramp l2.id #6a4c22 #543a1c #7c6430 #42301a
+ld2 = vary lc2 l2.rib 1.0 0.7
+c4 = over c3 ld2 l2.mask
+n1 = noise 3 5 0.55
+e0 = sub n1 0.5
+e1 = sub 0.5 n1
+e = max e0 e1
+root = step e 0.030 0.006
+rc = ramp fine #3a2d1e #493a28 #574733
+c5 = over c4 rc root
+albedo c5
+h0 = mul a 0.25
+h1 = mul mid 0.12
+h2 = mul l1 0.25
+h3 = mul l2 0.30
+h4 = max h2 h3
+h5 = mul root 0.50
+h6 = max h4 h5
+h7 = add h0 h1
+h = add h7 h6
+height h
+r0 = mix 0.70 0.92 mid
+rough r0

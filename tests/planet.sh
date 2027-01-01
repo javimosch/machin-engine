@@ -3,10 +3,10 @@
 # usage: tests/planet.sh        (about 1 minute; opt-in, not part of tests/run.sh)
 cd "$(dirname "$0")/.."
 export PATH="$HOME/.local/bin:$PATH"
-TD="${TMPDIR:-/tmp}"
+TD=$(mktemp -d)      # its own: files of another user in /tmp would be used in silence
 pass=0; fail=0
 # results go to a log per group (groups run in parallel, at most four at a time), printed in order at the end
-G=0; L="$TD/pl_log.$$"; mkdir -p "$L"; trap 'rm -rf "$L"' EXIT
+G=0; L="$TD/pl_log.$$"; mkdir -p "$L"; trap 'rm -rf "$TD"' EXIT
 ok()  { echo "ok   $1" >> "$L/$G"; }
 bad() { echo "FAIL $1" >> "$L/$G"; }
 # a ./planet newer than every source is used as it is
@@ -65,7 +65,7 @@ R0=$(echo "$LK" | grep "frame 0 " | grep -o '[0-9]* kB' | cut -d' ' -f1); R4=$(e
 }
 # bounds-checked build: the Windows --safe build found an overflow and an out-of-range read that release builds hid
 g8() { G=8
-machin encode engine/06_util.src engine/10_png.src engine/20_soft.src engine/104_font.src engine/splat/00_base.src engine/splat/10_pool.src engine/splat/20_draw.src engine/splat/30_trace.src games/planet/planet.src games/planet/chart.src games/planet/cube.src games/planet/trees.src games/planet/sun.src games/planet/worlds_hooks.src games/planet/worlds.src games/planet/rivers.src games/planet/walk.src games/planet/real.src games/planet/earth.src games/planet/serve.src games/planet/patch.src games/planet/cli.src > $TD/pl_safe.mfl 2>/dev/null && machin build $TD/pl_safe.mfl --safe -o $TD/pl_safe >/dev/null 2>&1
+machin encode engine/06_util.src engine/10_png.src engine/20_soft.src engine/104_font.src engine/splat/00_base.src engine/splat/10_pool.src engine/splat/20_draw.src engine/splat/30_trace.src games/planet/planet.src games/planet/chart.src games/planet/cube.src games/planet/trees.src games/planet/sun.src games/planet/worlds_hooks.src games/planet/worlds.src games/planet/rivers.src games/planet/walk.src games/planet/real.src games/planet/earth.src games/planet/seats.src games/planet/serve.src games/planet/patch.src games/planet/cli.src > $TD/pl_safe.mfl 2>/dev/null && machin build $TD/pl_safe.mfl --safe -o $TD/pl_safe >/dev/null 2>&1
 [ -x $TD/pl_safe ] || { bad "bounds-checked build"; return; }
 SS=$($TD/pl_safe splat-shot --s 0.6 --threads 4 -o $TD/pl_ss.png 2>&1; $TD/pl_safe orbit-shot --s 0.6 --threads 4 -o $TD/pl_ss2.png 2>&1; $TD/pl_safe orbit-view --alt 60 --pitch -8 --yaw 30 --threads 4 -o $TD/pl_ss3.png 2>&1); echo "$SS" | grep -q "panic" && bad "bounds-checked run panicked: $SS" || ok "bounds-checked (--safe) chart and planet runs, 4 threads, no panic"
 }

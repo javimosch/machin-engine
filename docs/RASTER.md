@@ -19,7 +19,7 @@ A folder, given to `gp_open`:
 | --- | --- |
 | `shaders/uniforms.txt` | the programs, their kinds and their numbers |
 | `shaders/NAME.vert.spv`, `NAME.frag.spv` | one pair per program; `NAME.m.*` too for the FSR way |
-| `mesh/NAME.swm`, `mesh/NAME.tab` | shapes (`gp_mesh`; `gp_mesh_from(ptr, bytes)` takes the same bytes from memory) and rows of 8 numbers (`gp_table`) |
+| `mesh/NAME.swm`, `mesh/NAME.tab` | shapes (`gp_mesh`; `gp_mesh_from(ptr, bytes)` takes the same bytes from memory; `gp_meshes(keep)`, between two pictures, frees every shape after the first `keep` and gives their numbers out again; below 0 it only counts) and rows of 8 numbers (`gp_table`) |
 
 `shaders/uniforms.txt`, one program per line followed by one line per number. Names have at most 15 letters; blank lines and lines starting with `#` are comments; any other line that is not understood is an error, as is a number that does not lie wholly inside its program's block:
 
@@ -36,14 +36,38 @@ twice (now and one picture ago). The words:
 - how: `depth` (shadow maps only) `bake` (paints a sky) `atopen` (painted once by `gp_open`) `glow` (blended, leaves depth)
   `cull` `nocolor`
 - `bones`: its vertex shader reads the bones given by `gp_bones` (below)
+- `many`: its vertex shader takes each thing's own numbers from the rows of `gp_draw_many` (below); only for a `mesh`
 - `w=N`: how long it takes to build against the others; the slowest are built first.
 
 Single lines: `font FILE.ttf` (letters; needs a build with `STB=`), `surfaces FILE LAYERS` (square RGBA8 layers, one file,
-binding 7), `more FILE` (a second such file, at binding 9), `data FILE` (32-bit words, a read-only storage buffer at binding 8 for fragment shaders; read again by
+binding 7), `skins FILE LAYERS` (a second such array of its own size, binding 11, there only when asked for), `more FILE` (a second such file, at binding 9), `data FILE` (32-bit words, a read-only storage buffer at binding 8 for fragment shaders; read again by
 `gp_reload`), `grid X Y` (the grid's size, default 150 190).
+In both picture files a layer may be followed by its own smaller sizes, down to one point; without them they are made as means.
 
 Bindings, set 0: 0 the program's numbers, 1 the sky, 2 the small (moving) shadow map, 3 the large (still) one, 4 and 5 the
-second sky and shadows (`gp_second`), 6 the letter sheet, 7 the surfaces, 8 the data, 9 the more data, 10 the bones (vertex shaders of programs with the word `bones`).
+second sky and shadows (`gp_second`), 6 the letter sheet, 7 the surfaces, 8 the data, 9 the more data, 10 the bones (vertex shaders of programs with the word `bones`),
+11 the skins.
+
+## Ground that is made while one goes over it
+`gp_mesh_put(mesh, ptr, bytes)` gives a shape other points, as many as it has (24 bytes each); its triangles stay. The points are copied, kept until the next
+`gp_begin` and brought in by that picture's own commands, so no frame is waited for. At most 16 shapes a picture. 0 taken, -1 no such shape or another size, -2 no room.
+`gp_range(a, b)` gives what is drawn next a part of the depth: near things in 0 to 0.5 and far ones in 0.5 to 1, each with a matrix of its own, put a pebble and a planet into one picture.
+
+## Many of a shape in one call
+`gp_draw_many(prog, mesh, ptr, n)` draws a shape n times: n rows of 16 floats, whatever the shader makes of them (say three rows of place, turn and size, and a tint). In any pass, shadows too:
+
+```
+program many 336 1 0 mesh many
+```
+```glsl
+layout(location = 5) in vec4 r0; layout(location = 6) in vec4 r1; layout(location = 7) in vec4 r2; layout(location = 8) in vec4 tint;
+```
+
+The program's other numbers (`gp_set`) are the same for all of them. The rows are copied. 0: drawn; -1: no such shape, or a program without the word; -2: no room, nothing drawn (40,000 rows a picture, all passes together). `gp_draw` refuses such a program.
+With MOTION 1 a `.m` shader gets the rows of now only: right for things that stand still, not for herds. Without the word nothing is made; with it: 5 MB. Used in `games/patch/view.src`.
+
+## Other surfaces while running
+`gp_surfaces("a.rgba b.rgba")` changes the pictures of the `surfaces` line between two pictures: files of the pack, put one after the other, the same number of layers. -1: one is missing, nothing changes.
 
 ## Bones
 A skinned shape's bones do not have to fit the 1600 bytes. A `mesh` program with the word `bones` reads up to **128**, 48 bytes each, from a buffer of their own:

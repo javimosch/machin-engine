@@ -1,0 +1,35 @@
+# dark weathered rock under moss. Made for ME by hand, no pictures
+material stone
+tile 4.0
+depth 0.25
+wa = noise 4 5 0.6
+wb = noise 5 5 0.6
+k0 = bricks 3 10 0.05 0.35
+k = warp k0 wa wb 0.18
+kid = warp k0.id wa wb 0.18
+a = noise 5 7 0.62
+mid = noise 18 5 0.65
+fine = noise 80 4 0.68
+tone = mix a kid 0.45
+base = ramp tone #2f2d26 #3d3a31 #4a463a #585343
+c0 = vary base fine 0.72 1.26
+mo0 = noise 6 6 0.66
+mo1 = mul k 0.25
+mo2 = add mo0 mo1
+mo = step mo2 0.58 0.74
+mc = ramp fine #28351a #34421f #414f27
+c1 = over c0 mc mo
+joint = step k 0.0 0.5
+c2 = vary c1 joint 0.55 1.0
+albedo c2
+h0 = mul k 0.20
+h1 = mul kid 0.25
+h2 = mul a 0.36
+h3 = mul mid 0.10
+h4 = mul mo 0.06
+h5 = add h0 h1
+h6 = add h2 h3
+h7 = add h5 h6
+h = add h7 h4
+height h
+rough 0.88

@@ -1,0 +1,28 @@
+# settled snow: soft drifts, a fine crust, wind marks. Made for ME by hand, no pictures
+material stone
+tile 3.0
+depth 0.05
+wa = noise 3 4 0.55
+wb = noise 4 4 0.55
+a = noise 3 5 0.52
+r0 = bricks 1 9 0.02 0.98 0
+r1 = warp r0 wa wb 0.24
+weak = step wa 0.42 0.70
+rp = mul r1 weak
+mid = noise 14 5 0.6
+fine = noise 130 3 0.72
+base = ramp a #c9d3df #d8e0e9 #e5ebf1 #f0f4f7
+c0 = vary base fine 0.93 1.05
+c1 = vary c0 mid 0.95 1.03
+sp = dots 220 0.30 0.10 3
+c2 = vary c1 sp 1.0 1.08
+albedo c2
+h0 = mul a 0.55
+h1 = mul rp 0.22
+h2 = mul mid 0.14
+h3 = mul fine 0.05
+h4 = add h0 h1
+h5 = add h2 h3
+h = add h4 h5
+height h
+rough 0.72

@@ -51,6 +51,8 @@ refused 'program abcdefghijklmno12 16 1 0 full'
 refused 'a_number_with_a_long_name 0 vec3 0'
 refused 'gird 10 10'
 refused 'program text2 16 1 0 text' 'px 0 vec2 0'
+# many of a shape in one call: only for a mesh
+refused 'program herd 16 1 0 full many'
 # a number must lie inside its program's block, or setting it would write past it
 refused 'program none 0 1 0 full'
 refused 'program neg -16 1 0 full'

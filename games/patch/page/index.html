@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no"><meta name="color-scheme" content="dark"><title>Worlds to walk in</title>
+<style>
+  :root { --ink: #f3efe6; --dim: #b9b2a3; --bar: #1b1a17d9; --line: #ffffff2e; --on: #e0a64a }
+  * { box-sizing: border-box } html, body { margin: 0; height: 100%; overflow: hidden; overscroll-behavior: none; background: #23211d; color: var(--ink); font: 16px/1.35 system-ui, sans-serif; -webkit-user-select: none; user-select: none }
+  canvas { position: fixed; inset: 0; width: 100%; height: 100%; touch-action: none; display: block }
+  #bar { position: fixed; left: 0; right: 0; top: 0; display: flex; flex-wrap: wrap; gap: 8px; padding: calc(8px + env(safe-area-inset-top, 0px)) calc(10px + env(safe-area-inset-right, 0px)) 8px calc(10px + env(safe-area-inset-left, 0px)); pointer-events: none }
+  select, button { pointer-events: auto; min-height: 44px; padding: 0 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--bar); color: var(--ink); font: inherit } button[aria-pressed=true] { border-color: var(--on); color: var(--on) } :focus-visible { outline: 2px solid var(--on); outline-offset: 2px }
+  #say { position: fixed; left: 50%; bottom: calc(22px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%); max-width: 92vw; padding: 8px 14px; border-radius: 8px; background: var(--bar); color: var(--dim); text-align: center; pointer-events: none } #say:empty { display: none }
+  #ring { position: fixed; width: 120px; height: 120px; margin: -60px 0 0 -60px; border: 2px solid var(--line); border-radius: 50%; pointer-events: none; opacity: 0 } #knob { position: absolute; left: 35px; top: 35px; width: 46px; height: 46px; border-radius: 50%; background: #ffffff55 }
+</style></head><body>
+<canvas id="c" aria-label="The world, seen by the walker"></canvas>
+<div id="bar"><select id="world" aria-label="World"></select><select id="place" aria-label="Place"></select><button id="up" aria-pressed="false">From above</button></div>
+<div id="ring"><div id="knob"></div></div><div id="say" role="status">Loading</div>
+<script type="module" src="page.js"></script></body></html>

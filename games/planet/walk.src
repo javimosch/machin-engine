@@ -117,6 +117,37 @@ func walk_to(u, v, h) (r) {
     }
 }
 
+// the nearest dry spot to u, within reach metres, where the ground inside r differs by no more than `most` metres: to land, to build. If there is
+// none, the evenest. rise: by how much it differs; below 0: no dry spot at all (then b is u). The same question gives the same spot
+func world_even(u, reach, r, most) (b, rise) {
+    b = u
+    rise = 0.0 - 1.0
+    q := 0
+    n := clampi(int(reach * reach / (r * r)) + 1, 1, 4000)
+    while q < n {
+        // a sunflower's order: from near to far, evenly spread
+        c := step_dir(u, float(q) * 2.399963, reach * sqrt(float(q) / float(n)))
+        q = q + 1
+        lo := 1.0e9
+        hi := 0.0 - 1.0e9
+        k := 0
+        while k < 61 && (rise < 0.0 || hi - lo < rise) {
+            d := c
+            if k > 0 { d = step_dir(c, float(k) * 0.5235988 + 0.26 * float((k + 11) / 12), r * float((72 - k) / 12) / 5.0) }
+            s := world_at(d, 1.0)
+            if s.w != 0 || s.h <= 0.5 { k = 100 }
+            lo = fmin(lo, s.h)
+            hi = fmax(hi, s.h)
+            k = k + 1
+        }
+        if k == 61 && (rise < 0.0 || hi - lo < rise) {
+            b = c
+            rise = hi - lo
+            if rise <= most { return }
+        }
+    }
+}
+
 // the height of the eye after dt seconds at u: on foot it goes to eye height on land, down into the water, unless the visitor is changing it (upv)
 func walk_eye(u, h, upv, dt) (r) {
     r = h

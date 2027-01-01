@@ -1,0 +1,116 @@
+// seats: how many may watch planet-serve at once, and the line of those who wait (planet-serve --seats N --turn MINUTES).
+// A page asks for a seat every few seconds and says who it is; who stops asking loses the place in the line, who stops playing loses the seat.
+// A turn ends only when somebody waits. Nothing here touches the net or the clock: the time comes in as milliseconds (tests/seats.sh).
+var st_n = []int{0}                       // seats given out, 0: no limit
+var st_turn = []int{300000}               // ms a seat is kept when others wait
+var st_id = []string{}                    // who sits, "" nobody
+var st_at = []int{}                       // since when, last heard, last did something: three a seat
+var st_line = []string{}                  // who waits, the first first
+var st_heard = []int{}
+var st_len = []int{0}
+
+func ST_LINE() (n) { n = 40 }             // no more wait; the page then shows the way to the demo without a server
+func ST_GONE() (ms) { ms = 20000 }        // silent that long: the seat is free
+func ST_LEFT() (ms) { ms = 12000 }        // silent that long: out of the line
+func ST_IDLE() (ms) { ms = 60000 }        // nothing touched that long: the seat goes to who waits
+
+func seats_init(n, turn) {
+    st_n[0] = n
+    st_turn[0] = turn
+    st_id = make([]string, 8)
+    st_at = make([]int, 24)
+    st_line = make([]string, ST_LINE())
+    st_heard = make([]int, ST_LINE())
+    st_len[0] = 0
+}
+func seat_of(id) (k) {
+    k = 0 - 1
+    i := 0
+    while i < st_n[0] {
+        if len(id) > 0 && st_id[i] == id { k = i }
+        i = i + 1
+    }
+}
+func seats_free() (n) {
+    n = 0
+    i := 0
+    while i < st_n[0] {
+        if len(st_id[i]) == 0 { n = n + 1 }
+        i = i + 1
+    }
+}
+func line_out(i) {
+    while i < st_len[0] - 1 {
+        st_line[i] = st_line[i + 1]
+        st_heard[i] = st_heard[i + 1]
+        i = i + 1
+    }
+    st_len[0] = st_len[0] - 1
+    st_line[st_len[0]] = ""
+}
+// the silent lose their place; then, one for each who waits without a free seat, those whose turn is over or who do nothing: the longest there first
+func seats_tidy(now) {
+    i := 0
+    while i < st_n[0] {
+        if len(st_id[i]) > 0 && now - st_at[i * 3 + 1] > ST_GONE() { st_id[i] = "" }
+        i = i + 1
+    }
+    i = 0
+    while i < st_len[0] { if now - st_heard[i] > ST_LEFT() { line_out(i) } else { i = i + 1 } }
+    want := st_len[0] - seats_free()
+    while want > 0 {
+        k := 0 - 1
+        i = 0
+        while i < st_n[0] {
+            if len(st_id[i]) > 0 && (now - st_at[i * 3] > st_turn[0] || now - st_at[i * 3 + 2] > ST_IDLE()) { if k < 0 || st_at[i * 3] < st_at[k * 3] { k = i } }
+            i = i + 1
+        }
+        if k >= 0 { st_id[k] = "" }
+        want = want - 1
+        if k < 0 { want = 0 }
+    }
+}
+// somebody asks: 0 has a seat, 1.. the place in the line, -1 the line is full (or no name)
+func seat_ask(id, now) (at) {
+    at = 0 - 1
+    seats_tidy(now)
+    k := seat_of(id)
+    i := 0
+    while i < st_len[0] {
+        if st_line[i] == id { at = i }
+        i = i + 1
+    }
+    if k >= 0 {
+        st_at[k * 3 + 1] = now
+        at = 0
+    } else if len(id) > 0 && len(id) <= 40 {
+        if at < 0 && st_len[0] < ST_LINE() {
+            at = st_len[0]
+            st_line[at] = id
+            st_len[0] = at + 1
+        }
+        if at >= 0 {
+            st_heard[at] = now
+            if at < seats_free() {
+                line_out(at)
+                i = 0
+                while i < st_n[0] && len(st_id[i]) > 0 { i = i + 1 }
+                st_id[i] = id
+                st_at[i * 3] = now
+                st_at[i * 3 + 1] = now
+                st_at[i * 3 + 2] = now
+                at = 0
+            } else { at = at + 1 }
+        }
+    }
+}
+// a page with a seat was heard; did: it moved, looked or went somewhere. 0: it has no seat
+func seat_heard(id, now, did) (ok) {
+    k := seat_of(id)
+    ok = 0
+    if k >= 0 {
+        ok = 1
+        st_at[k * 3 + 1] = now
+        if did { st_at[k * 3 + 2] = now }
+    }
+}

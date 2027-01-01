@@ -49,3 +49,6 @@ play-trace.csv
 /patch-walk.d/
 /examples/cpumesh/cpumesh
 *.cpm
+/patch-walk.ordinary.d/
+/patch-walk.slow.d/
+/ground-net

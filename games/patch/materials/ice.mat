@@ -1,0 +1,30 @@
+# old ice swept bare by the wind: blue, cracked white, snow in the hollows. Made for ME by hand, no pictures
+material stone
+tile 3.0
+depth 0.03
+wa = noise 4 5 0.6
+wb = noise 5 5 0.6
+a = noise 3 5 0.55
+fine = noise 100 3 0.7
+base = ramp a #7fa3bd #93b4ca #a8c5d6 #bed5e1
+c0 = vary base fine 0.95 1.05
+p0 = stones 5 0.95 3
+p = warp p0 wa wb 0.16
+ck = step p.dome 0.10 0.0
+ck1 = mul ck 0.7
+c1 = over c0 #e3eef4 ck1
+mid = noise 9 6 0.62
+sn = step mid 0.54 0.66
+c2 = over c1 #e9eff4 sn
+albedo c2
+h0 = mul a 0.35
+h1 = mul sn 0.25
+h2 = mul ck -0.08
+h3 = mul fine 0.03
+h4 = add h0 h1
+h5 = add h2 h3
+h6 = add h4 h5
+h = add h6 0.1
+height h
+rg = mix 0.35 0.75 sn
+rough rg

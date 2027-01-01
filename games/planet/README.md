@@ -7,13 +7,17 @@ Whole planets from a kind and a seed, with no downloaded data. The default plane
 
     ./planet orbit-view --world jungle --seed 7 --place 6 --alt 70 --pitch -10 --threads 4 -o x.png
     ./planet planet-serve --worlds 1 --port 8881 --threads 4 --budget 20     # then http://HOST:8881/?kind=dry&seed=12
+    #   --seats 2 --turn 5 --static URL: at most 2 watch at once, the others wait in a line (seats.src) or take the link; a turn ends after 5 minutes,
+    #   or after one without touching anything, but only when somebody waits. Nobody moves the sun then. Count two seats for four threads
+    #   --more games/planet/winter.world,MINE.world: worlds from records (docs/WORLDS.md) behind the page's WORLD TYPE as well
+    tests/seats.sh             # who may watch, who waits, who has to go (1 s)
     tests/gpu.sh               # the graphics card picture against the CPU picture, without a window (skips without OpenGL 4.5)
     tests/worlds.sh            # pinned pictures, threads, bounds-checked run, server memory (--print shows new hashes)
 
 - Kinds: `earth`, `dry` (red, mesas, dunes), `ice`, `jungle`. Places (`--place`): 0 mountains, 1 forest, 2 coast, 3 lake, 4 dry land, 5 snow, 6 river;
   each is searched for on the sunlit side (a few ms); `--turn N` finds another one.
 - **Terrain**: warped continents, mountain belts, ridged octaves (an octave is strong only where the coarser one is a ridge, so valleys stay smooth),
-  mesas and dunes on dry land, one possible lake per ~40 km cell (level = lowest point of its rim).
+  hills that roll over the low land, more here and less there (`hills` of the world's record), mesas and dunes on dry land, one possible lake per ~40 km cell (level = lowest point of its rim).
 - **Rivers** (`rivers.src`): one drainage network per world. The land is flooded from the sea over the ~40 km cells, lowest pass first, so every cell
   gets a neighbour it drains to; rain runs down it and adds up, so tributaries join and rivers grow from brooks to 1-3 km; each piece bends through the
   lowest ground between two nodes; its water level only falls, and a valley is cut where the land is higher. Lakes lie on the network. In dry land a

@@ -1,0 +1,191 @@
+// place: the checks of tests/place.sh. usage: place PATCH [even]
+var bad = []int{0}
+func say(ok, what) {
+    if !ok {
+        bad[0] = bad[0] + 1
+        println("FAIL " + what)
+    }
+}
+func mm(v) (s) { s = str(int(floor(v * 1000.0 + 0.5))) }
+func rnd(i, k) (r) { r = hash01(i, k, 77) }
+func hash01(a, b, c) (r) {
+    v := (a * 374761393 + b * 668265263 + c * 1274126177 + 1013904223) & 2147483647
+    v = ((v ^ (v >> 15)) * 1597334677) & 2147483647
+    v = ((v ^ (v >> 13)) * 1274126177) & 2147483647
+    v = v ^ (v >> 16)
+    r = float(v % 16777216) / 16777216.0
+}
+// 300 lines from above the ground, each against small steps along the same line
+func rays() {
+    sum := 0
+    hits := []int{0, 0, 0, 0}
+    i := 0
+    while i < 300 {
+        x := (rnd(i, 1) - 0.5) * 440.0
+        z := (rnd(i, 2) - 0.5) * 440.0
+        y := land_height(x, z) + 0.3 + 6.0 * rnd(i, 3)
+        a := rnd(i, 4) * 6.2831853
+        b := 0.0 - 0.5 * rnd(i, 5) + 0.1
+        dx := cos(a) * cos(b)
+        dy := sin(b)
+        dz := sin(a) * cos(b)
+        t, what, which := land_ray(x, y, z, dx, dy, dz, 120.0)
+        g := land_ray_ground(x, y, z, dx, dy, dz, 120.0)
+        s := 0.0
+        while s < 120.0 && y + dy * s >= land_height(x + dx * s, z + dz * s) && absf(x + dx * s) < 255.9 && absf(z + dz * s) < 255.9 { s = s + 0.02 }
+        if g < 120.0 { say(absf(g - s) < 0.03, "line " + str(i) + ": ground at " + mm(g) + ", in small steps at " + mm(s)) }
+        if g >= 120.0 { say(s >= 119.9 || absf(x + dx * s) > 255.8 || absf(z + dz * s) > 255.8, "line " + str(i) + ": no ground, in small steps at " + mm(s)) }
+        if what == 1 { say(absf(y + dy * t - land_height(x + dx * t, z + dz * t)) < 0.002, "line " + str(i) + " does not end on the ground") }
+        if what == 2 {
+            o := which * 8
+            u := x + dx * t - ld_t[o]
+            v := z + dz * t - ld_t[o + 2]
+            say(t <= g && sqrt(u * u + v * v) < ld_t[o + 6] + 0.001, "line " + str(i) + " does not end at the thing it names")
+        }
+        hits[what] = hits[what] + 1
+        sum = (sum * 31 + int(t * 1000.0) + what) % 1000000007
+        i = i + 1
+    }
+    say(hits[1] > 100 && hits[2] > 0, "too few lines met something: " + str(hits[1]) + " " + str(hits[2]))
+    d, what, _ := land_ray(3.3, 500.0, 4.4, 0.0, 0.0 - 1.0, 0.0, 9999.0)
+    say(what != 0 && absf(500.0 - d - land_height(3.3, 4.4)) < 0.001 || what == 2, "straight down")
+    println("rays ground " + str(hits[1]) + " things " + str(hits[2]) + " free " + str(hits[0]) + " sum " + str(sum))
+}
+// walks at a solid from all sides: nobody gets in, nobody through, and somebody who slides gets past
+func walks(x, z, reach, what) (stopped) {
+    stopped = 0
+    q := 0
+    while q < 48 {
+        a := float(q) * 0.1308997
+        off := (rnd(q, 9) - 0.5) * reach
+        px := x + cos(a) * reach - sin(a) * off
+        pz := z + sin(a) * reach + cos(a) * off
+        hit := false
+        n := 0
+        while n < 100 {
+            nx, nz := land_walk(px, pz, 0.0 - cos(a) * 0.12, 0.0 - sin(a) * 0.12, EYE())
+            if absf(nx - px + cos(a) * 0.12) + absf(nz - pz + sin(a) * 0.12) > 0.001 { hit = true }
+            px = nx
+            pz = nz
+            deep, _, _ := land_inside(px, pz, BODY() - 0.003, 0.2)
+            if deep > 0.0 { say(false, what + ": inside it by " + mm(deep)) }
+            n = n + 1
+        }
+        if hit { stopped = stopped + 1 }
+        q = q + 1
+    }
+}
+func main() {
+    a := args()
+    land_open(a[1])
+    if len(a) > 2 {
+        // what `planet patch --even` promised, against the ground it wrote (it looks at 61 points only)
+        js := read_file(a[1] + "/patch.json")
+        v := ld_num(js, ".even.rise")
+        w := land_rise(0.0, 0.0, ld_num(js, ".even.radius"))
+        say(w >= 0.0 && w >= v - 0.02 && w < v * 1.6 + 0.2, "promised " + mm(v) + ", is " + mm(w))
+        println("even promised " + mm(v) + " is " + mm(w))
+        if bad[0] > 0 { exit(1) }
+        return
+    }
+    rays()
+    // an even spot: dry, as even as it says, and none nearer
+    x, z, rise := land_even(60.0, 0.0 - 40.0, 90.0, 6.0, 0.5)
+    x2, z2, rise2 := land_even(60.0, 0.0 - 40.0, 90.0, 6.0, 0.5)
+    say(x == x2 && z == z2 && rise == rise2, "the same question gives another spot")
+    say(rise >= 0.0 && land_wet(x, z) == 0.0, "no dry spot")
+    far := sqrt((x - 60.0) * (x - 60.0) + (z + 40.0) * (z + 40.0))
+    i := 0
+    while i < 8281 {
+        px := 60.0 + float(i % 91 - 45) * 2.0
+        pz := 0.0 - 40.0 + float(i / 91 - 45) * 2.0
+        d := sqrt((px - 60.0) * (px - 60.0) + (pz + 40.0) * (pz + 40.0))
+        v := land_rise(px, pz, 6.0)
+        if v >= 0.0 && d < 90.0 {
+            if rise <= 0.5 { say(v > 0.5 || d >= far - 0.001, "a nearer even spot at " + mm(px) + " " + mm(pz)) } else { say(v >= rise, "an evener spot at " + mm(px) + " " + mm(pz)) }
+        }
+        i = i + 1
+    }
+    println("even " + mm(x) + " " + mm(z) + " rise " + mm(rise))
+    x3, z3, r3 := land_even(60.0, 0.0 - 40.0, 90.0, 6.0, 0.0)
+    say(r3 >= 0.0 && r3 <= rise, "asked for none, the evenest is not given: " + mm(r3))
+    // level and clear: the steepest place about
+    bx := 0.0
+    bz := 0.0
+    worst := 0.0
+    i = 0
+    while i < 400 {
+        px := (rnd(i, 21) - 0.5) * 400.0
+        pz := (rnd(i, 22) - 0.5) * 400.0
+        v := land_rise(px, pz, 7.0)
+        if v > worst {
+            worst = v
+            bx = px
+            bz = pz
+        }
+        i = i + 1
+    }
+    before := land_height(bx + 40.0, bz)
+    things := len(ld_kind)
+    y := land_level(bx, bz, 7.0, 5.0)
+    gone := land_clear(bx, bz, 7.0)
+    say(land_rise(bx, bz, 7.0) < 0.0005 && absf(land_height(bx, bz) - y) < 0.0011, "the disc is not flat: " + mm(land_rise(bx, bz, 7.0)))
+    say(land_height(bx + 40.0, bz) == before, "ground far away moved")
+    say(len(ld_kind) + gone == things && len(ld_gone) == gone * 8, "things were lost")
+    i = 0
+    while i < 500 {
+        an := rnd(i, 31) * 6.2831853
+        r := 7.0 * sqrt(rnd(i, 32))
+        say(absf(land_height(bx + cos(an) * r, bz + sin(an) * r) - y) < 0.0011, "not flat at the edge")
+        deep, _, _ := land_inside(bx + cos(an) * r, bz + sin(an) * r, 0.0, 0.2)
+        say(deep <= 0.0, "something still stands there")
+        i = i + 1
+    }
+    i = 0
+    while i < len(ld_kind) {
+        say(absf(land_height(ld_t[i * 8], ld_t[i * 8 + 2]) - ld_t[i * 8 + 1]) < 0.003, ld_kind[i] + " is off the ground")
+        i = i + 1
+    }
+    println("level rise was " + mm(worst) + " height " + mm(y) + " gone " + str(gone))
+    // an object placed on the ground sits on it; a wall stops the walker, until it is taken away
+    say(walks(bx, bz, 6.0, "nothing") == 0, "something in the way on cleared ground")
+    ids := []int{land_round(bx, bz, 0.8, 1.5)}
+    s1 := walks(bx, bz, 6.0, "round")
+    d, what, which := land_ray(bx, y + 50.0, bz, 0.0, 0.0 - 1.0, 0.0, 99.0)
+    say(what == 3 && which == ids[0] && absf(d - 48.5) < 0.002, "the line from above does not meet its top: " + mm(d))
+    d, what, which = land_ray(bx - 5.0, y + 1.0, bz, 1.0, 0.0, 0.0, 99.0)
+    say(what == 3 && absf(d - 4.2) < 0.001, "the line from the side does not meet it: " + mm(d))
+    say(!land_sees(bx - 5.0, y + 1.0, bz, bx + 5.0, y + 1.0, bz) && land_sees(bx - 5.0, y + 1.6, bz, bx + 5.0, y + 1.6, bz), "seen through it, or not over it")
+    say(land_rise(bx, bz, 1.0) < 0.0, "a spot with a solid on it is given out")
+    land_unsolid(ids[0])
+    say(walks(bx, bz, 6.0, "taken away") == 0, "it still stops him")
+    wall := land_box(bx, bz, 6.0, 0.4, 30.0, 2.4)
+    say(wall == ids[0], "the number is not given out again")
+    s2 := walks(bx, bz, 6.0, "wall")
+    // straight at the middle of its long side, from both sides: he never gets to the other
+    for _, sd := range []float{1.0, 0.0 - 1.0} {
+        ux := sin(0.5235988) * sd
+        uz := cos(0.5235988) * sd
+        px := bx + ux * 3.0
+        pz := bz + uz * 3.0
+        i = 0
+        while i < 60 {
+            px, pz = land_walk(px, pz, 0.0 - ux * 0.3, 0.0 - uz * 0.3, EYE())
+            i = i + 1
+        }
+        to := (px - bx) * ux + (pz - bz) * uz
+        say(to > 0.54 && to < 0.60, "he stands " + mm(to) + " from the middle of the wall")
+    }
+    d, what, which = land_ray(bx + sin(0.5235988) * 5.0, y + 1.0, bz + cos(0.5235988) * 5.0, 0.0 - sin(0.5235988), 0.0, 0.0 - cos(0.5235988), 99.0)
+    say(what == 3 && absf(d - 4.8) < 0.001, "the line does not meet the wall: " + mm(d))
+    say(s1 > 10 && s2 > 20, "too few were stopped: " + str(s1) + " " + str(s2))
+    println("stopped by the round one " + str(s1) + " of 48, by the wall " + str(s2))
+    was := now_ms()
+    i = 0
+    while i < 2000 {
+        d, what, which = land_ray(bx, y + 1.7, bz, cos(float(i)), 0.0 - 0.01, sin(float(i)), 150.0)
+        i = i + 1
+    }
+    eprintln("a line of up to 150 m: " + str(float(now_ms() - was) * 0.5) + " us")
+    if bad[0] > 0 { exit(1) }
+}

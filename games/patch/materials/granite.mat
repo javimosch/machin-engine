@@ -1,0 +1,42 @@
+# grey granite: speckled, with long joints and pale lichen. Made for ME by hand, no pictures
+material stone
+tile 4.0
+depth 0.22
+wa = noise 4 5 0.6
+wb = noise 5 5 0.6
+k0 = stones 3 0.95 3
+k1 = warp k0.dome wa wb 0.14
+kid = warp k0.id wa wb 0.14
+a = noise 5 7 0.62
+mid = noise 18 5 0.65
+fine = noise 90 4 0.7
+tone = mix a kid 0.45
+base = ramp tone #56544f #66645f #75726b #827e75 #918c82
+c0 = vary base fine 0.72 1.26
+dk = dots 190 0.42 0.30 2
+c1 = vary c0 dk 1.0 0.62
+lt = dots 170 0.40 0.24 4
+c2 = vary c1 lt 1.0 1.26
+ln = noise 9 6 0.66
+lm0 = step ln 0.60 0.72
+lm = mul lm0 0.6
+c3 = over c2 #8d9078 lm
+n1 = noise 5 6 0.62
+e0 = sub n1 0.5
+e1 = sub 0.5 n1
+e = max e0 e1
+open = step e 0.0 0.014
+c4 = vary c3 open 0.50 1.0
+albedo c4
+h0 = mul k1 0.30
+h1 = mul a 0.36
+h2 = mul mid 0.16
+h3 = mul fine 0.07
+h4 = add h0 h1
+h5 = add h2 h3
+h6 = add h4 h5
+h7 = mul open 0.10
+h = add h6 h7
+height h
+rg = mix 0.92 0.78 fine
+rough rg

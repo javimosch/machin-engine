@@ -1,0 +1,69 @@
+var bad = []int{0}
+func is(what, got, want) { if got != want {
+    println("FAIL " + what + ": " + str(got) + ", wanted " + str(want))
+    bad[0] = 1
+} }
+func main() {
+    seats_init(2, 300000)
+    is("a sits", seat_ask("a", 0), 0)
+    is("b sits", seat_ask("b", 0), 0)
+    is("c waits", seat_ask("c", 1000), 1)
+    is("d waits", seat_ask("d", 1000), 2)
+    is("a asks again and stays", seat_ask("a", 1500), 0)
+    is("c asks again: no second place", seat_ask("c", 2000), 1)
+    is("no name", seat_ask("", 2000), 0 - 1)
+    is("who waits may not watch", seat_heard("c", 2000, true), 0)
+    // both play on, c and d go on asking: nothing changes before the turn is over
+    t := 2000
+    while t < 300000 {
+        is("a plays", seat_heard("a", t, true), 1)
+        is("b plays", seat_heard("b", t, true), 1)
+        is("c first", seat_ask("c", t), 1)
+        is("d second", seat_ask("d", t), 2)
+        t = t + 4000
+    }
+    is("the turns are over: c sits", seat_ask("c", 300100), 0)
+    is("d sits", seat_ask("d", 300100), 0)
+    is("a is out", seat_heard("a", 300100, true), 0)
+    is("a waits again", seat_ask("a", 300200), 1)
+    // c plays, d touches nothing though the page is open: after a minute d's seat goes to a
+    t = 300200
+    while t < 360000 {
+        x := seat_heard("c", t, true)
+        x = seat_heard("d", t, false)
+        is("a waits", seat_ask("a", t), 1)
+        t = t + 4000
+    }
+    is("the idle one goes", seat_ask("a", 360500), 0)
+    is("c stays", seat_heard("c", 360500, true), 1)
+    is("d is out", seat_heard("d", 360500, false), 0)
+    // nobody waits: a turn has no end, and doing nothing costs nothing
+    t = 360500
+    while t < 1500000 {
+        is("a stays", seat_heard("a", t, false), 1)
+        is("c stays", seat_heard("c", t, false), 1)
+        seats_tidy(t)
+        t = t + 4000
+    }
+    // a page is closed: its seat is free after 20 s; who left the line is not waited for
+    t = 1500000
+    seats_init(2, 300000)
+    is("a sits again", seat_ask("a", t), 0)
+    is("c sits again", seat_ask("c", t), 0)
+    is("e waits", seat_ask("e", t), 1)
+    is("f waits", seat_ask("f", t), 2)
+    is("f waits on", seat_ask("f", t + 8000), 2)
+    x := seat_heard("a", t + 14000, true)
+    is("f moves up when e has left", seat_ask("f", t + 14000), 1)
+    x = seat_heard("a", t + 21000, true)
+    is("f has the closed page's seat", seat_ask("f", t + 21000), 0)
+    // a full line
+    i := 0
+    while i < ST_LINE() {
+        is("in the line", seat_ask("x" + str(i), t + 21000), i + 1)
+        i = i + 1
+    }
+    is("the line is full", seat_ask("late", t + 21000), 0 - 1)
+    if bad[0] == 1 { exit(1) }
+    println("seats: ok")
+}

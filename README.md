@@ -14,7 +14,9 @@ What is in the repo:
 - **Scene files** (`tools/scene`, optional): a short text file into a lit picture or a window to fly through, indoors or an outdoor land, ray traced on the graphics card, no bake ([docs/SCENE.md](docs/SCENE.md)).
 - **Draw loop** (`eng draw`, optional): a program stays running while new shaders and values reach its window, with a camera that flies in along keyframes and is then flown by hand, also on a Windows test PC ([docs/DRAW.md](docs/DRAW.md)).
 - **Vulkan raster layer** (`engine/vk/gp.h`, optional, first version): meshes, shadows, sky and particles, view only ([docs/RASTER.md](docs/RASTER.md)).
-- **A walk on a patch** (`games/patch`, optional): `planet patch` writes 512 m of a procedural world as plain files, `patch-walk` lets you walk on it through the raster layer ([docs/PATCH.md](docs/PATCH.md)).
+- **A walk on a patch** (`games/patch`, optional): `planet patch` writes 512 m of a procedural world as plain files, `patch-walk` lets you walk on it through the raster layer ([docs/PATCH.md](docs/PATCH.md)); with `--net` the ground at your feet comes from a tiny neural net, an experiment ([docs/NET-GROUND.md](docs/NET-GROUND.md)).
+- **Worlds to walk in** (`build-patch-web.py`, optional): such patches as a web page that needs no server, drawn with WebGL2; a world is a short text ([docs/WORLDS.md](docs/WORLDS.md)).
+- **The web site** (`docs/*.html`, `tools/site.sh`): plain pages; `tools/renderer-status.sh` says which renderers the repo really holds.
 
 ## Shortest start
 

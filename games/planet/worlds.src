@@ -1,6 +1,6 @@
 // procedural worlds: terrain, climate, colour and vegetation of a whole planet from (kind, seed). No downloaded data. The default planet
 // (planet.src) is untouched: everything here runs only when g_wk[0] > 0.
-//   kind 1 earth, 2 dry (red, mesas and dunes), 3 ice, 4 jungle.  world_use(kind, seed) switches; up to 8 worlds share the brick pool (each has
+//   kind 1 earth, 2 dry (red, mesas and dunes), 3 ice, 4 jungle, more from records (below).  world_use(kind, seed) switches; up to 8 worlds share the brick pool (each has
 //   its own range of brick codes).
 // Terrain: warped continents -> mountain belts -> ridged octaves (each octave is strong only where the coarser one is a ridge, so valleys stay
 // smooth) -> lakes (one possible lake per cell of a 6 x LKN x LKN grid, level = the lowest point of
@@ -12,7 +12,7 @@ var g_wslot = []int{0}
 // brick code offset of the current world
 var g_wb = []int{64}
 var g_wo = []float{}
-// parameters: 0 sea bias, 1 temperature at the equator, 2 its fall to the pole, 3 moisture shift, 4 mountain height, 5 mesa, 6 dunes, 7 cloud shift
+// numbers of the world's record: the eight of `land`, then `hills`
 var g_wp = []float{}
 // lakes per slot: x, y, z, level, radius
 var g_lk = []float{}
@@ -32,21 +32,186 @@ type WS struct {
 
 func wn(u, f, o) (r) { r = vn(u.x * f + g_wo[o * 3], u.y * f + g_wo[o * 3 + 1], u.z * f + g_wo[o * 3 + 2]) }
 
+// ---- a world is a record: a text with one line for each thing it sets (docs/WORLDS.md). What a record leaves out is as on earth, or as in the
+// world after `like`. These four are always there; world_kind("FILE.world") adds one
+func WORLDS() (l) {
+    l = []string{
+        "name earth\n" +
+            "ground grass granite rubble beach\n",
+        "name dry\n" +
+            "land 0.42 35 24 -0.52 0.80 1 1 -0.28\n" +
+            "rock 0.44 0.21 0.11\n" +
+            "bare 0.98 0.66 0.44\n" +
+            "scree 1\n" +
+            "lichen 0\n" +
+            "sand 0.58 0.37 0.22\n" +
+            "shallow 0.16 0.30 0.26\n" +
+            "air 0.80 0.62 0.48\n" +
+            "pleasant 24\n" +
+            "dead 0.012 0.07\n" +
+            "ground soil rock scree sand\n" +
+            "light 3.55 2.42 1.42\n" +
+            "low 0.78 0.62 0.47\n" +
+            "glow 1.25 0.86 0.52\n" +
+            "high 0.30 0.38 0.47\n" +
+            "halo 1 0.62 0.30\n" +
+            "under 0.30 0.20 0.125\n" +
+            "over 0.42 0.45 0.50\n" +
+            "stain 0.80 0.62 0.50\n" +
+            "dust 0.50 0.30 0.155 0.55\n" +
+            "mist 5200 1400 1.05\n",
+        "name ice\n" +
+            "land 0.06 -1.5 32 0.05 1.1 0 0 0.02\n" +
+            "rock 0.25 0.26 0.29\n" +
+            "beach 0\n" +
+            "shallow 0.08 0.22 0.30\n" +
+            "air 0.36 0.52 0.82\n" +
+            "pleasant -3\n" +
+            "ground snow frostrock frostrubble ice\n" +
+            "light 3.3 2.75 2.15\n" +
+            "low 0.78 0.84 0.92\n" +
+            "glow 1.20 0.98 0.78\n" +
+            "high 0.26 0.42 0.68\n" +
+            "halo 1 0.80 0.60\n" +
+            "under 0.40 0.44 0.50\n" +
+            "over 0.38 0.48 0.64\n" +
+            "stain 0.92 0.95 1\n" +
+            "dust 0.78 0.84 0.92 0.9\n" +
+            "crown 0.8\n" +
+            "mist 7000 1500 0.80\n",
+        "name jungle\n" +
+            "land -0.06 31 20 0.34 0.8 0 0 0.06\n" +
+            "rock 0.24 0.22 0.17\n" +
+            "air 0.32 0.54 0.80\n" +
+            "haze 36000\n" +
+            "pleasant 24\n" +
+            "ground mud mossrock mossstones silt\n" +
+            "light 3.3 2.75 1.95\n" +
+            "low 0.70 0.77 0.74\n" +
+            "glow 1.15 0.98 0.68\n" +
+            "high 0.24 0.43 0.58\n" +
+            "halo 1 0.80 0.50\n" +
+            "under 0.15 0.20 0.10\n" +
+            "over 0.38 0.50 0.48\n" +
+            "stain 0.74 0.84 0.60\n" +
+            "dust 0.09 0.15 0.04 0.55\n" +
+            "mist 2800 700 1.05\n"}
+}
+// what a record can set: its word, where its numbers begin, and earth's numbers
+//   land: sea bias, temperature at the equator, its fall to the pole, moisture shift, mountain height, mesas, dunes, cloud shift
+//   rock, bare (tint of dry ground), meadow (tint of all ground), scree (1: in the ground's own colour), lichen (1: some), beach (1: sand by the sea), sand, shallow (water)
+//   air, haze (metres): the planet's own renderer. pleasant: the temperature its places are chosen for
+//   plants: how many conifers, broadleaves, jungle trees, umbrella trees, bushes, cactuses, against earth's rule; leaves: tint; dead: chance of a dead tree and, from there on, bush
+//   snowline: snow lies where it is so many degrees warmer than on earth
+//   hills: how high the low land rolls, against earth's
+//   the rest is the close picture's (games/patch): light, the sky near the ground, towards the sun and above, the glow round the sun, light from
+//   below and above, stains on the ground, what lies on stones and how much, how much of it on leaves, mist (metres, height) and exposure
+func WR_WORDS() (l) { l = []string{"land", "rock", "bare", "meadow", "scree", "lichen", "beach", "sand", "shallow", "air", "haze", "pleasant", "plants", "leaves", "dead", "light", "low", "glow", "high", "halo", "under", "over", "stain", "dust", "crown", "mist", "snowline", "hills"} }
+func WR_AT() (l) { l = []int{0, 8, 11, 14, 17, 18, 19, 20, 23, 26, 29, 30, 31, 37, 40, 42, 45, 48, 51, 54, 57, 60, 63, 66, 70, 71, 74, 75, 76} }
+func WR_N() (n) { n = 76 }
+func WR_MOST() (n) { n = 16 }
+func WR_EARTH() (l) {
+    l = []float{0.02, 29.0, 50.0, 0.0, 1.0, 0.0, 0.5, 0.0, 0.31, 0.28, 0.25, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 0.0, 1.0, 1.0, 0.62, 0.53, 0.36, 0.08, 0.40, 0.42, 0.28, 0.50, 0.95, 52000.0, 13.0,
+        1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 0.0, 0.0, 3.5, 2.85, 2.05, 0.76, 0.78, 0.78, 1.25, 0.96, 0.64, 0.20, 0.36, 0.62, 1.0, 0.74, 0.44, 0.20, 0.22, 0.13, 0.38, 0.47, 0.60, 0.84, 0.86, 0.66,
+        0.10, 0.14, 0.05, 0.35, 0.0, 9000.0, 1600.0, 1.05, 0.0, 1.0}
+}
+var g_wr = []float{}                      // WR_N() numbers for each world, kind 1 first
+var g_wrname = []string{}
+var g_wrground = []string{}
+func wr(i) (v) { v = g_wr[(g_wk[0] - 1) * WR_N() + i] }
+func wr3(i) (c) {
+    o := (g_wk[0] - 1) * WR_N() + i
+    c = V3{g_wr[o], g_wr[o + 1], g_wr[o + 2]}
+}
+func records_init() {
+    if len(g_wr) > 0 { return }
+    g_wr = make([]float, WR_N() * WR_MOST())
+    for _, t := range WORLDS() { world_record(t) }
+}
+func record_bad(why) {
+    println("world record: " + why)
+    exit(1)
+}
+// a record's text becomes the next kind
+func world_record(text) (k) {
+    k = len(g_wrname) + 1
+    if k > WR_MOST() { record_bad("more than " + str(WR_MOST()) + " worlds") }
+    o := (k - 1) * WR_N()
+    name := ""
+    ground := "grass granite rubble beach"
+    for i, v := range WR_EARTH() { g_wr[o + i] = v }
+    for _, line := range split(text, "\n") {
+        w := []string{}
+        for _, t := range split(line, " ") { if len(t) > 0 { w = append(w, t) } }
+        if len(w) > 0 && w[0][0:1] != "#" {
+            n := len(w) - 1
+            at := 0 - 1
+            for i, x := range WR_WORDS() {
+                if x == w[0] {
+                    at = WR_AT()[i]
+                    if n != WR_AT()[i + 1] - at { record_bad(w[0] + " wants " + str(WR_AT()[i + 1] - at) + " numbers") }
+                    j := 0
+                    while j < n {
+                        for c, x2 := range split(w[j + 1], "") { if !contains("0123456789.", x2) && !(c == 0 && x2 == "-") { record_bad(w[0] + ": not a number: " + w[j + 1]) } }
+                        g_wr[o + at + j] = parse_float(w[j + 1])
+                        j = j + 1
+                    }
+                }
+            }
+            if w[0] == "name" && n == 1 {
+                name = w[1]
+                at = 0
+            }
+            if w[0] == "ground" && n == 4 {
+                ground = w[1] + " " + w[2] + " " + w[3] + " " + w[4]
+                at = 0
+            }
+            if w[0] == "like" && n == 1 {
+                for i, x3 := range g_wrname {
+                    if x3 == w[1] {
+                        at = 0
+                        ground = g_wrground[i]
+                        while at < WR_N() {
+                            g_wr[o + at] = g_wr[i * WR_N() + at]
+                            at = at + 1
+                        }
+                    }
+                }
+            }
+            if at < 0 { record_bad("not understood: " + line) }
+        }
+    }
+    if len(name) == 0 { record_bad("no name") }
+    for _, x4 := range g_wrname { if x4 == name { record_bad("there is a world " + name + " already") } }
+    g_wrname = append(g_wrname, name)
+    g_wrground = append(g_wrground, ground)
+}
+// the number a world's shapes are drawn from: a later world takes it from its name, or it would change when another came before it
+func world_lot(k) (n) {
+    n = k
+    if k > 4 {
+        n = 5
+        b := bytes(g_wrname[k - 1])
+        i := 0
+        while i < len(b) {
+            n = (n * 31 + byte_at(b, i)) % 1000003
+            i = i + 1
+        }
+    }
+}
+
 func world_params(kind, seed) {
     i := 0
     while i < 52 * 3 {
-        g_wo[i] = hv(i, seed * 7 + kind, 77) * 900.0
+        g_wo[i] = hv(i, seed * 7 + world_lot(kind), 77) * 900.0
         i = i + 1
     }
-    p := []float{0.02, 29.0, 50.0, 0.0, 1.0, 0.0, 0.5, 0.0}
-    if kind == 2 { p = []float{0.42, 35.0, 24.0, 0.0 - 0.52, 0.80, 1.0, 1.0, 0.0 - 0.28} }
-    if kind == 3 { p = []float{0.06, 0.0 - 1.5, 32.0, 0.05, 1.1, 0.0, 0.0, 0.02} }
-    if kind == 4 { p = []float{0.0 - 0.06, 31.0, 20.0, 0.34, 0.8, 0.0, 0.0, 0.06} }
     i = 0
     while i < 8 {
-        g_wp[i] = p[i]
+        g_wp[i] = g_wr[(kind - 1) * WR_N() + i]
         i = i + 1
     }
+    g_wp[8] = g_wr[(kind - 1) * WR_N() + 75]
 }
 
 // the land before rivers and lakes. An octave of cell size c (m) fades in between foot = 2 c and foot = c
@@ -64,6 +229,8 @@ func world_land(u, foot) (s) {
     mass := sstep(0.18, 0.55, wn(q, 9.0, 10))
     mk := fmax(belt, 0.75 * mass) * land * g_wp[4]
     hill := 0.35 + 0.65 * sstep(0.0 - 0.3, 0.5, wn(q, 17.0, 11))
+    // the low land rolls too, here more and there less; not by the sea, and mountains have relief enough
+    roll := g_wp[8] * (0.35 + 0.65 * sstep(0.0 - 0.35, 0.30, wn(q, 31.0, 50))) * sstep(0.005, 0.05, c) * (1.0 - 0.75 * fcl(mk, 0.0, 1.0))
     // octaves: x is turned a little at each one so the lattice never lines up
     cell := 52000.0
     ar := 1150.0
@@ -96,6 +263,7 @@ func world_land(u, foot) (s) {
                 if i > 12 { am = am + cell * (0.03 + 0.10 * fcl(mk, 0.0, 1.0)) }
                 h = h + n * am * land * w
             }
+            if i > 2 && i < 12 { h = h + n * cell * 0.045 * roll * w }
             cell = cell * 0.5
             if i < 2 { ar = ar * 1.0 } else if i < 4 { ar = ar * 0.74 } else { ar = ar * 0.50 }
             ah = ah * 0.62
@@ -275,11 +443,12 @@ func lake_worker(slot, seed, face, ch) {
 
 // the tables, once, outside any arena block
 func world_init() {
+    records_init()
     if len(g_lk) == 0 {
         g_lk = make([]float, LKS() * WSLOTS())
         g_lkw = make([]int, WSLOTS() * 2)
         g_wo = make([]float, 52 * 3)
-        g_wp = make([]float, 8)
+        g_wp = make([]float, 9)
     }
     sun_init()
     if len(g_gf) == 0 { g_gf = []func{func(ox, oy, oz, dx, dy, dz) { return ground_fn(ox, oy, oz, dx, dy, dz) }} }
@@ -355,12 +524,7 @@ func world_biome(t, m) (c) {
     c = cmix(cmix(wct(r, q), wct(r, q + 1), fx), cmix(wct(r + 1, q), wct(r + 1, q + 1), fx), fy)
 }
 
-func world_rock() (c) {
-    c = V3{0.31, 0.28, 0.25}
-    if g_wk[0] == 2 { c = V3{0.44, 0.21, 0.11} }
-    if g_wk[0] == 3 { c = V3{0.25, 0.26, 0.29} }
-    if g_wk[0] == 4 { c = V3{0.24, 0.22, 0.17} }
-}
+func world_rock() (c) { c = wr3(8) }
 
 // noise that fades out when its cell gets smaller than a splat
 func wgrain(u, cell, o, sp) (r) {
@@ -377,10 +541,8 @@ func world_albedo(u, h, slope, sp, t0, m, mk) (col) {
     t := t0 + g2 * 0.8 + g3 * 1.6
     mm := fcl(m + g2 * 0.07 + g3 * 0.13, 0.0, 1.0)
     col = world_biome(t, mm)
-    if g_wk[0] == 2 {
-        dr := 1.0 - sstep(0.15, 0.5, mm)
-        col = V3{col.x * fmix(1.0, 0.98, dr), col.y * fmix(1.0, 0.66, dr), col.z * fmix(1.0, 0.44, dr)}
-    }
+    dr := 1.0 - sstep(0.15, 0.5, mm)
+    col = V3{col.x * fmix(1.0, wr(11), dr) * wr(14), col.y * fmix(1.0, wr(12), dr) * wr(15), col.z * fmix(1.0, wr(13), dr) * wr(16)}
     rock := world_rock()
     // strata: bands of rock by height
     bd := vn(h * 0.045 + g3 * 1.2, 3.3, 9.1 + float(g_wseed[0]))
@@ -390,10 +552,10 @@ func world_albedo(u, h, slope, sp, t0, m, mk) (col) {
         ck := fmin(fabs(wgrain(u, 1.9, 48, sp)) * 9.0, fabs(wgrain(u, 0.7, 49, sp)) * 6.0 + 0.25)
         cw := 1.0 - sstep(0.4, 1.5, sp)
         rock = vmul(rock, 1.0 - 0.45 * cw * (1.0 - sstep(0.0, 1.0, ck)))
-        if t0 > 0.0 - 4.0 && g_wk[0] != 2 { rock = cmix(rock, V3{0.30, 0.31, 0.15}, 0.5 * cw * sstep(0.15, 0.45, wgrain(u, 3.4, 49, sp)) * sstep(0.3, 0.6, m)) }
+        if t0 > 0.0 - 4.0 && wr(18) > 0.0 { rock = cmix(rock, V3{0.30, 0.31, 0.15}, 0.5 * cw * sstep(0.15, 0.45, wgrain(u, 3.4, 49, sp)) * sstep(0.3, 0.6, m)) }
     }
     scree := cmix(rock, V3{0.40, 0.37, 0.33}, 0.45)
-    if g_wk[0] == 2 { scree = cmix(rock, col, 0.5) }
+    if wr(17) > 0.0 { scree = cmix(rock, col, 0.5) }
     // coarse splats average the slope away: let mountains keep some rock
     sl := slope + 0.05 * g2 + 0.03 * g1 + 0.05 * g3 + 0.10 * fcl(mk, 0.0, 1.0) * sstep(150.0, 3000.0, sp)
     // above the tree line grass turns to scree, then bare rock
@@ -402,13 +564,11 @@ func world_albedo(u, h, slope, sp, t0, m, mk) (col) {
     col = cmix(col, scree, sstep(0.07, 0.15, sl) * 0.6)
     col = cmix(col, rock, sstep(0.13, 0.24, sl))
     // beach
-    if h < 14.0 && g_wk[0] != 3 {
-        sand := V3{0.62, 0.53, 0.36}
-        if g_wk[0] == 2 { sand = V3{0.58, 0.37, 0.22} }
-        col = cmix(sand, col, sstep(2.0, 7.0, h + g2 * 2.0 + slope * 60.0))
+    if h < 14.0 && wr(19) > 0.0 {
+        col = cmix(wr3(20), col, sstep(2.0, 7.0, h + g2 * 2.0 + slope * 60.0))
     }
     // snow lies where it is cold and not steep; wind leaves patches near the line
-    sn := sstep(0.0 - 1.5, 0.0 - 4.5, t + g2 * 1.2) * (1.0 - sstep(0.20, 0.42, slope + 0.04 * g2)) * sstep(0.02, 0.2, m + 0.1)
+    sn := sstep(0.0 - 1.5, 0.0 - 4.5, t + g2 * 1.2 - wr(74)) * (1.0 - sstep(0.20, 0.42, slope + 0.04 * g2)) * sstep(0.02, 0.2, m + 0.1)
     col = vmul(col, 1.0 + 0.16 * g1 + 0.12 * g2)
     col = cmix(col, V3{0.88, 0.91, 0.97}, sn)
 }
@@ -432,12 +592,12 @@ func flora(u, h, t, m, slope, sp) (f) {
         cl = 0.0
         dry = 0.0
     }
-    f = Flora{0.80 * cl * sstep(0.0 - 3.5, 0.5, t) * (1.0 - sstep(8.0, 13.0, t)) * sstep(0.28, 0.48, m), 0.72 * cl * sstep(6.0, 10.0, t) * (1.0 - sstep(18.0, 23.0, t)) * sstep(0.40, 0.60, m), 0.85 * cl * sstep(17.0, 22.0, t) * sstep(0.52, 0.72, m), 0.10 * dry * sstep(14.0, 19.0, t) * sstep(0.18, 0.32, m) * (1.0 - sstep(0.52, 0.66, m)), 0.22 * dry * sstep(3.0, 9.0, t) * sstep(0.10, 0.24, m) * (1.0 - sstep(0.42, 0.6, m)), 0.07 * dry * sstep(13.0, 18.0, t) * (1.0 - sstep(0.20, 0.34, m)) * sstep(0.02, 0.10, m)}
+    f = Flora{0.80 * cl * sstep(0.0 - 3.5, 0.5, t) * (1.0 - sstep(8.0, 13.0, t)) * sstep(0.28, 0.48, m) * wr(31), 0.72 * cl * sstep(6.0, 10.0, t) * (1.0 - sstep(18.0, 23.0, t)) * sstep(0.40, 0.60, m) * wr(32), 0.85 * cl * sstep(17.0, 22.0, t) * sstep(0.52, 0.72, m) * wr(33), 0.10 * dry * sstep(14.0, 19.0, t) * sstep(0.18, 0.32, m) * (1.0 - sstep(0.52, 0.66, m)) * wr(34), 0.22 * dry * sstep(3.0, 9.0, t) * sstep(0.10, 0.24, m) * (1.0 - sstep(0.42, 0.6, m)) * wr(35), 0.07 * dry * sstep(13.0, 18.0, t) * (1.0 - sstep(0.20, 0.34, m)) * sstep(0.02, 0.10, m) * wr(36)}
 }
 
-func WTCON() (c) { c = V3{0.055, 0.135, 0.060} }
-func WTBRO() (c) { c = V3{0.095, 0.200, 0.045} }
-func WTJUN() (c) { c = V3{0.050, 0.175, 0.040} }
+func WTCON() (c) { c = V3{0.055 * wr(37), 0.135 * wr(38), 0.060 * wr(39)} }
+func WTBRO() (c) { c = V3{0.095 * wr(37), 0.200 * wr(38), 0.045 * wr(39)} }
+func WTJUN() (c) { c = V3{0.050 * wr(37), 0.175 * wr(38), 0.040 * wr(39)} }
 
 // n splats of one plant at base gp (up u), into entries from b0 + cnt; a = random seed of the plant. A plant may be split into `parts` lists
 // of n splats (this is number `part`): more, smaller splats. vis = the sunlight the land lets through to it
@@ -700,10 +860,8 @@ func fill_brick_world(face, lv, ix, iz, start) {
             if h <= 0.0 || gw[i] == 1 {
                 water = 1
                 depth := fcl(0.0 - h / 700.0, 0.0, 1.0)
-                shal := V3{0.08, 0.40, 0.42}
+                shal := wr3(23)
                 deep := V3{0.01, 0.06, 0.17}
-                if g_wk[0] == 2 { shal = V3{0.16, 0.30, 0.26} }
-                if g_wk[0] == 3 { shal = V3{0.08, 0.22, 0.30} }
                 col = cmix(shal, deep, sqrt(depth))
                 if h > 0.0 { col = V3{0.04, 0.13, 0.14} }
                 nrm = u
@@ -1154,10 +1312,7 @@ func world_place_lit(kind, turn) (b) {
     sd := sun_dir()
     best := 0.0 - 1.0e9
     // the most pleasant temperature of each world
-    opt := 13.0
-    if g_wk[0] == 2 { opt = 24.0 }
-    if g_wk[0] == 3 { opt = 0.0 - 3.0 }
-    if g_wk[0] == 4 { opt = 24.0 }
+    opt := wr(30)
     q := 0
     if kind == 6 {
         b = river_place(turn, opt)
@@ -1284,19 +1439,20 @@ func in_plant(u) (r) {
     }
 }
 
+// a world's number from its name, or from a file with a record (NAME.world); 0: there is none
 func world_kind(s) (k) {
+    records_init()
     k = 0
-    if s == "earth" { k = 1 }
-    if s == "dry" { k = 2 }
-    if s == "ice" { k = 3 }
-    if s == "jungle" { k = 4 }
+    for i, n := range g_wrname { if n == s { k = i + 1 } }
+    if k == 0 && len(s) > 6 && s[len(s) - 6:len(s)] == ".world" {
+        t := read_file(s)
+        if len(t) == 0 { record_bad("cannot read " + s) }
+        k = world_record(t)
+    }
 }
 func world_name(k) (s) {
     s = "planet"
-    if k == 1 { s = "earth" }
-    if k == 2 { s = "dry" }
-    if k == 3 { s = "ice" }
-    if k == 4 { s = "jungle" }
+    if k > 0 { s = g_wrname[k - 1] }
 }
 
 // ---- ground that has no bricks yet (a budget makes a few per frame): its plain colour, or one would look through the planet into space.

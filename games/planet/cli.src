@@ -417,13 +417,14 @@ func main() {
         pt_x := parse_int(popt(a, "--texture", "2048"))
         pt_d := popt(a, "-o", "")
         pt_p := parse_int(popt(a, "--place", "4"))
-        if pt_k == 0 || pt_s < 64 || pt_s > 2048 || pt_s % 64 != 0 || pt_x < 64 || pt_x > 4096 || len(pt_d) == 0 || pt_p < 0 || pt_p >= PLACES() {
-            println("usage: planet patch -o DIR [--world earth|dry|ice|jungle] [--seed N] [--place 0..6] [--turn N] [--hour H] [--size 64..2048, whole 64s] [--texture 64..4096] [--threads N]")
+        pt_e := parse_float(popt(a, "--even", "0"))
+        if pt_k == 0 || pt_s < 64 || pt_s > 2048 || pt_s % 64 != 0 || pt_x < 64 || pt_x > 4096 || len(pt_d) == 0 || pt_p < 0 || pt_p >= PLACES() || pt_e < 0.0 || pt_e > 100.0 {
+            println("usage: planet patch -o DIR [--world earth|dry|ice|jungle|FILE.world] [--seed N] [--place 0..6] [--turn N] [--even 1..100] [--hour H] [--size 64..2048, whole 64s] [--texture 64..4096] [--threads N]")
             exit(1)
         }
         mkdir(pt_d)
         world_use(pt_k, parse_int(popt(a, "--seed", "1")))
-        pt_m := patch_make(pt_p, parse_int(popt(a, "--turn", "0")), parse_float(popt(a, "--hour", "16.8")), pt_s, pt_x, pt_d, clampi(parse_int(popt(a, "--threads", "4")), 1, 16))
+        pt_m := patch_make(pt_p, parse_int(popt(a, "--turn", "0")), parse_float(popt(a, "--hour", "16.8")), pt_s, pt_x, pt_d, clampi(parse_int(popt(a, "--threads", "4")), 1, 16), pt_e)
         println(pt_m)
         if pt_m[0:6] != "patch " { exit(1) }
         return

@@ -15,6 +15,17 @@ void main() {
     // large soft patches move the borders, so they do not follow the grid of one metre
     float big = textureGrad(surf, vec3(p.xz * 0.031, 0), X * 0.031, Y * 0.031).a - 0.4, mid = textureGrad(surf, vec3(p.zx * 0.13, 3), X.yx * 0.13, Y.yx * 0.13).a - 0.3;
     vec4 w = part; w = max(w + vec4(-0.5, 1.0, 0.8, 0.9) * (big + mid) * 0.35 * step(0.04, w), 0.0);
+#ifdef CLOSE
+    // the ground within a few metres; what is steep or further away is drawn as ever
+    float close_ = (1.0 - smoothstep(9.0, 16.0, far)) * smoothstep(0.55, 0.75, n.y); vec3 cc, cb; float co, cs;
+    if (close_ > 0.0) { vec4 q = w / (w.x + w.y + w.z + w.w); q *= step(0.03, q); q /= q.x + q.y + q.z + q.w;
+        vec2 A = normalize(sun.xz), P = vec2(-A.y, A.x); mat2 M = mat2(A.x, P.x, A.y, P.y) * 0.5; vec2 b;      // the tile lies along the sun
+        ground(M * p.xz, M * X, M * Y, q, clamp(0.35 + 1.3 * mid + 0.6 * big, 0.0, 1.0), clamp(dot(n, sun.xyz), 0.05, 0.95), cc, b, cs, co);
+        cb = normalize(n * sqrt(max(1.0 - dot(b, b), 0.02)) + vec3(A.x, 0.0, A.y) * b.x + vec3(P.x, 0.0, P.y) * b.y);
+        cc *= mix(mean(0) * 1.25, col.rgb, 0.7) * q.x + mix(mean(1) * 1.25, col.rgb, 0.35) * q.y + mix(mean(2) * 1.25, col.rgb, 0.45) * q.z + mix(mean(3) * 1.25, col.rgb, 0.7) * q.w;
+        cc *= mix(vec3(1.0), stain.rgb, smoothstep(0.02, 0.22, big)); cc *= 1.0 + 0.55 * mid; }
+    if (close_ >= 1.0) { selfsun = clamp(cs, 0.0, 1.0); o = vec4(show(air(light(cc * mix(1.0, co, 0.6), cb, n, p, co, 0.95), p)), 1.0); return; }
+#endif
     const float size[4] = float[4](2.0, 4.0, 1.7, 2.6); T t[4]; float m[4], top = 0.0;
     for (int i = 0; i < 4; i++) {
         m[i] = -1.0; if (w[i] < 0.03) continue; float z = 1.0 / size[i];
@@ -32,6 +43,9 @@ void main() {
         c += k * mix(t[i].c / mean(i), vec3(1.0), calm) * mix(mean(i) * 1.25, col.rgb, i == 1 ? 0.35 : i == 2 ? 0.45 : 0.7); bend += k * t[i].n * force[i]; rough += k * t[i].rough; open += k * t[i].open; sum += k; }
     c /= sum; bend /= sum; rough /= sum; open /= sum;
     // iron stains and pale dust, metres wide, hide that a tile comes again
-    c *= mix(vec3(1.0), vec3(0.80, 0.62, 0.50), smoothstep(0.02, 0.22, big)); c *= 1.0 + 0.55 * mid;
+    c *= mix(vec3(1.0), stain.rgb, smoothstep(0.02, 0.22, big)); c *= 1.0 + 0.55 * mid;
     vec3 b = normalize(n + bend * mix(1.0, 0.55, smoothstep(20.0, 120.0, far)) * (1.0 - calm));
+#ifdef CLOSE
+    if (close_ > 0.0) { c = mix(c, cc, close_); b = normalize(mix(b, cb, close_)); open = mix(open, co, close_); rough = mix(rough, 0.95, close_); selfsun = mix(1.0, clamp(cs, 0.0, 1.0), close_); }
+#endif
     o = vec4(show(air(light(c * mix(1.0, open, 0.6), b, n, p, open, rough), p)), 1.0); }

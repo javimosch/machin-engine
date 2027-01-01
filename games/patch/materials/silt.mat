@@ -1,0 +1,31 @@
+# brown river silt, smooth, with drying cracks and small pebbles. Made for ME by hand, no pictures
+material stone
+tile 2.0
+depth 0.02
+wa = noise 5 5 0.6
+wb = noise 6 5 0.6
+a = noise 4 6 0.58
+fine = noise 90 4 0.7
+base = ramp a #6a5334 #79603d #886e48 #977c54
+c0 = vary base fine 0.86 1.14
+p0 = stones 8 0.90 3
+p = warp p0 wa wb 0.08
+ck = step p.dome 0.0 0.06
+c1 = vary c0 ck 0.70 1.0
+s = stones 40 0.45 5
+pick = rand s.id 7
+on = step pick 0.88 0.89
+big = mul s.mask on
+pc = ramp s.id #5a4a36 #77664c #8c7a5e
+c2 = over c1 pc big
+albedo c2
+h0 = mul a 0.4
+h1 = mul ck 0.15
+h2 = mul fine 0.08
+dm = mul s.dome on
+h3 = mul dm 0.30
+h4 = add h0 h1
+h5 = add h2 h3
+h = add h4 h5
+height h
+rough 0.80

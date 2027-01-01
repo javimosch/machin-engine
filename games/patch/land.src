@@ -4,12 +4,18 @@
 var ld_size = []int{0}                    // metres along a side of the near grid
 var ld_h = []int{0, 0, 0}                 // near, mid, far: heights in millimetres, 4 bytes a node
 var ld_g = []int{0, 0, 0}                 // 8 bytes a node: colour r g b, water, soil rock scree sand
-var ld_sun = []float{}
+var ld_sun = []float{0.0, 0.0, 0.0}
 var ld_head = []float{0.0}
 var ld_kind = []string{}
 var ld_t = []float{}                      // a thing: x y z size yaw(degrees) seed solid top
+// the world's look from patch.json, 4 numbers each: light, sky low, towards the sun, above, glow round it, light from below, from above, stains and
+// how much lies on leaves, what lies on things and how much, mist (metres, height, exposure); then the leaves' tint. A patch from before has none: the dry world's
+var ld_look = []float{}
+var ld_ground = []string{""}              // the names of its soil, rock, scree and sand (games/patch/materials)
 var ld_near = []int{}                     // the solid things near the walker, and where he was
 var ld_nat = []float{1.0e9, 1.0e9}
+var ld_own = []float{}                    // solids of a game's own (place.src): x z, half wide and deep, cos and sin of its yaw, round, ground, top, there (1) or not (0)
+var ld_ownear = []int{}
 
 func ld_side(l) (m) {
     m = ld_size[0] + 1
@@ -18,13 +24,15 @@ func ld_side(l) (m) {
 func ld_step(l) (s) { s = []float{1.0, 8.0, 64.0}[l] }
 
 func ld_raw(path, n) (p) {                // a file in raw memory
-    b := read_file_bytes(path)
-    if len(b) != n { cli_fail(92, "not_found", path + ": wants " + str(n) + " bytes, has " + str(len(b)), "planet patch -o DIR writes it") }
     p = alloc(n)
-    i := 0
-    while i < n {
-        poke_u8(p, i, byte_at(b, i))
-        i = i + 1
+    arena {
+        b := read_file_bytes(path)
+        if len(b) != n { cli_fail(92, "not_found", path + ": wants " + str(n) + " bytes, has " + str(len(b)), "planet patch -o DIR writes it") }
+        i := 0
+        while i < n {
+            poke_u8(p, i, byte_at(b, i))
+            i = i + 1
+        }
     }
 }
 func ld_num(js, path) (v) {
@@ -33,13 +41,64 @@ func ld_num(js, path) (v) {
     v = parse_float(s)
 }
 
+func LD_LEN(p) (n) {                      // letters up to the nought
+    n = 0
+    while peek_u8(p, n) != 0 { n = n + 1 }
+}
+// reads a patch; the one read before is given back, so a game can go from place to place
 func land_open(dir) {
-    js := read_file(dir + "/patch.json")
-    if !contains(js, "\"planet patch 1\"") { cli_fail(92, "not_found", "no patch in " + dir, "planet patch -o DIR makes one") }
-    ld_size[0] = int(ld_num(js, ".size"))
-    ld_sun = []float{ld_num(js, ".sun[0]"), ld_num(js, ".sun[1]"), ld_num(js, ".sun[2]")}
-    ld_head[0] = ld_num(js, ".heading")
     l := 0
+    while l < 3 {
+        if ld_h[l] != 0 {
+            free(ld_h[l])
+            free(ld_g[l])
+        }
+        ld_h[l] = 0
+        l = l + 1
+    }
+    arena {
+        js := read_file(dir + "/patch.json")
+        if !contains(js, "\"planet patch 1\"") { cli_fail(92, "not_found", "no patch in " + dir, "planet patch -o DIR makes one") }
+        ld_size[0] = int(ld_num(js, ".size"))
+        ld_head[0] = ld_num(js, ".heading")
+        for i, f := range []string{".sun[0]", ".sun[1]", ".sun[2]"} { ld_sun[i] = ld_num(js, f) }
+    }
+    if len(ld_look) == 0 { ld_look = make([]float, 43) }
+    ld_ground[0] = "soil rock scree sand"
+    for i, v := range []float{3.55, 2.42, 1.42, 0.0, 0.78, 0.62, 0.47, 0.0, 1.25, 0.86, 0.52, 0.0, 0.30, 0.38, 0.47, 0.0, 1.0, 0.62, 0.30, 0.0, 0.30, 0.20, 0.125, 0.0, 0.42, 0.45, 0.50, 0.0, 0.80, 0.62, 0.50, 0.0, 0.50, 0.30, 0.155, 0.55, 5200.0, 1400.0, 1.05, 0.0, 1.0, 1.0, 1.0} { ld_look[i] = v }
+    g := ""
+    gw := 0
+    arena {
+        js := read_file(dir + "/patch.json")
+        if contains(js, "\"look\":{") {
+            for i, w := range []string{"light", "low", "glow", "high", "halo", "under", "over", "stain", "dust", "mist", "leaves"} {
+                n := 3
+                if w == "dust" { n = 4 }
+                j := 0
+                while j < n {
+                    ld_look[i * 4 + j] = ld_num(js, ".look." + w + "[" + str(j) + "]")
+                    j = j + 1
+                }
+            }
+            ld_look[31] = ld_num(js, ".look.crown[0]")
+            t, bad := json_get(js, ".look.ground")
+            if len(bad) > 0 || len(t) < 9 || len(t) > 200 { cli_fail(92, "not_found", "patch.json has no look.ground", "planet patch -o DIR writes it") }
+            b := bytes(t)
+            gw = alloc(len(b))
+            i := 1
+            while i < len(b) - 1 {
+                poke_u8(gw, i - 1, byte_at(b, i))
+                i = i + 1
+            }
+            poke_u8(gw, len(b) - 2, 0)
+        }
+    }
+    if gw != 0 {
+        g = bytes_str(ptr_bytes(gw, LD_LEN(gw)))
+        free(gw)
+        ld_ground[0] = g
+    }
+    l = 0
     while l < 3 {
         m := ld_side(l)
         name := []string{"near", "mid", "far"}[l]
@@ -47,17 +106,56 @@ func land_open(dir) {
         ld_g[l] = ld_raw(dir + "/" + name + ".ground", m * m * 8)
         l = l + 1
     }
-    ld_kind = []string{}
-    ld_t = []float{}
-    for _, line := range split(read_file(dir + "/instances.json"), "\n") {
-        if len(line) > 2 && line[0:1] == "{" {
-            t := line
-            if t[len(t) - 1:len(t)] == "," { t = t[0:len(t) - 1] }
-            k, bad := json_get(t, ".kind")
-            ld_kind = append(ld_kind, k[1:len(k) - 1])
-            for _, f := range []string{".at[0]", ".at[1]", ".at[2]", ".size", ".yaw", ".seed", ".solid", ".top"} { ld_t = append(ld_t, ld_num(t, f)) }
+    // the things: read in memory that is given back; a kind's name is kept once
+    n := 0
+    raw := 0
+    arena {
+        kinds := []string{}
+        lines := split(read_file(dir + "/instances.json"), "\n")
+        raw = alloc(len(lines) * 96 + 1)
+        for _, line := range lines {
+            if len(line) > 2 && line[0:1] == "{" {
+                t := line
+                if t[len(t) - 1:len(t)] == "," { t = t[0:len(t) - 1] }
+                k, bad := json_get(t, ".kind")
+                p := raw + n * 96
+                if len(k) > 24 { cli_fail(92, "not_found", "a kind's name is too long: " + k, "planet patch -o DIR writes them") }
+                same := n
+                for i, w := range kinds { if w == k && same == n { same = i } }
+                kinds = append(kinds, k)
+                poke_i32(p, 0, same)
+                poke_i32(p, 4, len(k) - 2)
+                b := bytes(k)
+                c := 1
+                while c < len(b) - 1 {
+                    poke_u8(p, 7 + c, byte_at(b, c))
+                    c = c + 1
+                }
+                for i, f := range []string{".at[0]", ".at[1]", ".at[2]", ".size", ".yaw", ".seed", ".solid", ".top"} { poke_f64(p, 32 + i * 8, ld_num(t, f)) }
+                n = n + 1
+            }
         }
     }
+    // as many as before in the same lists: the lists stay
+    if len(ld_kind) != n || len(ld_t) != n * 8 {
+        ld_kind = make([]string, n)
+        ld_t = make([]float, n * 8)
+    }
+    q := 0
+    while q < n {
+        p := raw + q * 96
+        one := peek_i32(p, 0)
+        if one == q { ld_kind[q] = bytes_str(ptr_bytes(p + 8, peek_i32(p, 4))) } else { ld_kind[q] = ld_kind[one] }
+        l = 0
+        while l < 8 {
+            ld_t[q * 8 + l] = peek_f64(p, 32 + l * 8)
+            l = l + 1
+        }
+        q = q + 1
+    }
+    free(raw)
+    ld_own = []float{}
+    ld_nat[0] = 1.0e9
 }
 
 // the ground as the mesh has it: each square metre cut from (x, z) to (x + 1, z + 1)
@@ -108,11 +206,18 @@ func land_inside(x, z, body, feet) (deep, ox, oz) {
         ld_nat[0] = x
         ld_nat[1] = z
         ld_near = []int{}
+        ld_ownear = []int{}
         i := 0
         while i < len(ld_kind) {
             o := i * 8
             if ld_t[o + 6] > 0.0 && absf(ld_t[o] - x) < 16.0 + ld_t[o + 6] && absf(ld_t[o + 2] - z) < 16.0 + ld_t[o + 6] { ld_near = append(ld_near, o) }
             i = i + 1
+        }
+        i = 0
+        while i < len(ld_own) {
+            r := ld_own[i + 2] + ld_own[i + 3] + ld_own[i + 6] + 16.0
+            if ld_own[i + 9] > 0.0 && absf(ld_own[i] - x) < r && absf(ld_own[i + 1] - z) < r { ld_ownear = append(ld_ownear, i) }
+            i = i + 10
         }
     }
     for _, o := range ld_near {
@@ -127,6 +232,40 @@ func land_inside(x, z, body, feet) (deep, ox, oz) {
                     ox = x + dx * (r - l + 0.002) / l
                     oz = z + dz * (r - l + 0.002) / l
                 }
+            }
+        }
+    }
+    for _, o := range ld_ownear {
+        if land_height(x, z) + feet < ld_own[o + 7] + ld_own[o + 8] {
+            c := ld_own[o + 4]
+            s := ld_own[o + 5]
+            dx := x - ld_own[o]
+            dz := z - ld_own[o + 1]
+            u := dx * c - dz * s          // in the solid's own directions
+            v := dx * s + dz * c
+            mu := absf(u) - ld_own[o + 2]
+            mv := absf(v) - ld_own[o + 3]
+            r := ld_own[o + 6] + body
+            pu := 0.0                     // the way out, and how far off its core he is
+            pv := 0.0
+            l := 0.0
+            if mu > 0.0 { pu = mu }
+            if mv > 0.0 { pv = mv }
+            if mu <= 0.0 && mv <= 0.0 {
+                l = mv
+                if mu > mv { l = mu }
+                if mu > mv { pu = 1.0 } else { pv = 1.0 }
+            } else {
+                l = sqrt(pu * pu + pv * pv)
+                pu = pu / l
+                pv = pv / l
+            }
+            if u < 0.0 { pu = 0.0 - pu }
+            if v < 0.0 { pv = 0.0 - pv }
+            if r - l > deep {
+                deep = r - l
+                ox = x + (pu * c + pv * s) * (r - l + 0.002)
+                oz = z + (pv * c - pu * s) * (r - l + 0.002)
             }
         }
     }

@@ -42,6 +42,20 @@ func pt_ground(u, h, slope, sp, m, mk) (w) {
     w = V3{rock, scree, sand}
 }
 
+// a wood seen from far, where nothing stands in instances.json any more: the ground takes the colour of the crowns, as thickly as they would stand
+// there, uneven from node to node; the rule of the planet's own far ground (fill_brick_world). k: -1 to 1
+func pt_wood(c, f, k) (o) {
+    o = c
+    n := f.con + f.bro + f.jun
+    if n > 0.01 {
+        a := WTCON()
+        b := WTBRO()
+        j := WTJUN()
+        s := 0.80 / n * (1.0 + 0.45 * k)
+        o = cmix(c, V3{(a.x * f.con + b.x * f.bro + j.x * f.jun) * s, (a.y * f.con + b.y * f.bro + j.y * f.jun) * s, (a.z * f.con + b.z * f.bro + j.z * f.jun) * s}, fcl(n * 1.15, 0.0, 0.92))
+    }
+}
+
 // rows y0, y0 + n, ... of grid l: heights first, then (what = 1) the ground
 func pt_rows(l, size, y0, n, what, ch) {
     m := pt_side(l, size)
@@ -83,6 +97,7 @@ func pt_rows(l, size, y0, n, what, ch) {
                 mo := world_moist(u)
                 mk := float(peek_u8(gp, q * 8)) / 127.5
                 c := world_albedo(u, h, slope, st, t, mo, mk)
+                if l > 0 && h > 5.0 && peek_u8(gp, q * 8 + 3) == 0 { c = pt_wood(c, flora(u, h, t, mo, slope, st), hv(x + l * 4096, y, 69)) }
                 w := pt_ground(u, h, slope, st, mo, mk)
                 poke_u8(gp, q * 8, pt_srgb(c.x))
                 poke_u8(gp, q * 8 + 1, pt_srgb(c.y))
@@ -135,6 +150,20 @@ func pt_at(size, x, z, k) (v) {
     v = peek_u8(g_ptgr[0], (iz * (size + 1) + ix) * 8 + k)
 }
 
+// the world's look, for the program that draws the patch: the picture's part of its record
+func pt_look() (s) {
+    s = ",\n\"look\":{\"ground\":" + json(g_wrground[g_wk[0] - 1]) + ",\"leaves\":[" + pt_look_n(37, 3) + "]"
+    for i, w := range WR_WORDS() { if i > 14 && w != "snowline" && w != "hills" { s = s + "," + json(w) + ":[" + pt_look_n(WR_AT()[i], WR_AT()[i + 1] - WR_AT()[i]) + "]" } }
+    s = s + "}"
+}
+func pt_look_n(at, n) (s) {
+    s = pt_num(pt_mm(wr(at)))
+    i := 1
+    while i < n {
+        s = s + "," + pt_num(pt_mm(wr(at + i)))
+        i = i + 1
+    }
+}
 func pt_num(v) (s) {                      // millimetres as metres
     a := v
     s = ""
@@ -182,12 +211,12 @@ func pt_things(size) (out) {
                 if fabs(x) < half - 1.0 && fabs(z) < half - 1.0 && pt_at(size, x, z, 3) == 0 {
                     k := p.kind
                     if k > 0 { out = append(out, pt_thing(size, k, x, z, p.ht, sd, 0)) }
-                    if k == 0 && g_wk[0] == 2 {
+                    if k == 0 && wr(41) > 0.0 {
                         r := hv(a, b, 92) * 0.5 + 0.5
                         sz := hv(a, b, 93) * 0.5 + 0.5
                         firm := pt_at(size, x, z, 7) < 160 && pt_at(size, x, z, 5) < 90
-                        if firm && r < 0.012 { out = append(out, pt_thing(size, 10, x, z, 2.6 + 3.2 * sz, sd, 1)) }
-                        if firm && r >= 0.012 && r < 0.07 { out = append(out, pt_thing(size, 11, x, z, 0.35 + 0.7 * sz, sd, 1)) }
+                        if firm && r < wr(40) { out = append(out, pt_thing(size, 10, x, z, 2.6 + 3.2 * sz, sd, 1)) }
+                        if firm && r >= wr(40) && r < wr(41) { out = append(out, pt_thing(size, 11, x, z, 0.35 + 0.7 * sz, sd, 1)) }
                     }
                 }
             }
@@ -437,12 +466,22 @@ func pt_wait(ch, n) {
     }
 }
 
-func patch_make(place, turn, hour, size, tex, dir, thr) (msg) {
+func patch_make(place, turn, hour, size, tex, dir, thr, even) (msg) {          // even: metres; above 0 the middle goes to a spot that is even that far round
     t0 := now_ms()
     b := world_place(place, turn)
     if b.ok == 0 {
         msg = "this world has no place of that kind"
         return
+    }
+    evn := ""
+    if even > 0.0 {
+        eu, rise := world_even(b.u, 600.0, even, even * 0.05)
+        if rise < 0.0 {
+            msg = "no dry ground near that place"
+            return
+        }
+        b = Place{eu, b.yaw, b.ok}
+        evn = ",\"even\":{\"radius\":" + pt_num(pt_mm(even)) + ",\"rise\":" + pt_num(pt_mm(rise)) + "}"
     }
     sun_set(hour, b.u)
     ref := V3{0.0, 1.0, 0.0}
@@ -511,7 +550,8 @@ func patch_make(place, turn, hour, size, tex, dir, thr) (msg) {
     sy := vdot(sd, b.u)
     sz := 0.0 - vdot(sd, n)
     js := "{\"format\":\"planet patch 1\",\"world\":" + json(world_name(g_wk[0])) + ",\"seed\":" + str(g_wseed[0]) + ",\"place\":" + json(place_name(place)) + ",\"turn\":" + str(turn) + ",\"size\":" + str(size) + ",\"axes\":\"x east, y up, z south, metres\",\"above_sea\":" + pt_num(pt_mm(g_pt[9]))
-    js = js + ",\"heading\":" + str((int(180.0 - b.yaw) % 360 + 360) % 360) + ",\"hour\":" + pt_num(pt_mm(hour)) + ",\"sun\":[" + pt_num(pt_mm(sx)) + "," + pt_num(pt_mm(sy)) + "," + pt_num(pt_mm(sz)) + "],\"temperature\":" + pt_num(pt_mm(g_pt[10] - 0.0063 * g_pt[9])) + ",\"moisture\":" + pt_num(pt_mm(g_pt[11]))
+    js = js + ",\"heading\":" + str((int(180.0 - b.yaw) % 360 + 360) % 360) + ",\"hour\":" + pt_num(pt_mm(hour)) + ",\"sun\":[" + pt_num(pt_mm(sx)) + "," + pt_num(pt_mm(sy)) + "," + pt_num(pt_mm(sz)) + "],\"temperature\":" + pt_num(pt_mm(g_pt[10] - 0.0063 * g_pt[9])) + ",\"moisture\":" + pt_num(pt_mm(g_pt[11])) + evn
+    js = js + pt_look()
     js = js + ",\"grids\":{\"near\":{\"nodes\":" + str(size + 1) + ",\"step\":1},\"mid\":{\"nodes\":" + str(size / 2 + 1) + ",\"step\":8},\"far\":{\"nodes\":" + str(size / 2 + 1) + ",\"step\":64}},\"instances\":" + str(len(things)) + ",\"files\":{\n" + join(files, ",\n") + "\n}}\n"
     line := pt_write(dir, "patch.json", bytes(js))
     kinds := ""

@@ -1,0 +1,195 @@
+// ground-net: the teacher's tiles, the trainer and the comparison behind patch-walk --net (docs/NET-GROUND.md)
+func VERSION() (v) { v = "0.1.0" }
+func HINT() (h) { h = "ground-net help-json" }
+
+func gn_put(path, p, n) { if write_file_bytes(path, ptr_bytes(p, n)) < 0 { cli_fail(92, "not_found", "cannot write " + path, HINT()) } }
+func gn_dec(x) (s) {                      // four places are all a number of the net has
+    v := int(floor(absf(x) * 10000.0 + 0.5))
+    s = str(v / 10000) + "." + str(10000 + v % 10000)[1:5]
+    if x < 0.0 && v > 0 { s = "-" + s }
+}
+func gn_save(dir, how) {
+    s := "ground-net 1 side " + str(gn_side[0]) + " layers " + str(NIN()) + " " + str(HID()) + " " + str(HID()) + " " + str(NOUT()) + " " + how + "\n"
+    i := 0
+    while i < gn_nets() {
+        s = s + gn_dec(peek_f64(gn_net, i * 8))
+        if i % 16 == 15 || i == gn_nets() - 1 { s = s + "\n" } else { s = s + " " }
+        i = i + 1
+    }
+    if write_file(dir + "/ground.net", s) < 0 { cli_fail(92, "not_found", "cannot write into " + dir, HINT()) }
+    // as the raster layer wants it: pictures of four, each followed by its smaller sizes
+    n := gn_side[1]
+    b := alloc(n * NLAT())
+    i = 0
+    while i < n * NLAT() {
+        poke_u8(b, (i % NLAT() / 4 * n + i / NLAT()) * 4 + i % 4, int(peek_f64(gn_lat, i * 8) * 255.0 + 0.5))
+        i = i + 1
+    }
+    gn_put(dir + "/ground.lat", b, n * NLAT())
+}
+func gn_load(dir) {
+    s := read_file(dir + "/ground.net")
+    l := split(s, "\n")
+    h := split(l[0], " ")
+    if len(h) < 9 || h[0] != "ground-net" || parse_int(h[5]) != NIN() || parse_int(h[8]) != NOUT() { cli_fail(92, "not_found", "no net of this shape in " + dir, HINT()) }
+    gn_side[0] = parse_int(h[3])
+    gn_hid[0] = parse_int(h[6])
+    if gn_side[0] < 128 || gn_side[0] > 512 || gn_hid[0] < 4 || gn_hid[0] > 32 || gn_hid[0] % 4 != 0 { cli_fail(92, "not_found", "ground.net in " + dir + " is not whole", HINT()) }
+    gn_room()
+    i := 0
+    for j, a := range l { if j > 0 && len(a) > 0 { for _, x := range split(a, " ") {
+        if i < gn_nets() { poke_f64(gn_net, i * 8, parse_float(x)) }
+        i = i + 1
+    } } }
+    n := gn_side[1]
+    b, size := mmap_file(dir + "/ground.lat")
+    if i != gn_nets() || size != n * NLAT() { cli_fail(92, "not_found", "ground.net or ground.lat in " + dir + " is not whole", HINT()) }
+    i = 0
+    while i < n * NLAT() {
+        poke_f64(gn_lat, i * 8, float(peek_u8(b, (i % NLAT() / 4 * n + i / NLAT()) * 4 + i % 4)) / 255.0)
+        i = i + 1
+    }
+}
+// one layer as four by four blocks
+func gn_block(at, nx, ny, from, to) (s) {
+    s = ""
+    j := 0
+    while j < ny {
+        s = s + "    vec4 " + to + str(j / 4) + " = "
+        i := 0
+        while i < nx {
+            s = s + "mat4("
+            k := 0
+            while k < 16 {
+                x := 0.0
+                if i + k / 4 < nx && j + k % 4 < ny { x = peek_f64(gn_net, (at + (j + k % 4) * nx + i + k / 4) * 8) }
+                if k > 0 { s = s + "," }
+                s = s + gn_dec(x)
+                k = k + 1
+            }
+            s = s + ") * " + from + str(i / 4) + " + "
+            i = i + 4
+        }
+        s = s + "vec4("
+        k := 0
+        while k < 4 {
+            x := 0.0
+            if j + k < ny { x = peek_f64(gn_net, (at + nx * ny + j + k) * 8) }
+            if k > 0 { s = s + "," }
+            s = s + gn_dec(x)
+            k = k + 1
+        }
+        s = s + ");\n"
+        j = j + 4
+    }
+}
+func gn_glsl() (s) {
+    s = "// written by ground-net glsl\nvoid close_net(vec4 x0, vec4 x1, vec4 x2, vec4 x3, vec4 x4, vec4 x5, out vec4 o0, out vec4 o1) {\n"
+    h := HID()
+    n1 := NIN() * h + h
+    s = s + gn_block(0, NIN(), h, "x", "a")
+    i := 0
+    while i < h / 4 {
+        s = s + "    a" + str(i) + " = max(a" + str(i) + ", a" + str(i) + " * 0.125);\n"
+        i = i + 1
+    }
+    s = s + gn_block(n1, h, h, "a", "b")
+    i = 0
+    while i < h / 4 {
+        s = s + "    b" + str(i) + " = max(b" + str(i) + ", b" + str(i) + " * 0.125);\n"
+        i = i + 1
+    }
+    s = s + gn_block(n1 + h * h + h, h, NOUT(), "b", "y") + "    o0 = y0; o1 = y1; }\n"
+}
+// the teacher's tiles for shaders/close_slow.glsl
+func gn_slow(path) {
+    n := SIDE() * SIDE() * 4
+    b := alloc(n * 8)
+    i := 0
+    while i < n {
+        k := 0
+        while k < 3 {
+            poke_u8(b, i * 4 + k, int(gn_lim(peek_f32(gn_t, i * 16 + 4 + k * 4) * 0.5, 0.0, 1.0) * 255.0 + 0.5))
+            k = k + 1
+        }
+        h := int(gn_lim((peek_f32(gn_t, i * 16) + 0.0625) * 8.0, 0.0, 1.0) * 65535.0 + 0.5)
+        poke_u8(b, (n + i) * 4, h / 256)
+        poke_u8(b, (n + i) * 4 + 1, h % 256)
+        i = i + 1
+    }
+    gn_put(path, b, n * 8)
+}
+func gn_ordinary(path) {
+    n := gn_os[0] * gn_os[0] * 4
+    b := alloc(n * 8)
+    i := 0
+    while i < n * 8 {
+        poke_u8(b, (i % 8 / 4 * n + i / 8) * 4 + i % 4, peek_u8(gn_o, i))
+        i = i + 1
+    }
+    gn_put(path, b, n * 8)
+}
+
+func main() {
+    a := args()
+    verb := ""
+    if len(a) > 1 { verb = a[1] }
+    w := []string{}
+    o := []int{256, 9000, 16384, 1024, 16}
+    linear := 0
+    i := 2
+    while i < len(a) {
+        k := 0 - 1
+        for j, f := range []string{"--side", "--steps", "--batch", "--size", "--hidden"} { if a[i] == f { k = j } }
+        if a[i] == "--linear" { linear = 1 } else if k >= 0 {
+            if i + 1 >= len(a) { cli_fail(82, "missing_argument", "missing value for " + a[i], HINT()) }
+            i = i + 1
+            o[k] = parse_int(a[i])
+            lo := []int{128, 1, 64, 128, 4}[k]
+            hi := []int{512, 100000, 65536, 1024, 32}[k]
+            if o[k] < lo || o[k] > hi || (k != 1 && (o[k] & (o[k] - 1)) != 0) { cli_fail(85, "invalid_value", a[i - 1] + ": " + str(lo) + " to " + str(hi) + ", a power of two (steps: any)", HINT()) }
+        } else if len(a[i]) > 0 && a[i][0:1] == "-" { cli_fail(80, "invalid_argument", "unknown argument: " + a[i], HINT()) } else { w = append(w, a[i]) }
+        i = i + 1
+    }
+    if verb == "train" || verb == "score" || verb == "glsl" || verb == "slow" || verb == "ordinary" { if len(w) != 1 { cli_fail(82, "missing_argument", "want one folder or file", HINT()) } }
+    if verb == "train" {
+        gn_side[0] = o[0]
+        gn_hid[0] = o[4]
+        if linear == 1 { gn_leak[0] = 1.0 }
+        gn_tiles(WORK())
+        gn_train(o[1], o[2], 1)
+        gn_save(w[0], "steps " + str(o[1]) + " batch " + str(o[2]))
+        println("{\"ok\":true,\"numbers\":" + str(gn_nets()) + ",\"picture_bytes\":" + str(gn_side[1] * NLAT()) + ",\"error\":" + gn_score(2, 200000) + "}")
+    } else if verb == "score" {
+        gn_load(w[0])
+        gn_tiles(WORK())
+        s := "{\"ok\":true,\"net\":" + gn_score(2, 200000) + ",\"mean_only\":" + gn_score(0, 200000)
+        for _, n := range []int{128, 256, 512, 1024} {
+            gn_bake(n, WORK())
+            s = s + ",\"ordinary_" + str(n) + "\":" + gn_score(1, 200000)
+        }
+        println(s + "}")
+    } else if verb == "glsl" {
+        gn_load(w[0])
+        print(gn_glsl())
+    } else if verb == "slow" {
+        gn_tiles(WORK())
+        gn_slow(w[0])
+        println("{\"ok\":true}")
+    } else if verb == "ordinary" {
+        gn_tiles(WORK())
+        gn_bake(o[3], WORK())
+        gn_ordinary(w[0])
+        println("{\"ok\":true}")
+    } else if verb == "help-json" || verb == "help" || verb == "--help" || verb == "-h" || verb == "--help-json" {
+        s := "{\"version\":\"" + VERSION() + "\",\"tool\":\"ground-net\",\"output\":\"json\",\"commands\":{"
+        s = s + "\"train\":{\"args\":[\"DIR\"],\"flags\":[\"--side 128|256|512\",\"--steps N\",\"--batch N\",\"--hidden 4|8|16|32\",\"--linear\"],\"auth\":false,\"desc\":\"learn the ground, write DIR/ground.net and DIR/ground.lat; the same words give the same bytes\"},"
+        s = s + "\"score\":{\"args\":[\"DIR\"],\"flags\":[],\"auth\":false,\"desc\":\"how far the net and the ordinary pictures are from the teacher (root mean square, 200000 places)\"},"
+        s = s + "\"glsl\":{\"args\":[\"DIR\"],\"flags\":[],\"auth\":false,\"desc\":\"the net as a shader function (not json)\"},"
+        s = s + "\"ordinary\":{\"args\":[\"OUT.rgba\"],\"flags\":[\"--size N\"],\"auth\":false,\"desc\":\"the same ground as ordinary pictures\"},"
+        s = s + "\"slow\":{\"args\":[\"OUT.rgba\"],\"flags\":[],\"auth\":false,\"desc\":\"the teacher's tiles for the slow shader\"},"
+        println(s + "\"help-json\":{\"args\":[],\"flags\":[],\"auth\":false,\"desc\":\"this catalog\"}},\"exit_codes\":{\"0\":\"ok\",\"80\":\"bad arguments\",\"82\":\"missing argument\",\"85\":\"bad value\",\"92\":\"not found\"}}")
+    } else if verb == "version" { println("{\"ok\":true,\"version\":\"" + VERSION() + "\",\"tool\":\"ground-net\"}") }
+    else if verb == "" { cli_fail(82, "missing_argument", "no command", HINT()) }
+    else { cli_fail(80, "unknown_command", "unknown command: " + verb, HINT()) }
+}

@@ -1,0 +1,193 @@
+// plants: the living trees and bushes of the patch viewer, one metre high, in three grades: 0 close by, 1 from about 5 times its height, 2 from 16.
+// Wood is a few sticks. Leaves are flat cards: the shader (leaf.glsl) cuts twigs out of them; every card carries the normal of the whole crown, so
+// that a crown is lit as one round thing. In a leaf's colour: tone, place on the card, and its sort / 255: 64 leaves, 90 needles, 115 a palm's
+func PL_UNIT() (u) { u = 1.0 / 16000.0 }
+func pl_cross(a, b) (r) { r = []float{a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]} }
+func pl_unit(a) (r) {
+    l := 1.0 / sqrt(a[0] * a[0] + a[1] * a[1] + a[2] * a[2] + 1.0e-12)
+    r = []float{a[0] * l, a[1] * l, a[2] * l}
+}
+func pl_ball(a, b) (r) {                  // a direction from two numbers 0..1
+    y := b * 2.0 - 1.0
+    q := sqrt(1.0 - y * y)
+    r = []float{cos(a * 6.2831853) * q, y, sin(a * 6.2831853) * q}
+}
+// middle c, half its sides s and t, the crown's normal n
+func pl_card(c, s, t, n, tone, sort) {
+    g := float(sort) / 255.0 + 0.002
+    u := PL_UNIT()
+    a := mb_point(c[0] - s[0] - t[0], c[1] - s[1] - t[1], c[2] - s[2] - t[2], u, n[0], n[1], n[2], tone, 0.0, 0.0, g)
+    b := mb_point(c[0] + s[0] - t[0], c[1] + s[1] - t[1], c[2] + s[2] - t[2], u, n[0], n[1], n[2], tone, 1.0, 0.0, g)
+    d := mb_point(c[0] + s[0] + t[0], c[1] + s[1] + t[1], c[2] + s[2] + t[2], u, n[0], n[1], n[2], tone, 1.0, 1.0, g)
+    e := mb_point(c[0] - s[0] + t[0], c[1] - s[1] + t[1], c[2] - s[2] + t[2], u, n[0], n[1], n[2], tone, 0.0, 1.0, g)
+    mb_tri(a, b, d)
+    mb_tri(a, d, e)
+}
+// a ball of leaves, wide w and high h, n cards of half side r; the crown's middle is (0, my, 0)
+func pl_ball_of(c, w, h, n, r, my, seed) {
+    i := 0
+    while i < n {
+        d := pl_ball(hash01(seed, i, 1), 0.12 + 0.88 * hash01(seed, i, 2))
+        k := 0.62 + 0.38 * sqrt(hash01(seed, i, 3))
+        p := []float{c[0] + d[0] * w * k, c[1] + d[1] * h * k, c[2] + d[2] * w * k}
+        // roughly across the way out, leaning as leaves do
+        q := pl_ball(hash01(seed, i, 4), hash01(seed, i, 5))
+        f := pl_unit([]float{d[0] + q[0] * 0.9, d[1] + q[1] * 0.9 + 0.25, d[2] + q[2] * 0.9})
+        s := pl_unit(pl_cross(f, pl_ball(hash01(seed, i, 6), hash01(seed, i, 7))))
+        t := pl_cross(f, s)
+        z := r * (0.8 + 0.4 * hash01(seed, i, 8))
+        m := pl_unit([]float{p[0] * 0.8 + d[0] * w, (p[1] - my) * 0.8 + d[1] * h + 0.05, p[2] * 0.8 + d[2] * w})
+        tone := (0.35 + 0.65 * k) * (0.62 + 0.38 * (d[1] * 0.5 + 0.5)) * (0.85 + 0.15 * hash01(seed, i, 9))
+        pl_card(p, []float{s[0] * z, s[1] * z, s[2] * z}, []float{t[0] * z, t[1] * z, t[2] * z}, m, tone, 64)
+        i = i + 1
+    }
+}
+func pl_stem(a, b, ra, rb, grade) { shape_stick(a, b, ra, rb, []int{8, 5, 3}[grade], 0.25, PL_UNIT()) }
+
+// a stem that forks into arms, a ball of leaves on each. sort 0 broadleaf, 1 jungle tree (tall, flat above), 2 umbrella tree
+func plant_broad(sort, seed, grade) (id) {
+    mb_new(6000, 20000)
+    fork := []float{0.30, 0.58, 0.48}[sort]
+    wide := []float{0.25, 0.27, 0.40}[sort]
+    low := []float{0.50, 0.74, 0.84}[sort]
+    high := []float{0.84, 0.90, 0.90}[sort]
+    bw := []float{0.17, 0.16, 0.19}[sort]
+    bh := []float{0.15, 0.10, 0.07}[sort]
+    thick := []float{0.026, 0.020, 0.022}[sort]
+    lean := []float{0.06 * (hash01(seed, 1, 21) - 0.5), fork, 0.06 * (hash01(seed, 2, 21) - 0.5)}
+    pl_stem([]float{0.0, 0.0 - 0.03, 0.0}, []float{0.0, 0.05, 0.0}, thick * 1.7, thick * 1.05, grade)
+    pl_stem([]float{0.0, 0.05, 0.0}, lean, thick * 1.05, thick * 0.75, grade)
+    arms := 7
+    i := 0
+    while i <= arms {
+        a := (float(i) + 0.6 * hash01(seed, i, 22)) / float(arms) * 6.2831853
+        o := wide * (0.75 + 0.35 * hash01(seed, i, 23))
+        y := low + (high - low) * hash01(seed, i, 24)
+        if i == arms {
+            o = 0.0
+            y = high
+        }
+        c := []float{lean[0] + cos(a) * o, y, lean[2] + sin(a) * o}
+        if grade < 2 { pl_stem(lean, []float{c[0] * 0.9, c[1] - bh * 0.3, c[2] * 0.9}, thick * 0.5, thick * 0.14, grade) }
+        z := 0.85 + 0.3 * hash01(seed, i, 25)
+        pl_ball_of(c, bw * z, bh * z, []int{46, 14, 4}[grade], []float{0.066, 0.108, 0.17}[grade] * fl_max(0.72, bh / 0.15), (low + high) * 0.5, seed * 17 + i)
+        i = i + 1
+    }
+    id = mb_done(PL_UNIT())
+}
+func fl_max(a, b) (r) {
+    r = a
+    if b > a { r = b }
+}
+// whorls of boughs that hang a little, shorter towards the top
+func plant_conifer(seed, grade) (id) {
+    mb_new(6000, 20000)
+    pl_stem([]float{0.0, 0.0 - 0.03, 0.0}, []float{0.0, 0.94, 0.0}, 0.020, 0.003, grade)
+    tiers := []int{19, 11, 6}[grade]
+    i := 0
+    while i < tiers {
+        h := float(i) / float(tiers)
+        y := 0.11 + 0.86 * h
+        r := (0.20 * (1.0 - h) + 0.022) * (0.85 + 0.3 * hash01(seed, i, 31))
+        n := []int{8, 6, 4}[grade]
+        k := 0
+        while k < n {
+            a := (float(k) + 0.5 * float(i % 2) + 0.5 * hash01(seed, i * 16 + k, 32)) / float(n) * 6.2831853
+            l := r * (0.8 + 0.35 * hash01(seed, i * 16 + k, 33))
+            c := cos(a)
+            s := sin(a)
+            drop := 0.0 - 0.42 * (1.0 - h) + 0.12
+            wd := l * []float{0.40, 0.55, 0.85}[grade]
+            m := pl_unit([]float{c, 0.55, s})
+            tone := 0.62 + 0.38 * hash01(seed, i * 16 + k, 34)
+            pl_card([]float{c * l * 0.5, y + drop * l * 0.5, s * l * 0.5}, []float{0.0 - s * wd, 0.0, c * wd}, []float{c * l * 0.52, drop * l * 0.52, s * l * 0.52}, m, tone, 90)
+            // and one on its edge, or nothing is seen from the side
+            pl_card([]float{c * l * 0.5, y + drop * l * 0.5 - wd * 0.25, s * l * 0.5}, []float{0.0, 0.0 - wd * 0.75, 0.0}, []float{c * l * 0.52, drop * l * 0.52, s * l * 0.52}, m, tone * 0.85, 90)
+            k = k + 1
+        }
+        i = i + 1
+    }
+    pl_card([]float{0.0, 0.95, 0.0}, []float{0.022, 0.0, 0.0}, []float{0.0, 0.05, 0.0}, []float{0.0, 1.0, 0.0}, 0.9, 90)
+    pl_card([]float{0.0, 0.95, 0.0}, []float{0.0, 0.0, 0.022}, []float{0.0, 0.05, 0.0}, []float{0.0, 1.0, 0.0}, 0.9, 90)
+    id = mb_done(PL_UNIT())
+}
+func plant_palm(seed, grade) (id) {
+    mb_new(3000, 9000)
+    bend := 0.16 * (hash01(seed, 1, 41) - 0.3)
+    p := []float{0.0, 0.0 - 0.03, 0.0}
+    i := 0
+    parts := []int{6, 3, 2}[grade]
+    while i < parts {
+        f := float(i + 1) / float(parts)
+        q := []float{bend * f * f, 0.80 * f, 0.0}
+        pl_stem(p, q, 0.021 - 0.008 * float(i) / float(parts), 0.021 - 0.008 * f, grade)
+        p = q
+        i = i + 1
+    }
+    n := []int{15, 9, 6}[grade]
+    k := 0
+    while k < n {
+        a := (float(k) + 0.5 * hash01(seed, k, 42)) / float(n) * 6.2831853
+        c := cos(a)
+        s := sin(a)
+        up := 0.15 + 0.75 * hash01(seed, k, 43)
+        l := 0.30 * (0.85 + 0.3 * hash01(seed, k, 44))
+        st := []int{4, 3, 2}[grade]
+        w := []float{0.050, 0.058, 0.075}[grade]
+        first := mb[2]
+        j := 0
+        while j <= st {
+            f := float(j) / float(st)
+            x := l * f * (1.0 - 0.18 * f)
+            y := p[1] + l * (up * f - (0.55 + up * 0.8) * f * f)
+            m := pl_unit([]float{c * 0.5, 0.9, s * 0.5})
+            tone := 0.65 + 0.35 * hash01(seed, k, 45)
+            g := 115.0 / 255.0 + 0.002
+            e := mb_point(p[0] + c * x - s * w, y - 0.012, c * w + s * x, PL_UNIT(), m[0], m[1], m[2], tone, 0.0, f, g)
+            e = mb_point(p[0] + c * x + s * w, y - 0.012, s * x - c * w, PL_UNIT(), m[0], m[1], m[2], tone, 1.0, f, g)
+            if j > 0 {
+                mb_tri(first + j * 2 - 2, first + j * 2 - 1, first + j * 2 + 1)
+                mb_tri(first + j * 2 - 2, first + j * 2 + 1, first + j * 2)
+            }
+            j = j + 1
+        }
+        k = k + 1
+    }
+    id = mb_done(PL_UNIT())
+}
+func plant_bush(seed, grade) (id) {
+    mb_new(3000, 9000)
+    i := 0
+    while i < 4 {
+        a := (float(i) + hash01(seed, i, 51)) * 1.5707963
+        o := 0.26
+        if i == 3 { o = 0.05 }
+        c := []float{cos(a) * o, 0.36 + 0.22 * hash01(seed, i, 52), sin(a) * o}
+        if grade == 0 { pl_stem([]float{0.0, 0.0 - 0.05, 0.0}, c, 0.022, 0.008, 0) }
+        pl_ball_of(c, 0.34, 0.34, []int{30, 9, 3}[grade], []float{0.13, 0.22, 0.34}[grade], 0.3, seed * 13 + i)
+        i = i + 1
+    }
+    id = mb_done(PL_UNIT())
+}
+func plant_new(name, seed, grade) (id) {
+    id = 0 - 1
+    if name == "conifer" { id = plant_conifer(seed, grade) }
+    if name == "broadleaf" { id = plant_broad(0, seed, grade) }
+    if name == "jungle_tree" { id = plant_broad(1, seed, grade) }
+    if name == "umbrella_tree" { id = plant_broad(2, seed, grade) }
+    if name == "palm" { id = plant_palm(seed, grade) }
+    if name == "bush" { id = plant_bush(seed, grade) }
+}
+func PLANTS() (l) { l = []string{"conifer", "broadleaf", "jungle_tree", "umbrella_tree", "palm", "bush"} }
+// the leaves' colour, linear: like the planet's own crowns, no two quite the same
+func plant_tint(name, seed) (t) {
+    t = []float{0.095, 0.200, 0.045}
+    if name == "conifer" { t = []float{0.055, 0.135, 0.060} }
+    if name == "jungle_tree" { t = []float{0.050, 0.175, 0.040} }
+    if name == "palm" { t = []float{0.085, 0.170, 0.045} }
+    if name == "umbrella_tree" { t = []float{0.115, 0.170, 0.050} }
+    if name == "bush" { t = []float{0.110, 0.185, 0.060} }
+    b := 0.8 + 0.4 * hash01(seed, 3, 61)
+    y := 0.35 * (hash01(seed, 4, 61) - 0.4)           // some yellower
+    t = []float{t[0] * b * (1.0 + y) * ld_look[40], t[1] * b * ld_look[41], t[2] * b * (1.0 - y * 0.5) * ld_look[42]}
+}

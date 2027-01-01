@@ -1,0 +1,319 @@
+// place: putting things on a patch (docs/PATCH.md): where a line meets the ground or a solid, an even dry spot, levelling and clearing it, and
+// solids of a game's own that stop the walker. Uses land.src, needs no graphics. Level and clear before open_land_view: the picture's
+// ground is made there. Solids may come and go at any time.
+var ld_gone_kind = []string{}             // what the last land_clear took away, as in ld_kind and ld_t
+var ld_gone = []float{}
+
+func land_node(ix, iz) (h) { h = float(peek_i32(ld_h[0], (iz * ld_side(0) + ix) * 4)) * 0.001 }
+
+// ---- solids of the game's own: round, or a box turned by yaw degrees (as `yaw` of a thing). top: metres above the ground at its middle
+func land_round(x, z, r, top) (id) { id = land_solid(x, z, 0.0, 0.0, 0.0, r, top) }
+func land_box(x, z, wide, deep, yaw, top) (id) { id = land_solid(x, z, wide * 0.5, deep * 0.5, yaw, 0.0, top) }
+func land_solid(x, z, hw, hd, yaw, r, top) (id) {
+    id = 0
+    while id * 10 < len(ld_own) && ld_own[id * 10 + 9] > 0.0 { id = id + 1 }
+    a := yaw * 0.017453292519943295
+    v := []float{x, z, hw, hd, cos(a), sin(a), r, land_height(x, z), top, 1.0}
+    for i, w := range v { if id * 10 + i < len(ld_own) { ld_own[id * 10 + i] = w } else { ld_own = append(ld_own, w) } }
+    ld_nat[0] = 1.0e9
+}
+func land_unsolid(id) {                   // take one away; its number is given out again
+    if id >= 0 && id * 10 < len(ld_own) { ld_own[id * 10 + 9] = 0.0 }
+    ld_nat[0] = 1.0e9
+}
+
+// ---- a line from (px, py, pz) along (dx, dy, dz), length 1: how far to the first thing it meets, at most `far`.
+// what: 0 nothing, 1 the ground, 2 a solid thing of the patch, 3 a solid of the game's own; which: its place in ld_kind, or its id
+func land_ray(px, py, pz, dx, dy, dz, far) (t, what, which) {
+    t = land_ray_ground(px, py, pz, dx, dy, dz, far)
+    what = 0
+    which = 0 - 1
+    if t < far { what = 1 }
+    i := 0
+    while i < len(ld_kind) {
+        o := i * 8
+        if ld_t[o + 6] > 0.0 {
+            a, b := ray_round(px - ld_t[o], pz - ld_t[o + 2], dx, dz, ld_t[o + 6])
+            c := ray_high(a, b, py, dy, ld_t[o + 1] - 0.5, ld_t[o + 1] + ld_t[o + 7])
+            if c < t {
+                t = c
+                what = 2
+                which = i
+            }
+        }
+        i = i + 1
+    }
+    i = 0
+    while i * 10 < len(ld_own) {
+        o := i * 10
+        if ld_own[o + 9] > 0.0 {
+            qx := px - ld_own[o]
+            qz := pz - ld_own[o + 1]
+            a := 0.0
+            b := 0.0
+            if ld_own[o + 6] > 0.0 { a, b = ray_round(qx, qz, dx, dz, ld_own[o + 6]) } else {
+                c := ld_own[o + 4]
+                s := ld_own[o + 5]
+                a, b = ray_slab(qx * c - qz * s, dx * c - dz * s, 0.0 - ld_own[o + 2], ld_own[o + 2], 0.0 - 1.0e9, 1.0e9)
+                a, b = ray_slab(qx * s + qz * c, dx * s + dz * c, 0.0 - ld_own[o + 3], ld_own[o + 3], a, b)
+            }
+            e := ray_high(a, b, py, dy, ld_own[o + 7] - 0.5, ld_own[o + 7] + ld_own[o + 8])
+            if e < t {
+                t = e
+                what = 3
+                which = i
+            }
+        }
+        i = i + 1
+    }
+}
+// the part a..b of a line that lies between lo and hi, on one axis; nothing: a > b
+func ray_slab(p, d, lo, hi, a, b) (ra, rb) {
+    ra = a
+    rb = b
+    if absf(d) < 1.0e-9 {
+        if p < lo || p > hi { rb = a - 1.0 }
+        return
+    }
+    u := (lo - p) / d
+    v := (hi - p) / d
+    if u > v {
+        w := u
+        u = v
+        v = w
+    }
+    if u > ra { ra = u }
+    if v < rb { rb = v }
+}
+func ray_round(x, z, dx, dz, r) (a, b) {
+    a = 0.0 - 1.0e9
+    b = 1.0e9
+    v := dx * dx + dz * dz
+    c := x * x + z * z - r * r
+    if v < 1.0e-12 {
+        if c > 0.0 { b = a - 1.0 }
+        return
+    }
+    m := 0.0 - (x * dx + z * dz) / v
+    q := m * m - c / v
+    if q < 0.0 {
+        b = a - 1.0
+        return
+    }
+    a = m - sqrt(q)
+    b = m + sqrt(q)
+}
+func ray_high(a, b, py, dy, lo, hi) (t) {
+    t = 1.0e9
+    u, v := ray_slab(py, dy, lo, hi, a, b)
+    if u <= v && v >= 0.0 {
+        t = u
+        if t < 0.0 { t = 0.0 }
+    }
+}
+// the ground is flat within each half of a square metre, so the line is looked at only where it passes from one such piece to the next: exact
+func land_ray_ground(px, py, pz, dx, dy, dz, far) (t) {
+    half := float(ld_size[0]) * 0.5 - 0.001
+    a, b := ray_slab(px, dx, 0.0 - half, half, 0.0, far)
+    a, b = ray_slab(pz, dz, 0.0 - half, half, a, b)
+    t = far
+    if a > b { return }
+    gx := px + half + 0.001
+    gz := pz + half + 0.001
+    p := []float{gx, gz, gx - gz}         // the three families of lines between the pieces
+    d := []float{dx, dz, dx - dz}
+    was := a
+    hw := py + dy * a - land_height(px + dx * a, pz + dz * a)
+    if hw < 0.0 {
+        t = a
+        return
+    }
+    while was < b {
+        next := b
+        i := 0
+        while i < 3 {
+            if absf(d[i]) > 1.0e-9 {
+                at := p[i] + d[i] * (was + 1.0e-6)
+                k := floor(at) + 1.0
+                if d[i] < 0.0 { k = floor(at) }
+                e := (k - p[i]) / d[i]
+                if e <= was { e = was + 1.0e-6 }
+                if e < next { next = e }
+            }
+            i = i + 1
+        }
+        h := py + dy * next - land_height(px + dx * next, pz + dz * next)
+        if h < 0.0 {
+            t = was + (next - was) * hw / (hw - h)
+            return
+        }
+        hw = h
+        was = next
+    }
+}
+// is the straight line between two points free?
+func land_sees(ax, ay, az, bx, by, bz) (yes) {
+    dx := bx - ax
+    dy := by - ay
+    dz := bz - az
+    l := sqrt(dx * dx + dy * dy + dz * dz) + 1.0e-9
+    t, what, _ := land_ray(ax, ay, az, dx / l, dy / l, dz / l, l - 0.01)
+    yes = what == 0
+}
+
+// ---- ground to stand on
+// how much higher the highest ground within r of (x, z) is than the lowest; below 0: water, off the square, or a solid of the game's own
+func land_rise(x, z, r) (rise) {
+    rise = 0.0 - 1.0
+    half := float(ld_size[0]) * 0.5
+    if absf(x) + r > half - 4.0 || absf(z) + r > half - 4.0 { return }
+    i := 0
+    while i < len(ld_own) {
+        q := sqrt(ld_own[i + 2] * ld_own[i + 2] + ld_own[i + 3] * ld_own[i + 3]) + ld_own[i + 6] + r
+        u := x - ld_own[i]
+        v := z - ld_own[i + 1]
+        if ld_own[i + 9] > 0.0 && u * u + v * v < q * q { return }
+        i = i + 10
+    }
+    m := ld_side(0)
+    lo := land_height(x, z)
+    hi := lo
+    iz := int(z + half - r)
+    while float(iz) <= z + half + r + 1.0 {
+        ix := int(x + half - r)
+        while float(ix) <= x + half + r + 1.0 {
+            u := float(ix) - half - x
+            v := float(iz) - half - z
+            if u * u + v * v <= r * r {
+                if peek_u8(ld_g[0], (iz * m + ix) * 8 + 3) != 0 { return }
+                h := land_node(ix, iz)
+                if h < lo { lo = h }
+                if h > hi { hi = h }
+            }
+            ix = ix + 1
+        }
+        iz = iz + 1
+    }
+    rise = hi - lo
+}
+// the nearest dry spot to (x, z), within reach, where the ground inside r differs by no more than `most` metres; if there is none, the evenest.
+// rise: by how much it differs; below 0: no dry spot at all. The same question gives the same spot
+func land_even(x, z, reach, r, most) (ex, ez, rise) {
+    ex = x
+    ez = z
+    rise = 0.0 - 1.0
+    near := reach + 0.001
+    good := false
+    n := int(reach / 2.0) + 1
+    ring := 0
+    while ring <= n && float(ring) * 2.0 <= near {
+        b := 0 - ring
+        while b <= ring {
+            a := 0 - ring
+            while a <= ring {
+                px := x + float(a) * 2.0
+                pz := z + float(b) * 2.0
+                d := sqrt(float(a * a + b * b)) * 2.0
+                if d < near {
+                    v := land_rise(px, pz, r)
+                    if v >= 0.0 && (v <= most || (!good && (rise < 0.0 || v < rise))) {
+                        ex = px
+                        ez = pz
+                        rise = v
+                        if v <= most {
+                            good = true
+                            near = d
+                        }
+                    }
+                }
+                // the inside of the ring was looked at before
+                if b > 0 - ring && b < ring && a < ring { a = ring } else { a = a + 1 }
+            }
+            b = b + 1
+        }
+        ring = ring + 1
+    }
+}
+// flat ground within r of (x, z), at the mean of its heights, with a bank of `bank` metres round it. What stands there comes along
+func land_level(x, z, r, bank) (y) {
+    m := ld_side(0)
+    half := float(ld_size[0]) * 0.5
+    in := r + 1.5                         // every piece of ground that reaches into the disc is flat
+    out := in + bank
+    y = land_height(x, z)
+    x0 := clampi(int(x + half - out), 0, m - 1)
+    x1 := clampi(int(x + half + out) + 1, 0, m - 1)
+    z0 := clampi(int(z + half - out), 0, m - 1)
+    z1 := clampi(int(z + half + out) + 1, 0, m - 1)
+    sum := 0.0
+    n := 0.0
+    pass := 0
+    while pass < 2 {
+        iz := z0
+        while iz <= z1 {
+            ix := x0
+            while ix <= x1 {
+                u := float(ix) - half - x
+                v := float(iz) - half - z
+                l := sqrt(u * u + v * v)
+                if pass == 0 && l <= r {
+                    sum = sum + land_node(ix, iz)
+                    n = n + 1.0
+                }
+                if pass == 1 && l < out {
+                    k := 1.0
+                    if l > in { k = (out - l) / bank }
+                    k = k * k * (3.0 - 2.0 * k)
+                    o := (iz * m + ix) * 4
+                    poke_i32(ld_h[0], o, int(floor((land_node(ix, iz) * (1.0 - k) + y * k) * 1000.0 + 0.5)))
+                    // trodden: earth where rock and scree were
+                    for _, c := range []int{5, 6} {
+                        w := peek_u8(ld_g[0], o * 2 + c)
+                        less := int(float(w) * k * 0.85)
+                        poke_u8(ld_g[0], o * 2 + c, w - less)
+                        poke_u8(ld_g[0], o * 2 + 4, clampi(peek_u8(ld_g[0], o * 2 + 4) + less, 0, 255))
+                    }
+                }
+                ix = ix + 1
+            }
+            iz = iz + 1
+        }
+        if pass == 0 && n > 0.0 { y = floor(sum / n * 1000.0 + 0.5) * 0.001 }
+        pass = pass + 1
+    }
+    i := 0
+    while i < len(ld_t) {
+        if absf(ld_t[i] - x) < out + 1.5 && absf(ld_t[i + 2] - z) < out + 1.5 { ld_t[i + 1] = land_height(ld_t[i], ld_t[i + 2]) }
+        i = i + 8
+    }
+    i = 0
+    while i < len(ld_own) {
+        ld_own[i + 7] = land_height(ld_own[i], ld_own[i + 1])
+        i = i + 10
+    }
+}
+// nothing of the patch stands or lies within r of (x, z) any more. n: how many went; they are in ld_gone_kind and ld_gone
+func land_clear(x, z, r) (n) {
+    kind := []string{}
+    t := []float{}
+    ld_gone_kind = []string{}
+    ld_gone = []float{}
+    for i, k := range ld_kind {
+        o := i * 8
+        u := ld_t[o] - x
+        v := ld_t[o + 2] - z
+        w := ld_t[o + 3] * 0.5            // half as wide as high, or what stops the walker
+        if ld_t[o + 6] > w || ld_t[o + 6] > 0.0 && k != "boulder" { w = ld_t[o + 6] }
+        away := u * u + v * v < (r + w) * (r + w)
+        if away { ld_gone_kind = append(ld_gone_kind, k) } else { kind = append(kind, k) }
+        j := 0
+        while j < 8 {
+            if away { ld_gone = append(ld_gone, ld_t[o + j]) } else { t = append(t, ld_t[o + j]) }
+            j = j + 1
+        }
+    }
+    ld_kind = kind
+    ld_t = t
+    ld_nat[0] = 1.0e9
+    n = len(ld_gone_kind)
+}

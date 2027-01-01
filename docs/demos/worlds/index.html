@@ -1,23 +1,28 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Worlds to walk in: Machin Engine</title><meta name="description" content="Five procedural worlds to walk in, in your browser, on a phone or a computer."><link rel="stylesheet" href="../../style.css"></head><body>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Whole planets in a page: Machin Engine</title><meta name="description" content="Five kinds of procedural planets, from space down to the grass, drawn by your own processor in the browser."><link rel="stylesheet" href="../../style.css"></head><body>
 <nav><div class="in"><a href="../../index.html">Machin Engine</a><a href="index.html" aria-current="page">Worlds</a><a href="../../renderers.html">Renderers</a><a href="../../start.html">Start</a><a href="https://github.com/javimosch/machin-engine">GitHub</a></div></nav>
 <main>
-<h1>Worlds to walk in</h1>
-<p>Five worlds and 28 places, each made from a short text and a number. Your phone or computer draws them itself, in the browser.</p>
-<p><a class="go" href="play/index.html">Start walking</a></p>
-<p class="by">The first place loads about 3 MB. On a phone the left thumb walks and the right thumb looks. On a computer: W A S D, Shift to run, the mouse to look.</p>
-<h2>Start at one of these</h2>
+<h1>Whole planets in a page</h1>
+<p>Five kinds of planets, from space down to the grass. Your own processor makes them and draws every point; no graphics card is used and no server does the work.</p>
+<p><a class="go" href="play/index.html">Start</a></p>
+<p class="by"><b>This can be slow on phones</b> and uses their battery. It loads 0.2 MB, then works for some seconds to make a planet, and takes 400 to 700 MB of memory. If it is slow, press FAST PICTURE.</p>
+<h2>Start with one of these</h2>
 <ul class="six">
-<!--six-->
-<!--/six-->
+<li><a href="play/index.html?kind=earth"><img src="../../img/planet-earth.jpg" width="1056" height="576" loading="lazy" alt="Earth, drawn by this page"><span>Earth</span></a></li>
+<li><a href="play/index.html?kind=dry"><img src="../../img/planet-dry.jpg" width="1056" height="576" loading="lazy" alt="Dry world, drawn by this page"><span>Dry world</span></a></li>
+<li><a href="play/index.html?kind=ice"><img src="../../img/planet-ice.jpg" width="1056" height="576" loading="lazy" alt="Ice world, drawn by this page"><span>Ice world</span></a></li>
+<li><a href="play/index.html?kind=jungle"><img src="../../img/planet-jungle.jpg" width="1056" height="576" loading="lazy" alt="Jungle, drawn by this page"><span>Jungle</span></a></li>
+<li><a href="play/index.html?kind=winter"><img src="../../img/planet-winter.jpg" width="1056" height="576" loading="lazy" alt="Winter, drawn by this page"><span>Winter</span></a></li>
 </ul>
+<p>NEXT PLACE goes to a forest, a coast, a lake, a river. SPACE goes up until you see the whole planet, GROUND puts you on your feet. NEW SEED makes another planet of the same kind: the same number always gives the same one.</p>
+<p>On a phone the left thumb moves and the right thumb looks. On a computer: W A S D, Space and C for up and down, Shift to go faster, the mouse to look.</p>
+<h2>How fast it is</h2>
+<p>On a desktop computer with four workers a picture of 352x192 points takes about 15 ms, with one about 35 ms. We have not measured phones. The page shows its own time for a picture, its memory and its pictures a second in the corner; CORES changes how many parts of your processor it uses.</p>
 <h2>What this is, and what it is not</h2>
-<p>Each place is a square of 512 m cut out of a whole procedural planet, with coarser land around it. It is drawn with WebGL2. You can walk and look; you cannot fly to another place, pick things up or meet anybody.</p>
-<p>The same planets exist whole, from orbit down to the grass, in another renderer that uses only the processor. That one runs on your own computer: <a href="../../start.html">see how to start it</a>.</p>
-<video src="../../img/dive.mp4" poster="../../img/dive.jpg" width="1056" height="576" muted loop playsinline controls preload="none" aria-label="Ten seconds from space down to a river bank in a jungle"></video>
-<p class="by">From space to a river bank in ten seconds: the jungle planet, drawn by a processor with six threads, 20 pictures a second at 352x192.</p>
+<p>The planets are made of soft round points (splats), one to two million for a view. The same program runs on a desktop without a browser, and both give the same picture, point for point. You can fly, walk and look; there is nothing to play yet.</p>
+<p>Sharper, smaller and quicker, with a graphics card: <a href="../worlds-walk/index.html">walks with WebGL2</a>.</p>
 <h2>Made with</h2>
-<p>The land, plants, stones and sky come from code in <a href="https://github.com/javimosch/machin-engine">Machin Engine</a> (MIT): no downloaded map, model or photo. The ground pictures are computed by <a href="https://github.com/javimosch/machin-texgen">machin-texgen</a> (MIT) from recipes written by hand for the engine.</p>
+<p>The land, plants, water and sky come from code in <a href="https://github.com/javimosch/machin-engine">Machin Engine</a> (MIT): no downloaded map, model or photo.</p>
 </main>
 <footer><div class="in">Machin Engine, MIT licence.</div></footer>
 </body></html>

@@ -21,15 +21,16 @@ row(){
   if [ -n "$HTML" ]; then
     [ "$s" = main ] && [ -n "$6" ] && d=" <a href=\"$BLOB/$6\">How</a>" || d=
     echo "<tr class=\"$s\"><th scope=\"row\">$1<small>$2</small></th><td data-l=\"Status\"><b class=\"s\">$t</b></td><td data-l=\"What it is\">$4$d</td><td data-l=\"Tried on\">$5</td></tr>"
-  else printf '%-34s %-9s %s\n' "$1" "$t" "$2"; fi
+  else printf '%-42s %-9s %s\n' "$1" "$t" "$2"; fi
 }
 row "Software" "no graphics card" none "Draws on the processor, in whole numbers: the same input gives the same picture. In a window (Windows, Linux), streamed from a server, or as one web page." "Linux, Windows, browsers" starter/README.md "engine/20_soft.src=func;starter/web.src=export func;starter/app.src=func;engine/winapp/win_shim.h=StretchDIBits;engine/winapp/x11_shim.h=Display"
 row "Software, whole planets" "no graphics card" none "A planet of 6,371 km as soft round points (splats), from orbit down to the grass." "Linux, Windows; on a phone as a stream" games/planet/README.md "engine/splat/20_draw.src=func;games/planet/serve.src=planet_serve_cmd"
+row "Software, whole planets, in a page (wasm)" "no graphics card, no WebGL" local "The same planets drawn by the processor inside a web page, on one core or several. The worlds on this site are drawn with it." "Chrome on a desktop; speed on a phone not measured" docs/PLANET-WEB.md "build-planet-web.py=wasm32-wasi;games/planet/page/web.src=export func web_light"
 row "Software, figures in a page" "no graphics card, no WebGL" none "Skinned, textured figures drawn by the processor inside a web page. A first try, for where there is no WebGL." "Chrome on a desktop; speed on a phone not measured" docs/CPU-MESH.md "examples/cpumesh/web.js=getContext\(.2d;tests/cpumesh.sh=."
 row "OpenGL 4.5" "graphics card, optional" none "The planet's points drawn by the card, switched with one key. The processor stays the default." "Linux, Windows" games/planet/README.md "engine/splatgl/splat_gl.h=#version 450;games/planet/gpu.src=func"
 row "Vulkan, meshes" "graphics card, optional" none "A small layer for games: meshes, shadows, sky, particles, bloom. First version." "Linux, Windows; Radeon RX 6600, Intel Iris Xe, a software driver" docs/RASTER.md "engine/vk/gp.h.in=vkCreateGraphicsPipelines;build-raster.sh=."
 row "Vulkan, ray traced" "graphics card, optional" none "Stills and lit scenes from a short text file, traced in compute shaders." "Linux, Windows; Radeon RX 6600, a software driver" docs/SCENE.md "engine/vk/still.h=vkCreateComputePipelines;build-scene.sh=.;build-still.sh=."
-row "WebGL2" "graphics card, in a page" local "The mesh layer in a browser, from the same shaders. The worlds on this site are drawn with it." "Chrome, without a graphics card" docs/WORLDS.md "engine/web/gl.js=webgl2;build-patch-web.py=gl\.js"
+row "WebGL2" "graphics card, in a page" local "The mesh layer in a browser, from the same shaders. The walks on this site are drawn with it." "Chrome, without a graphics card" docs/WORLDS.md "engine/web/gl.js=webgl2;build-patch-web.py=gl\.js"
 row "WebGPU" "graphics card, in a page" spike "One example scene, with a way down to older cards. Somebody is trying it out; not decided." "one scene" "" "engine/web/gpu.js=navigator\.gpu"
 row "raylib and r3d" "graphics card" local "An example that draws with these two libraries from an engine program. Not a part of the engine." "one example" "" "examples/r3dview/main.src=."
 row "DirectX" "graphics card" none "Nothing exists. On Windows the engine draws with the processor, OpenGL or Vulkan." "-" "" "engine/dx/dx.h=ID3D1[12]"

@@ -445,6 +445,39 @@ func shade_worker(w, h, th, tv, y0, y1, ch) {
     ch <- 1
 }
 
+// close one-pixel holes (a splat gap) from their neighbours, in rows [y0, y1)
+func close_gaps(w, h, y0, y1) {
+    zb := g_zb
+    ib := g_ib
+    y := y0
+    while y < y1 {
+        x := 1
+        while x < w - 1 {
+            k := y * w + x
+            if ib[k] < 0 {
+                best := 1.0e30
+                bi := 0
+                if ib[k - 1] >= 0 && zb[k - 1] < best { best = zb[k - 1]
+                    bi = k - 1 }
+                if ib[k + 1] >= 0 && zb[k + 1] < best { best = zb[k + 1]
+                    bi = k + 1 }
+                if ib[k - w] >= 0 && zb[k - w] < best { best = zb[k - w]
+                    bi = k - w }
+                if ib[k + w] >= 0 && zb[k + w] < best { best = zb[k + w]
+                    bi = k + w }
+                cn := 0
+                if ib[k - 1] >= 0 { cn = cn + 1 }
+                if ib[k + 1] >= 0 { cn = cn + 1 }
+                if ib[k - w] >= 0 { cn = cn + 1 }
+                if ib[k + w] >= 0 { cn = cn + 1 }
+                if cn >= 3 { g_out[k] = 0 - 2 - bi }
+            }
+            x = x + 1
+        }
+        y = y + 1
+    }
+}
+
 func splat_frame(cam, f, w, h) (sv) {
     hfov := 70.0
     th := tan(hfov * 3.14159265 / 360.0)
@@ -496,38 +529,9 @@ func splat_frame(cam, f, w, h) (sv) {
     t3 := mono_ns()
     draw_runs(w, h, th, tv, foc, nt)
     g_ph[4] = mono_ns() - t3 - g_ph[5]
-    zb := g_zb
-    ib := g_ib
     k := 0
     t5 := mono_ns()
-    // close one-pixel holes (a splat gap) from their neighbours
-    y = 1
-    while y < h - 1 {
-        x := 1
-        while x < w - 1 {
-            k = y * w + x
-            if ib[k] < 0 {
-                best := 1.0e30
-                bi := 0
-                if ib[k - 1] >= 0 && zb[k - 1] < best { best = zb[k - 1]
-                    bi = k - 1 }
-                if ib[k + 1] >= 0 && zb[k + 1] < best { best = zb[k + 1]
-                    bi = k + 1 }
-                if ib[k - w] >= 0 && zb[k - w] < best { best = zb[k - w]
-                    bi = k - w }
-                if ib[k + w] >= 0 && zb[k + w] < best { best = zb[k + w]
-                    bi = k + w }
-                cn := 0
-                if ib[k - 1] >= 0 { cn = cn + 1 }
-                if ib[k + 1] >= 0 { cn = cn + 1 }
-                if ib[k - w] >= 0 { cn = cn + 1 }
-                if ib[k + w] >= 0 { cn = cn + 1 }
-                if cn >= 3 { g_out[k] = 0 - 2 - bi }
-            }
-            x = x + 1
-        }
-        y = y + 1
-    }
+    close_gaps(w, h, 1, h - 1)
     g_ph[6] = mono_ns() - t5
     t6 := mono_ns()
     if nt == 1 {
@@ -566,10 +570,12 @@ var g_tm = []int{}
 
 func tm_init() {
     if len(g_tm) == 0 {
+        // (appending to a package variable leaves every shorter copy behind: 17 MB here)
+        g_tm = make([]int, 2048)
         i := 0
         while i < 2048 {
             c := (float(i) + 0.5) / 256.0
-            g_tm = append(g_tm, int(pow(1.0 - exp(0.0 - c * 1.1), 0.4545) * 255.0))
+            g_tm[i] = int(pow(1.0 - exp(0.0 - c * 1.1), 0.4545) * 255.0)
             i = i + 1
         }
     }

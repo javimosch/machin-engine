@@ -1,0 +1,335 @@
+// the whole planet in a web page: the renderer of planet-serve, without the server. Several copies of this program run side by side, one for each
+// worker of the page, and do the same thing at the same time: the same controls, the same plan. What they share out is the work, and the memory:
+// of every `of` bricks a copy keeps, makes and draws one (the brick's number in the plan says whose it is), over the whole picture. Then the
+// copies hand each other what they have drawn (web_give, web_take): each puts the nearest splats of its own rows together and lights them
+// (web_light). That is how the threads of splat_frame do it, with the same rule (depth, then the lowest splat), so the picture is the same one.
+// hand.js drives it, build-planet-web.py builds it.
+var wb_p = []int{0, 0, 0}          // room for a line of text, pixels on their way, the picture
+var wb_n = []int{0, 1, 0, 0}       // which copy, of how many; bricks in the plan, bricks kept here
+var wb_c = []int{0, 0, 0, 0}       // of the last plan: bricks drawn, missing, to make, and to make here
+var wb_m = []int{}                 // the plan's numbers of the bricks to make here
+func WB_PX() (n) { n = 56 }
+
+export func web_open(me, of, bricks, w, h) {
+    wb_n[0] = me
+    wb_n[1] = of
+    wb_n[3] = (bricks + of - 1) / of
+    wb_n[2] = wb_n[3] * of
+    wb_p[0] = alloc(4096)
+    wb_p[1] = alloc((w * h + w * 8) * WB_PX())
+    wb_p[2] = alloc(w * h * 4)
+    g_ab = make([]float, ((w + 1) / 2) * ((h + 1) / 2) * 6)
+    g_abf = filled(((w + 1) / 2) * ((h + 1) / 2), 0 - 1)
+    // splats for the bricks of this copy, and one for each pixel: what won there, from any copy
+    wb_px[0] = w * h
+    g_nb[0] = wb_n[3]
+    chart_init()
+    g_bb = make([]float, NB() * 48)
+    // the lists are those of the whole plan
+    g_nb[0] = wb_n[2]
+    g_sk = filled(NB(), 0 - 1)
+    g_sh = filled(NB(), 0)
+    g_sa = filled(NB(), 0 - 1)
+    g_sd = filled(NB(), 0 - 1)
+    g_pl = make([]int, NB() + 64)
+    g_pix = make([]int, NB() + 64)
+    g_piz = make([]int, NB() + 64)
+    g_pst = make([]int, NB() + 64)
+    wb_m = make([]int, NB() + 64)
+    tm_init()
+    g_mode[0] = 1
+    wb_records()
+    g_sv_worlds[0] = 1
+    n := w * h
+    g_zb = make([]float, n)
+    g_ib = make([]int, n)
+    // one copy, one set of buffers: what is drawn is the picture at once
+    g_zbt = g_zb
+    g_ibt = g_ib
+    g_tz = make([]float, ((w + 3) / 4) * ((h + 3) / 4))
+    g_out = make([]int, n)
+    wb_g = make([]int, n)
+}
+// the four worlds of the program and the records the page was built with (WB_MORE, put in by build-planet-web.py)
+func wb_records() {
+    if len(g_wr) > 0 { return }
+    records_init()
+    for _, t := range WB_MORE() { world_record(t) }
+}
+export func web_room(k) (p) { p = wb_p[k] }
+
+// the controls, as the page would ask planet-serve: "/i?fw=..&kind=..&seed=..&go=..". ms: how long the last picture stood
+export func web_step(ms) {
+    arena {
+        line := ptr_str(wb_p[0])
+        k := sv_find("page")
+        run := 1.0
+        if parse_int(qget(line, "run")) == 1 { run = 4.0 }
+        g_fade[0] = parse_int(qget(line, "fade"))
+        sv_w_input(0, line)
+        sv_advance(0, float(clampi(ms, 1, 200)) / 1000.0, float(clampi(parse_int(qget(line, "fw")), 0 - 100, 100)) / 100.0, float(clampi(parse_int(qget(line, "sd")), 0 - 100, 100)) / 100.0, float(clampi(parse_int(qget(line, "up")), 0 - 100, 100)) / 100.0, run, parse_int(qget(line, "yw")), parse_int(qget(line, "pt")))
+    }
+}
+func wb_cam() (c) { c = sphere_cam(float(g_sv_st[0]), float(g_sv_st[1]), float(g_sv_st[2]), float(g_sv_st[3]) / 1000.0, float(g_sv_st[4]) / 100.0, float(g_sv_st[5]) / 100.0) }
+
+// what this picture needs, making at most `budget` new bricks (0: all); n = how many of them fall to this copy
+export func web_plan(w, h, budget) (n) {
+    g_sv_jump[0] = 0
+    g_budget[0] = budget
+    // a view may need more bricks than are kept: then what is drawn is not thrown out for what is new, and the far ones stay coarse
+    if budget > 0 {
+        g_budget[0] = clampi(budget, 0, clampi(wb_n[2] - wb_c[0] - 64, 0, wb_n[2]))
+        if g_budget[0] == 0 { g_budget[0] = 0 - 1 }
+    }
+    g_fw[0] = w
+    g_ct[3] = 0
+    g_np[0] = 0
+    g_frame[0] = g_frame[0] + 1
+    g_nb[0] = wb_n[2]
+    cam := wb_cam()
+    cam_store(cam)
+    sv := splat_plan(cam, w, h, 70.0)
+    wb_c[0] = g_ct[0]
+    wb_c[1] = g_ct[3]
+    wb_c[2] = g_np[0]
+    // from the plan's numbers to the ones here: brick s is brick s / of in copy s % of
+    stb := STB()
+    g_nb[0] = wb_n[3]
+    i := 0
+    while i < g_np[0] {
+        slot := g_pst[i] / 1024
+        sun_made(slot)
+        if slot % wb_n[1] == wb_n[0] {
+            wb_m[n] = i
+            n = n + 1
+        }
+        i = i + 1
+    }
+    k := 0
+    i = 0
+    while i < g_nr[0] {
+        st := g_rs[i]
+        plant := 0
+        if st >= stb {
+            plant = 1
+            st = (st - stb) / TSLOT() * 1024
+        }
+        slot := st / 1024
+        if slot % wb_n[1] == wb_n[0] {
+            g_rs[k] = slot / wb_n[1] * 1024
+            if plant == 1 { g_rs[k] = STB() + slot / wb_n[1] * TSLOT() }
+            g_rc[k] = g_rc[i]
+            g_rlo[k] = g_rlo[i]
+            g_rhi[k] = g_rhi[i]
+            k = k + 1
+        }
+        i = i + 1
+    }
+    g_nr[0] = k
+    wb_c[3] = n
+}
+// 0 bricks drawn, 1 still missing, 2 new, 3 of them made here
+export func web_count(k) (n) { n = wb_c[k] }
+// the i-th of the bricks that fall to this copy
+export func web_make(i) {
+    q := wb_m[i]
+    at := g_pst[q] / 1024 / wb_n[1]
+    g_pst[q] = at * 1024
+    // making a brick notes the sun under its number here; the notes are the plan's
+    was := g_ba[at]
+    fill_worker(q, NB() * 16, 0)
+    g_ba[at] = was
+}
+
+// the splats of this copy, over the whole picture. The same rounds as draw_runs
+export func web_draw(w, h) {
+    g_np[0] = 0
+    th := tan(70.0 * 3.14159265 / 360.0)
+    tv := th * float(h) / float(w)
+    tw := (w + 3) / 4
+    order_runs(w, h, th, tv)
+    i := 0
+    while i < len(g_tz) {
+        g_tz[i] = 1.0e30
+        i = i + 1
+    }
+    a := 0
+    i = 0
+    while i < 4 {
+        b := g_nq[0] >> (3 - i)
+        draw_part(w, h, th, tv, float(w) * 0.5 / th, 0, 1, a, b)
+        y := 0
+        while y < h && i < 3 {
+            x := 0
+            while x < w {
+                t := (y / 4) * tw + x / 4
+                if y % 4 == 0 && x % 4 == 0 { g_tz[t] = 0.0 }
+                if g_zb[y * w + x] > g_tz[t] { g_tz[t] = g_zb[y * w + x] }
+                x = x + 1
+            }
+            y = y + 1
+        }
+        a = b
+        i = i + 1
+    }
+}
+// the pixels of rows [y0, y1), for the copy that lights them: depth, the splat's number in the plan, where it is and what it looks like
+export func web_give(w, y0, y1) {
+    p := wb_p[1]
+    me := wb_n[0]
+    of := wb_n[1]
+    stb := STB()
+    top := wb_n[2] * 1024
+    i := y0 * w
+    while i < y1 * w {
+        e := g_ib[i]
+        if e < 0 { poke_f64(p, 0, 1.0e30) } else {
+            g := top + e - stb
+            if e < stb { g = (e / 1024 * of + me) * 1024 + (e & 1023) } else { g = top + ((e - stb) / TSLOT() * of + me) * TSLOT() + (e - stb) % TSLOT() }
+            poke_f64(p, 0, g_zb[i])
+            poke_i64(p, 8, g)
+            poke_f64(p, 16, g_p[e * 3])
+            poke_f64(p, 24, g_p[e * 3 + 1])
+            poke_f64(p, 32, g_p[e * 3 + 2])
+            poke_f64(p, 40, g_c[e * 2])
+            poke_f64(p, 48, g_c[e * 2 + 1])
+        }
+        p = p + WB_PX()
+        i = i + 1
+    }
+}
+// the pixels another copy has for rows [y0, y1). From the first of them on the picture's splats are the ones kept for the pixels
+export func web_take(w, y0, y1, first) {
+    p := wb_p[1]
+    at := TOT() - wb_px[0]
+    i := y0 * w
+    while i < y1 * w {
+        if first == 1 {
+            g_ib[i] = 0 - 1
+            g_zb[i] = 1.0e30
+        }
+        z := peek_f64(p, 0)
+        if z < 1.0e30 {
+            g := peek_i64(p, 8)
+            if z < g_zb[i] || (z == g_zb[i] && g < wb_g[i]) {
+                e := at + i
+                wb_g[i] = g
+                g_zb[i] = z
+                g_ib[i] = e
+                g_p[e * 3] = peek_f64(p, 16)
+                g_p[e * 3 + 1] = peek_f64(p, 24)
+                g_p[e * 3 + 2] = peek_f64(p, 32)
+                g_c[e * 2] = peek_f64(p, 40)
+                g_c[e * 2 + 1] = peek_f64(p, 48)
+            }
+        }
+        p = p + WB_PX()
+        i = i + 1
+    }
+}
+var wb_px = []int{0}
+var wb_g = []int{}
+// gaps and light of rows [y0, y1) (whole tiles of 4; for the gaps the rows just outside must be there too), as red, green, blue, 255
+export func web_light(w, h, y0, y1) {
+    th := tan(70.0 * 3.14159265 / 360.0)
+    close_gaps(w, h, clampi(y0, 1, h), clampi(y1, 0, h - 1))
+    shade_rows(w, h, th, th * float(h) / float(w), y0, y1)
+    i := y0 * w
+    while i < y1 * w {
+        v := g_out[i]
+        poke_u32(wb_p[2], i * 4, 4278190080 | ((v & 255) << 16) | (v & 65280) | (v >> 16))
+        i = i + 1
+    }
+}
+// what the page shows: height|ms|bricks|quality|world|seed|place|number, as planet-serve says it; the text goes where the controls came from
+export func web_info() (n) {
+    arena {
+        b := bytes(fmt_h(g_sv_st[3]) + "|0|" + str(wb_c[0]) + "|0" + sv_w_info(0))
+        n = len(b)
+        poke_bytes(wb_p[0], 2048, b)
+    }
+}
+// where he stands: the six numbers of the session
+export func web_at(k) (v) { v = g_sv_st[k] }
+
+// ---- a world is made by copies of this program that do nothing else, and that the page then throws away: the lakes and the rivers are worked out
+// face by face, in rounds (the ones of world_use and rivers_make). What is ready goes from copy to copy through web_tab, `a` and `n` in numbers
+// of 8 bytes: 0 lakes, 1-4 cells, 5-8 cells, 9 rivers; 20 + w: the ways w, w + 6, ... , 18 numbers each
+func WB_TAB() (n) { n = 131072 }
+func wb_start(kind, seed) {
+    wb_records()
+    world_init()
+    world_params(kind, seed)
+    g_wk[0] = kind
+    g_wseed[0] = seed
+    g_wslot[0] = 1
+    g_wn[0] = 1
+    g_lkw[0] = kind
+    g_lkw[1] = seed
+    g_wb[0] = SBASE() + 192
+    if wb_p[0] == 0 { wb_p[0] = alloc(4096) }
+}
+export func web_maker(kind, seed) {
+    wb_start(kind, seed)
+    rivers_room()
+    if len(g_rvg[0]) == 0 { g_rvg[0] = make([]int, RCAP() * RST()) }
+}
+export func web_part(round, part, n) {
+    if round == 0 { lake_worker(1, g_wseed[0], part, 0) }
+    if round == 1 { rnode_worker(1, g_wseed[0], part, 0) }
+    if round == 2 { rpass_worker(part, 0) }
+    if round == 3 { rpath_worker(1, part, n, 0) }
+}
+export func web_flood() (n) { n = rivers_flood(1) }
+export func web_levels(n) { rivers_levels(1, n) }
+// the renderer: another world from now on. Its tables come by web_tab
+export func web_world(kind, seed, n) {
+    if g_wk[0] > 0 { node_heights_forget() }
+    i := 0
+    while i < HB() {
+        g_bk[i] = 0 - 1
+        i = i + 1
+    }
+    g_nbrick[0] = 0
+    wb_start(kind, seed)
+    g_rvn[0] = n
+    // a little more than this world has, so that the next one may fit too
+    if len(g_rvg[0]) < n * RST() { g_rvg[0] = make([]int, n * RST() * 5 / 4) }
+}
+func wb_f(s, p, a, n, out) {
+    i := 0
+    while i < n {
+        if out == 1 { poke_f64(p, i * 8, s[a + i]) } else { s[a + i] = peek_f64(p, i * 8) }
+        i = i + 1
+    }
+}
+func wb_i(s, p, a, n, out) {
+    i := 0
+    while i < n {
+        if out == 1 { poke_i64(p, i * 8, s[a + i]) } else { s[a + i] = peek_i64(p, i * 8) }
+        i = i + 1
+    }
+}
+export func web_tab(k, a, n, out) (p) {
+    if wb_t[0] == 0 { wb_t[0] = alloc(WB_TAB() * 8) }
+    p = wb_t[0]
+    if k == 0 { wb_f(g_lk, p, a, n, out) }
+    if k == 1 { wb_f(g_rvh, p, a, n, out) }
+    if k == 2 { wb_f(g_rvr, p, a, n, out) }
+    if k == 3 { wb_f(g_rve, p, a, n, out) }
+    if k == 5 { wb_i(g_rvc, p, a, n, out) }
+    if k == 6 { wb_i(g_rvp, p, a, n, out) }
+    if k == 7 { wb_i(g_rvo, p, a, n, out) }
+    if k == 8 { wb_i(g_rvd, p, a, n, out) }
+    if k == 9 { wb_i(g_rvg[0], p, a, n, out) }
+    if k >= 20 {
+        i := 0
+        while i < n / 18 {
+            e := k - 20 + (a / 18 + i) * 6
+            wb_i(g_rvg[0], p + i * 144, e * RST(), 9, out)
+            wb_f(g_rvl, p + i * 144 + 72, e * 9, 9, out)
+            i = i + 1
+        }
+    }
+}
+var wb_t = []int{0}

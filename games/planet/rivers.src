@@ -22,12 +22,21 @@ var g_rvd = []int{}
 var g_rve = []float{}
 var g_rvo = []int{}
 var g_rvl = []float{}
+// what flows out of a cell, its piece (from 1), how many rivers come in
+var g_rvf = []float{}
+var g_rvi = []int{}
+var g_rvu = []int{}
 
 func rivers_init() {
     if len(g_rvc) == 0 {
         g_rvc = make([]int, LKS() / 5 * WSLOTS())
         g_rvg = make([][]int, WSLOTS())
         g_rvn = make([]int, WSLOTS())
+    }
+}
+// what only the making of a world needs
+func rivers_room() {
+    if len(g_rvp) == 0 {
         n := LKS() / 5
         g_rvp = make([]int, n)
         g_rvh = make([]float, n)
@@ -36,6 +45,9 @@ func rivers_init() {
         g_rve = make([]float, n * 8)
         g_rvo = make([]int, RCAP())
         g_rvl = make([]float, RCAP() * 9)
+        g_rvf = make([]float, n)
+        g_rvi = make([]int, n)
+        g_rvu = make([]int, n)
     }
 }
 
@@ -123,8 +135,20 @@ func rpass_worker(face, ch) {
             if g_rvh[c] > 0.0 {
                 k := 0
                 while k < 8 {
-                    s := world_land(rmid(rpoint(g_rvp[c]), rpoint(g_rvp[rnb(c, k)])), 6000.0)
-                    g_rve[c * 8 + k] = s.h
+                    // the pass is the same one from the other side: if that cell was asked before, its answer holds
+                    m := rnb(c, k)
+                    was := 0 - 1
+                    if m < c && m >= face * nn * nn && g_rvh[m] > 0.0 {
+                        q := 0
+                        while q < 8 {
+                            if rnb(m, q) == c { was = m * 8 + q }
+                            q = q + 1
+                        }
+                    }
+                    if was >= 0 { g_rve[c * 8 + k] = g_rve[was] } else {
+                        s := world_land(rmid(rpoint(g_rvp[c]), rpoint(g_rvp[m])), 6000.0)
+                        g_rve[c * 8 + k] = s.h
+                    }
                     k = k + 1
                 }
             }
@@ -197,10 +221,7 @@ func rhalf(q) (w) { w = 27.0 * sqrt(q) }
 
 // the network of the current world into its slot; the lakes are known already
 func rivers_make(slot, seed) {
-    if len(g_rvg[slot - 1]) == 0 { g_rvg[slot - 1] = make([]int, RCAP() * RST()) }
-    arena {
-    rg := g_rvg[slot - 1]
-    nc := LKS() / 5
+    rivers_room()
     ch := make(chan int)
     f := 0
     while f < 6 {
@@ -214,6 +235,20 @@ func rivers_make(slot, seed) {
         f = f + 1
     }
     rwait(ch, 6)
+    np1 := rivers_flood(slot)
+    f = 0
+    while f < 6 {
+        go rpath_worker(slot, f, np1, ch)
+        f = f + 1
+    }
+    rwait(ch, 6)
+    rivers_levels(slot, np1)
+}
+// which way every cell drains, what flows there, and which cells have a piece of river: np1 of them, in g_rvo
+func rivers_flood(slot) (np1) {
+    if len(g_rvg[slot - 1]) == 0 { g_rvg[slot - 1] = make([]int, RCAP() * RST()) }
+    arena {
+    nc := LKS() / 5
     // flood: buckets of 2 m; an entry = a cell that can drain to `from`
     head := make([]int, 4096)
     cap := nc * 4
@@ -283,37 +318,39 @@ func rivers_make(slot, seed) {
         }
     }
     // flow, from the last cell reached to the first
-    flow := make([]float, nc)
-    piece := make([]int, nc)
-    ups := make([]int, nc)
-    np1 := 0
     base := (slot - 1) * nc
     c = 0
     while c < nc {
         g_rvc[base + c] = 0
+        g_rvf[c] = 0.0
+        g_rvi[c] = 0
+        g_rvu[c] = 0
         c = c + 1
     }
     i := no - 1
     while i >= 0 {
         c = order[i]
         // where it is dry a river loses water, and may end
-        flow[c] = fmax(0.0, flow[c] + g_rvr[c])
-        flow[g_rvd[c]] = flow[g_rvd[c]] + flow[c]
-        if flow[c] > 0.30 && np1 < RCAP() {
+        g_rvf[c] = fmax(0.0, g_rvf[c] + g_rvr[c])
+        g_rvf[g_rvd[c]] = g_rvf[g_rvd[c]] + g_rvf[c]
+        if g_rvf[c] > 0.30 && np1 < RCAP() {
             g_rvo[np1] = c
             np1 = np1 + 1
-            piece[c] = np1
-            ups[g_rvd[c]] = ups[g_rvd[c]] + 1
+            g_rvi[c] = np1
+            g_rvu[g_rvd[c]] = g_rvu[g_rvd[c]] + 1
         }
         i = i - 1
     }
     g_rvn[slot - 1] = np1
-    f = 0
-    while f < 6 {
-        go rpath_worker(slot, f, np1, ch)
-        f = f + 1
     }
-    rwait(ch, 6)
+}
+// how high the rivers lie and how wide they are, from the springs to the sea
+func rivers_levels(slot, np1) {
+    arena {
+    rg := g_rvg[slot - 1]
+    nc := LKS() / 5
+    base := (slot - 1) * nc
+    c := 0
     // levels, from the springs down: `own` is in that order
     lvl := make([]float, nc)
     c = 0
@@ -350,9 +387,9 @@ func rivers_make(slot, seed) {
         }
         // a spring is a brook
         w0 := 4.0
-        if ups[c] > 0 { w0 = rhalf(fmax(0.0, flow[c] - g_rvr[c])) }
-        w1 := rhalf(flow[c])
-        if piece[d] == 0 && g_rvh[d] > 0.0 { w1 = 0.0 }
+        if g_rvu[c] > 0 { w0 = rhalf(fmax(0.0, g_rvf[c] - g_rvr[c])) }
+        w1 := rhalf(g_rvf[c])
+        if g_rvi[d] == 0 && g_rvh[d] > 0.0 { w1 = 0.0 }
         rg[o + 12] = int(w0 * 100.0) | (int(w1 * 100.0) << 24)
         e = e + 1
     }
@@ -362,7 +399,7 @@ func rivers_make(slot, seed) {
         c = g_rvo[e]
         o := e * RST()
         d := g_rvd[c]
-        if piece[d] > 0 { rg[o + 11] = (rg[o + 11] & 4294967295) | (int(lvl[d] * 10.0) << 32) }
+        if g_rvi[d] > 0 { rg[o + 11] = (rg[o + 11] & 4294967295) | (int(lvl[d] * 10.0) << 32) }
         g_rvc[base + c] = (g_rvc[base + c] & (1 << 20)) | (e + 1) | (1 << 20)
         k := 0
         while k < 8 {

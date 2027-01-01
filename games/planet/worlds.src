@@ -225,6 +225,11 @@ func world_land(u, foot) (s) {
         h = 0.0 - 260.0 * sstep(0.0, 0.06, 0.0 - c) - 4200.0 * sstep(0.04, 0.5, 0.0 - c)
     }
     land := sstep(0.0 - 0.02, 0.16, c)
+    if land <= 0.0 {
+        // open sea: everything below is multiplied by the land
+        s = WS{h, 0, 0.0}
+        return
+    }
     belt := sstep(0.62, 0.95, 1.0 - fabs(wn(q, 2.6, 8)) * 1.5) * sstep(0.0 - 0.45, 0.2, wn(q, 4.3, 9))
     mass := sstep(0.18, 0.55, wn(q, 9.0, 10))
     mk := fmax(belt, 0.75 * mass) * land * g_wp[4]
@@ -385,8 +390,9 @@ func lake_worker(slot, seed, face, ch) {
             while i < LKN() {
                 o := (slot - 1) * LKS() + ((face * LKN() + j) * LKN() + i) * 5
                 g_lk[o + 4] = 0.0
-                if hv(i + face * 1000, j, seed * 3 + 501) > 0.1 {
-                    du := 2.0 / float(LKN())
+                du := 2.0 / float(LKN())
+                // most of a world is too dry for a lake or is sea: rain is quicker to ask for than the land
+                if hv(i + face * 1000, j, seed * 3 + 501) > 0.1 && world_moist(face_dir(face, 0.0 - 1.0 + du * (float(i) + 0.5 + 0.08 * hv(i, j + face * 1000, 502)), 0.0 - 1.0 + du * (float(j) + 0.5 + 0.08 * hv(i, j + face * 1000, 503)))) > 0.3 {
                     a := 0.0 - 1.0 + du * (float(i) + 0.5 + 0.08 * hv(i, j + face * 1000, 502))
                     b := 0.0 - 1.0 + du * (float(j) + 0.5 + 0.08 * hv(i, j + face * 1000, 503))
                     c := face_dir(face, a, b)

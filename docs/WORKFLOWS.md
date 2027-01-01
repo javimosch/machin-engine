@@ -96,6 +96,15 @@ Open http://127.0.0.1:8000/. For a phone: copy the folder to any https server; n
 | `... holds something else` | OUT must be new, empty, or an older page of this kind |
 | the page says `Failed to fetch` | it was opened as a file: it wants a web server |
 
+## 1d. Build the page with whole planets
+The same worlds from orbit down to the grass, drawn by the visitor's processor: a folder of 0.2 MB, no graphics card, no server.
+
+    $ ./build-planet-web.py planet-page
+    .../planet-page: 143 KB, program 308 KB (108 packed)
+    $ python3 -m http.server 8000 --bind 127.0.0.1 --directory planet-page
+
+Open http://127.0.0.1:8000/. What it costs and how it works: [PLANET-WEB.md](PLANET-WEB.md). To check it against `./planet`: `tests/planet-web.py` (headless Chrome, python3 with playwright and Pillow).
+
 ## 2. Build for the desktop (Windows, made on Linux)
 
     $ cd starter

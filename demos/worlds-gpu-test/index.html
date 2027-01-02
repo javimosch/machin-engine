@@ -32,7 +32,6 @@ body[data-seats] #bsun{display:none}
 @media (orientation:portrait){body[data-mode=touch] #rot{display:flex}}
 #tip{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);background:rgba(5,7,11,.72);padding:10px 16px;border-radius:12px;text-align:center;pointer-events:none;transition:opacity 1s}
 #slow{position:fixed;left:50%;top:max(40px,env(safe-area-inset-top));transform:translateX(-50%);z-index:8;max-width:min(92vw,560px);background:#000c;color:#fff;border-radius:8px;padding:6px 12px;text-align:center}#slow button{margin-left:8px;min-height:40px;min-width:52px;border-radius:8px;border:1px solid #fff8;background:#0000;color:#fff;font:inherit}
-#bsun,#deskhelp .wonly{display:none}
 </style></head><body data-worlds="1" data-kinds="earth,dry,ice,jungle,winter">
 <div id="view"><canvas id="c" width="352" height="192"></canvas></div>
 <div id="hud"></div><div id="fps"></div>
@@ -40,14 +39,16 @@ body[data-seats] #bsun{display:none}
 <div id="wait" role="status"></div>
 <div id="rot">Turn the phone to landscape<br><small>(the picture is wide)</small></div>
 <div id="deskhelp"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> move &middot; <kbd>Space</kbd>/<kbd>C</kbd> up / down &middot; <kbd>Shift</kbd> run &middot; mouse: click the picture to look, <kbd>Esc</kbd> releases &middot; wheel = height &middot; <kbd>F</kbd> fade &middot; <kbd>H</kbd> hide this<span class="wonly"> &middot; sun: <kbd>J</kbd> earlier <kbd>L</kbd> later <kbd>K</kbd> moves / stands</span></div>
-<div id="slow">An experiment: your processor makes the world, your graphics card draws it (WebGPU).<br><small>In the address: ?lod=0|1|2 &middot; ?scale=auto|0.5|0.75|1 &middot; ?cap=300000 (most splats) &middot; ?bench=1 (a table of all ways) &middot; ?corners=0|1|2 &middot; ?pull=0 &middot; ?hide=0 &middot; ?flat=1 &middot; ?cull=0..3 &middot; ?demo=mesh &middot; ?card=0</small> <button id="bslow">OK</button></div>
+<div id="slow">An experiment: your processor makes the world, your graphics card draws it (WebGPU).<br><small>In the address: ?lod=0|1|2 &middot; ?scale=auto|0.5|0.75|1 &middot; ?cap=300000 (most splats) &middot; ?bench=1 (a table of all ways) &middot; ?corners=0|1|2 &middot; ?pull=0 &middot; ?hide=0 &middot; ?flat=1 &middot; ?filter=painting|broad &middot; ?cull=0..3 &middot; ?demo=mesh|clear|eye|plates|look|shape|hour &middot; ?card=0</small> <button id="bslow">OK</button></div>
 <div id="stick"><div id="knob"></div></div>
 <div class="btns"><div class="b touchonly" id="bup">&#9650;</div><div class="b touchonly" id="bdn">&#9660;</div><div class="b" id="brun">RUN</div><div class="b on" id="bfade">FADE</div><div class="b" id="bgo">BAUGES</div><div class="b w wonly" id="bplace">NEXT<br>PLACE</div><div class="b w wonly" id="bgnd">GROUND</div><div class="b w wonly" id="bkind">WORLD<br>TYPE</div><div class="b w wonly" id="bseed">NEW<br>SEED</div><div class="b w wonly" id="bsun">SUN<br>MOVES</div><div class="b w" id="blod"></div><div class="b w" id="bscale"></div><div class="b w" id="bcopy"></div><div class="b w" id="bbench">BENCH</div><div class="b w" id="bcard"></div><div class="b w" id="bsize"></div><div class="b w" id="bcores"></div><div class="b w wonly" id="borb">SPACE</div></div>
 <div id="credit">Earth: Terrarium (SRTM, ETOPO1&hellip;), NASA Blue Marble &middot; Bauges: IGN LiDAR HD, BD ORTHO (Licence Ouverte 2.0)</div>
 <script src="hand.js"></script>
 <script src="cull.js"></script>
 <script src="scene.js"></script>
+<script src="examples.js"></script>
 <script src="splats.js"></script>
+<script src="world.js"></script>
 <script src="local.js"></script>
 <script>
 var cv=document.getElementById('c'),cx=cv.getContext('2d'),hud=document.getElementById('hud'),stick=document.getElementById('stick'),knob=document.getElementById('knob');

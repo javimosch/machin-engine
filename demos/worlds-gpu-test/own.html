@@ -1,0 +1,14 @@
+<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>A world of your own</title>
+<!-- The smallest page with a planet in it: one call, then a picture after the other. Here somebody turns around slowly. docs/WEBGPU-SPLATS.md (i) -->
+<body style="margin:0;background:#05070b;color:#fff;font:16px system-ui"><p id="say" style="position:fixed;left:16px;top:8px;z-index:2;margin:0"></p>
+<script src="cull.js"></script><script src="scene.js"></script><script src="splats.js"></script><script src="world.js"></script>
+<script>
+(async function () {
+  var line = document.getElementById('say'), q = new URLSearchParams(location.search);
+  try {
+    var w = await WORLD({ kind: 1, seed: 7, go: 1, hour: 16, workers: +q.get('workers') || 0, say: function (text, percent) { line.textContent = text && text + ', ' + percent + ' %'; } });
+    window.own = w; if (q.has('still')) return;
+    var last = performance.now(); for (;;) { await new Promise(requestAnimationFrame); var now = performance.now(); await w.picture(now - last, '&yw=' + Math.round((now - last) / 4)); last = now; }
+  } catch (e) { line.textContent = e.message; window.own = { error: e.message }; console.error(e); }
+})();
+</script>
